@@ -1,0 +1,16 @@
+# Feature inventory
+
+The original staging implementation was reviewed against the Beta 15 RC application, its inlined CSS and JS, the two manifests and workers, versioned migration files and test harness. Staging has no equivalent CI, migration history or Edge source in its Pages checkout. Runtime API and migration contracts come from the main repository.
+
+| Version | Feature in source | Integrated status and boundaries |
+|---|---|---|
+| Beta 15 | Library, TMDB allowlist, Auth, CAS, backup, PWA, Player v2, Home Engine JSON and both pairing directions | Retained from RC; production keys, manifest and RLS migrations preserved |
+| RC2–RC7 | Themes, TV keyboard with three layouts, safe areas, pairing feedback and offline handling | Ported application changes. Synthetic defaults, banner, test assets, credentials and staging Auth paths stay outside the production bundle |
+| Beta 16 | Mood picker, local history per account, configurable shelves and library recommendations | Ported. History and shelf preferences remain device-local |
+| Beta 17 | Per-episode and movie completion marks, calendar, monthly stats, timestamp merge | Ported and normalized in snapshot and backup. Keeps latest dated mark per position, lacks a rewatch event ledger |
+| Beta 18 | Source tabs and availability, explicit modal scrolling, library filters and presets, diagnostics | Ported. Physical TV background-scroll acceptance still pending |
+| Beta 19 | Collections, portable collection files, public comparison export, local search, analytics and update check | Ported. Collections remain account-scoped on each browser; no cloud replication |
+| Beta 20 | Ordered queue, next episode, personal ratings and notes, recommendation controls and metadata audit | Ported. Ratings and notes use existing snapshot maps. Queue and hidden recommendations remain account-scoped on each browser |
+| Companion | Local Windows scanner and HTTPS range server | Separate Draft PR #30. No Player v2 change required |
+
+To move a synthetic dataset intentionally, use the app's full backup for library, history, progress, ratings and notes, and use the two separate device backups for collections and queue/recommendations. The new device-preferences file explicitly moves theme, keyboard mode, shelves and presets. It carries no session, library, search history or credentials. Same-origin namespace migration never reads the other environment's account or payload. Export a target backup before an intentional replace import.
