@@ -1658,9 +1658,11 @@ function startNativeLocalFile(file,request){
 }
 class PlaybackSourceUnavailable extends Error {}
 const playbackSourceFormats=new Set(['auto','hls','mp4','webm']);
+const HOME_ENGINE_MAX_BYTES=256*1024,HOME_ENGINE_CONNECT_TIMEOUT=8000;
 let homeEngineSources=new Map(),homeEngineSourceSequence=0;
+let homeEnginePairedUrl='';
 function importHomeEngineCatalogue(raw){
-  if(typeof raw!=='string'||raw.length>262144)throw new Error('Каталог слишком большой.');
+  if(typeof raw!=='string'||raw.length>HOME_ENGINE_MAX_BYTES)throw new Error('Каталог слишком большой.');
   const data=JSON.parse(raw);
   if(!data||data.version!==1||!Array.isArray(data.sources)||data.sources.length>500)throw new Error('Неверная версия или размер каталога.');
   const catalogue=new Map(),seen=new Map();
@@ -1685,6 +1687,38 @@ function importHomeEngineCatalogue(raw){
   }
   homeEngineSources=catalogue;
   return catalogue.size;
+}
+function homeEnginePairingUrl(input){
+  if(input.length>4096)throw new Error('Адрес слишком длинный.');
+  const url=new URL(playbackSafeUrl(input));
+  if(url.protocol!=='https:'||url.hash)throw new Error('Нужен HTTPS-адрес каталога без фрагмента.');
+  return url.href;
+}
+async function fetchHomeEngineCatalogue(url,signal){
+  const response=await fetch(url,{
+    mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+    headers:{Accept:'application/json'},signal
+  });
+  if(!response.ok||!/^application\/(?:json|[a-z0-9.+-]+\+json)(?:\s*;|$)/i.test(response.headers.get('Content-Type')||'')){
+    await response.body?.cancel();throw new Error('Ожидался JSON-каталог.');
+  }
+  if(Number(response.headers.get('Content-Length'))>HOME_ENGINE_MAX_BYTES){
+    await response.body?.cancel();throw new Error('Каталог слишком большой.');
+  }
+  if(!response.body)throw new Error('Каталог пуст.');
+  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+  let total=0,result='';
+  try{
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)return result+decoder.decode();
+      total+=value.byteLength;
+      if(total>HOME_ENGINE_MAX_BYTES)throw new Error('Каталог слишком большой.');
+      result+=decoder.decode(value,{stream:true});
+    }
+  }catch(err){
+    await reader.cancel().catch(()=>{});throw err;
+  }finally{reader.releaseLock()}
 }
 function homeEngineAvailability(source){
   if(source.expiresAt!=null&&source.expiresAt<=Date.now())return 'Срок действия ссылки истёк. Загрузите обновлённый каталог.';
@@ -1814,6 +1848,9 @@ function playbackSeasonsForDetail(model){
 function bindHomeEngineChooser(target,backFn){
   const host=$('#homeEngineChooser'),file=$('#homeEngineFile'),select=$('#homeEngineSource'),open=$('#homeEngineOpen');
   const status=$('#homeEngineStatus'),key=playbackProgressKey(target);
+  const address=$('#homeEngineAddress'),connect=$('#homeEngineConnect'),refresh=$('#homeEngineRefresh'),connectionStatus=$('#homeEngineConnectionStatus');
+  const modalBg=$('#modalBg');
+  const visible=()=>host.isConnected&&!modalBg.classList.contains('hidden');
   const render=()=>{
     const entries=[...homeEngineSources].filter(([,source])=>source.key===key);
     select.replaceChildren();
@@ -1825,23 +1862,57 @@ function bindHomeEngineChooser(target,backFn){
       if(!available&&!reason){select.value=String(id);available=true}
     });
     select.hidden=!entries.length;open.disabled=!available;
-    $('#homeEngineClear').hidden=!homeEngineSources.size;
+    $('#homeEngineClear').hidden=!homeEngineSources.size&&!homeEnginePairedUrl;
+    refresh.hidden=!homeEnginePairedUrl;
+    connectionStatus.textContent=homeEnginePairedUrl?'Домашний каталог подключён на время вкладки.':'';
     status.textContent=available?'Выберите источник для этой позиции.':entries.length?'Источники для этой позиции недоступны. Проверьте срок действия и HTTPS.':'Для этой позиции нет источников в каталоге.';
   };
-  let loadRequest=0;
+  let loadRequest=0,pendingConnection=null;
+  const cancelConnection=()=>{pendingConnection?.abort();pendingConnection=null;connect.disabled=false;refresh.disabled=false};
+  async function loadRemoteCatalogue(input){
+    let url;
+    try{url=homeEnginePairingUrl(input)}catch(_){connectionStatus.textContent='Укажите HTTPS-адрес каталога без логина, пароля или фрагмента.';return}
+    const request=++loadRequest;
+    cancelConnection();
+    const controller=new AbortController();
+    pendingConnection=controller;connect.disabled=true;refresh.disabled=true;
+    connectionStatus.textContent='Загружаю домашний каталог…';
+    const observer=new MutationObserver(()=>{if(!visible())controller.abort()});
+    observer.observe(modalBg,{attributes:true,attributeFilter:['class']});
+    observer.observe($('#modal'),{childList:true});
+    let timedOut=false;
+    const timer=setTimeout(()=>{timedOut=true;controller.abort()},HOME_ENGINE_CONNECT_TIMEOUT);
+    try{
+      const raw=await fetchHomeEngineCatalogue(url,controller.signal);
+      if(controller.signal.aborted||request!==loadRequest||!visible())return;
+      importHomeEngineCatalogue(raw);
+      homeEnginePairedUrl=url;address.value='';render();
+    }catch(_){
+      if(request===loadRequest&&visible()&&(!controller.signal.aborted||timedOut)){
+        connectionStatus.textContent=timedOut?'Сервер не ответил вовремя. Прежний каталог сохранён.':'Не удалось подключить каталог. Проверьте HTTPS, CORS и формат JSON. Прежний каталог сохранён.';
+      }
+    }finally{
+      clearTimeout(timer);observer.disconnect();
+      if(pendingConnection===controller)cancelConnection();
+    }
+  }
+  connect.onclick=()=>loadRemoteCatalogue(address.value);
+  refresh.onclick=()=>loadRemoteCatalogue(homeEnginePairedUrl);
+  address.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();connect.click()}};
   file.onchange=async()=>{
     const request=++loadRequest,selected=file.files?.[0];file.value='';
+    cancelConnection();
     if(!selected)return;
     try{
-      if(selected.size>262144)throw new Error();
+      if(selected.size>HOME_ENGINE_MAX_BYTES)throw new Error();
       const raw=await selected.text();
       if(request!==loadRequest||!host.isConnected||$('#modalBg').classList.contains('hidden'))return;
-      importHomeEngineCatalogue(raw);render();
+      importHomeEngineCatalogue(raw);homeEnginePairedUrl='';render();
     }catch(_){
       if(request===loadRequest&&host.isConnected)status.textContent='Каталог не загружен. Нужен корректный JSON версии 1 до 256 КБ; прежние источники сохранены.';
     }
   };
-  $('#homeEngineClear').onclick=()=>{loadRequest++;homeEngineSources=new Map();render();file.focus()};
+  $('#homeEngineClear').onclick=()=>{loadRequest++;cancelConnection();homeEngineSources=new Map();homeEnginePairedUrl='';address.value='';render();file.focus()};
   open.onclick=()=>choosePlaybackPosition(target,{kind:'home-engine',sourceId:Number(select.value)},backFn);
   render();
 }
@@ -1851,7 +1922,7 @@ function openPlaybackSourceSetup(target,{backFn=closeModal}={}){
   openSubModal('Выберите источник',`<p class="watch-query" id="playbackSetupTarget"><b>${esc(targetLine)}</b></p><div class="playback-source-form"><fieldset><legend>Ссылка</legend><label>Адрес видео<input type="url" id="playbackUrl" inputmode="url" autocomplete="off" placeholder="https://…/video.mp4"></label><label>Формат<select id="playbackFormat"><option value="auto">Определить автоматически</option><option value="hls">HLS (.m3u8)</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><button type="button" class="small-btn gold" id="playbackOpenUrl">Открыть</button></fieldset><fieldset><legend>Локальный файл</legend><label>Выберите видео<input type="file" id="playbackFile" accept="video/*,.mov,.qt"></label><button type="button" class="small-btn" id="playbackOpenFile">Открыть файл</button></fieldset>${playbackProgressForTarget(target)?'<button type="button" class="small-btn" id="playerResetProgress">Сбросить прогресс</button>':''}<div class="warning-box hidden" id="playbackSetupError" role="alert"></div></div>`,backFn);
   const input=$('#playbackUrl'),format=$('#playbackFormat');
   const engine=document.createElement('fieldset');engine.id='homeEngineChooser';
-  engine.innerHTML=`<legend>Домашний каталог</legend><label>Импортировать JSON на время вкладки<input type="file" id="homeEngineFile" accept=".json,application/json"></label><small>Ключ позиции: <code style="overflow-wrap:anywhere">${esc(key)}</code></small><p id="homeEngineStatus" role="status"></p><select id="homeEngineSource" aria-label="Источник из домашнего каталога"></select><button type="button" class="small-btn" id="homeEngineOpen">Открыть источник</button><button type="button" class="small-btn" id="homeEngineClear">Очистить каталог</button>`;
+  engine.innerHTML=`<legend>Домашний каталог</legend><label>HTTPS-адрес домашнего каталога<input type="url" id="homeEngineAddress" placeholder="https://…" autocomplete="off" spellcheck="false"></label><button type="button" class="small-btn" id="homeEngineConnect">Подключить</button><button type="button" class="small-btn" id="homeEngineRefresh">Обновить подключённый каталог</button><p id="homeEngineConnectionStatus" role="status"></p><label>Импортировать JSON на время вкладки<input type="file" id="homeEngineFile" accept=".json,application/json"></label><small>Ключ позиции: <code style="overflow-wrap:anywhere">${esc(key)}</code></small><p id="homeEngineStatus" role="status"></p><select id="homeEngineSource" aria-label="Источник из домашнего каталога"></select><button type="button" class="small-btn" id="homeEngineOpen">Открыть источник</button><button type="button" class="small-btn" id="homeEngineClear">Очистить каталог</button>`;
   $('#playbackSetupError').before(engine);
   bindHomeEngineChooser(target,backFn);
   input.value=draft?.url||'';format.value=draft?.format||'auto';
