@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta21-viewing-1';
+const BUILD_MARKER = 'beta21-layout-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -1619,6 +1619,32 @@ async function main() {
       await app.close();
     });
 
+    await run('device poster size and list density persist independently on mobile, desktop and TV',async()=>{
+      for(const viewport of [{width:390,height:844},{width:1024,height:768},{width:1920,height:1080}]){
+        const app=await openApp({pathName:'/#profile/settings',viewport,normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+        try{
+          await page.locator('#watchlistPosterSize').selectOption('small');
+          await page.locator('#watchlistListDensity').selectOption('compact');
+          await page.reload();
+          assert.equal(await page.locator('#watchlistPosterSize').inputValue(),'small');
+          assert.equal(await page.locator('#watchlistListDensity').inputValue(),'compact');
+          await page.keyboard.press('Escape');
+          await page.locator('[data-view="home"]:visible').first().click();
+          const small=await page.locator('#view-home .carousel:visible').first().evaluate(node=>parseFloat(getComputedStyle(node).gridAutoColumns));
+          await page.evaluate(()=>applyDeviceLayout({posterSize:'large',listDensity:'comfortable'}));
+          const large=await page.locator('#view-home .carousel:visible').first().evaluate(node=>parseFloat(getComputedStyle(node).gridAutoColumns));
+          assert.ok(large>small);
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          await page.locator('[data-view="list"]:visible').first().click();
+          assert.equal(await page.locator('#list').evaluate(node=>getComputedStyle(node).gap),'16px');
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          const data=await page.evaluate(()=>[cloudPayload(),makeFullBackup(),devicePreferencesBackup()]);
+          assert.doesNotMatch(JSON.stringify(data.slice(0,2)),/posterSize|listDensity/);
+          assert.deepEqual(data[2].layout,{posterSize:'small',listDensity:'compact'});
+        }finally{await app.close()}
+      }
+    });
+
     await run('device settings transfer is explicit and leaves library and session untouched',async()=>{
       const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
       const snapshot=await page.evaluate(()=>[localStorage.getItem(STORAGE_KEY),localStorage.getItem(CLOUD_SESSION_KEY)]);
@@ -1716,7 +1742,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-viewing-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-layout-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

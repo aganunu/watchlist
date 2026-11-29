@@ -1,5 +1,7 @@
 # Roadmap
 
+Home card sizing and list spacing are the first independent layout increment. Dialog stack and content-detail refinements remain separate.
+
 Beta 21 implements the cloud Organizer layer. Remaining identity work covers aliases for renamed/merged library entries, followed by independent viewing events, TMDB catalog discovery, incremental TV UI work and the Companion/player follow-ups.
 
 1. Close Beta 20 integration gates, reproduce staging from a pinned source revision and finish the physical checks.
