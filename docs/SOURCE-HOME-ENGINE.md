@@ -50,3 +50,17 @@ A 256-bit random code acts as the AES-GCM key. Supabase stores the SHA-256 looku
 The QR is generated locally by a vendored library. The link uses a fragment, which is removed immediately by the app and is not sent to the web server. Treat the QR and text code as private until used or expired. The receiver must have network access to the same HTTPS catalogue and media server. TLS trust, CORS and Local Network Access permissions still apply. There is no permanent device registry, automatic LAN discovery, background reconnection or remote revocation of a catalogue already fetched.
 
 `npm test` includes a PostgreSQL policy test using in-memory PGlite with synthetic users, and Chromium tests with all external endpoints intercepted. Use a disposable Supabase project to verify PostgREST integration before production rollout. Physical QR scanning, iPhone standalone behavior and TV input remain manual acceptance.
+
+## TV displays the QR
+
+This integration stage is stacked on PR #27 at `de30600def71cb804c758938cf1050397697fd20`. The code reuses the existing HTTPS catalogue, Player and manual/QR pairing flows. PR #23 is independent.
+
+1. Sign in to the same account on both devices. On the TV, open **Профиль → Подключение домашнего каталога → Показать QR на этом устройстве**.
+2. Scan the QR with the phone. Use the existing catalogue address if available in that tab, or enter the trusted HTTPS address, then select **Разрешить передачу каталога**.
+3. Select **Подключить полученный каталог** on the TV. The catalogue is fetched by the TV directly, so its browser still needs TLS trust, CORS and network access. Both devices keep the manual alternative.
+
+The TV creates a five-minute server-side placeholder keyed by the digest of its random code. The phone can fill it only once, only as the same authenticated owner, and only before expiry. The database receives AES-GCM ciphertext. The TV checks for readiness only while visible and online, then consumes the invitation once after local confirmation. The QR and credentials remain ephemeral. Logout or account change invalidates pending requests in the tab. Closing a screen discards its local request, and the explicit **Отменить запрос** action additionally attempts server-side revocation. An offer already approved before a cancellation or account switch can remain on the server until expiry.
+
+Apply the receiver migration in a disposable environment first. The CI integration job launches the Supabase PostgREST image and PostgreSQL on a private runner network with synthetic users and an ephemeral signing key. It exercises genuine HTTP under RLS and concurrent requests. It does not reproduce hosted Auth or Supabase's gateway configuration. The Chromium worker test uses locally served fixtures and verifies an actual SW update, offline shell reload and session restore without retaining payload fragments.
+
+The operator can run `supabase/maintenance/clear_expired_home_invites.sql` as the DB owner. Each invocation removes up to 500 expired invitations, skips rows locked by another transaction and leaves live rows intact. For sustained rollout, schedule this statement separately in Supabase Cron or an existing DB maintenance job. The migration adds an expiry index and creates no schedule or public maintenance endpoint. No production migration or maintenance job was run for this PR.

@@ -5,6 +5,8 @@ const {test} = require('node:test');
 const {PGlite} = require('@electric-sql/pglite');
 
 const migration = readFileSync(path.join(__dirname, '../supabase/migrations/20261129101501_home_engine_device_invites.sql'), 'utf8');
+const receiverMigration = readFileSync(path.join(__dirname, '../supabase/migrations/20261129102820_home_engine_receiver_pairing.sql'), 'utf8');
+const cleanup = readFileSync(path.join(__dirname, '../supabase/maintenance/clear_expired_home_invites.sql'), 'utf8');
 const alice = '00000000-0000-4000-a000-000000000001';
 const bob = '00000000-0000-4000-a000-000000000002';
 const id = 'a'.repeat(43), otherId = 'b'.repeat(43), expiredId = 'c'.repeat(43);
@@ -62,6 +64,23 @@ test('Postgres enforces owner isolation, server expiry, revocation and single co
     assert.deepEqual((await consume(revokedId)).rows,[]);
     await as('authenticated', bob);
     assert.deepEqual((await consume(otherId)).rows,[{iv,ciphertext}]);
+    await db.exec('reset role');
+    await db.exec(receiverMigration);
+    await as('authenticated', alice);
+    await db.query(`insert into ${table}(id,iv,ciphertext,awaiting_sender) values ($1,repeat('A',16),repeat('A',22),true)`,[id]);
+    const approve = key => db.query(`update ${table} set iv=$2,ciphertext=$3,awaiting_sender=false where id=$1 and awaiting_sender returning id`,[key,iv,ciphertext]);
+    await as('authenticated', bob);
+    assert.deepEqual((await approve(id)).rows,[]);
+    await as('authenticated', alice);
+    assert.deepEqual((await approve(expiredId)).rows,[]);
+    assert.deepEqual((await approve(id)).rows,[{id}]);
+    assert.deepEqual((await approve(id)).rows,[]);
+    await assert.rejects(db.query(`update ${table} set expires_at=now() where id=$1`,[id]),{code:'42501'});
+    assert.equal(Number((await db.query(cleanup)).rows[0].removed),0);
+    await db.exec('reset role');
+    assert.equal(Number((await db.query(cleanup)).rows[0].removed),1);
+    assert.equal(Number((await db.query(cleanup)).rows[0].removed),0);
+    assert.deepEqual((await db.query(`select id from ${table}`)).rows,[{id}]);
   } finally {
     await db.close();
   }

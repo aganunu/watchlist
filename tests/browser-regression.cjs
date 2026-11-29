@@ -54,18 +54,29 @@ function contentType(file) {
   return 'application/octet-stream';
 }
 
-function createServer() {
+function createServer({pwaGeneration=null}={}) {
   const allowed = new Set(['index.html', 'v6-beta15.html', 'manifest.webmanifest', 'sw.js', 'icon-180.png', 'icon-512.png', 'qrcode-generator-1.4.4.js']);
   return http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const name = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+    if(pwaGeneration&&name.startsWith('fixture-base-')){
+      response.writeHead(200,{'Content-Type':'text/javascript'});response.end(BASE_DOCUMENT);return;
+    }
     if (!allowed.has(name) || name.includes('/') || name.startsWith('.')) {
       response.writeHead(404, {'Cache-Control': 'no-store'});response.end('Not found');return;
     }
     const file = path.join(ROOT, name);
     if (!fs.existsSync(file)) {response.writeHead(404);response.end('Not found');return;}
     response.writeHead(200, {'Content-Type': contentType(file), 'Cache-Control': 'no-store'});
-    response.end(fs.readFileSync(file));
+    if(pwaGeneration&&['index.html','sw.js'].includes(name)){
+      const local='http://'+request.headers.host;
+      const fixture=fs.readFileSync(file,'utf8')
+        .replace(/https:\/\/raw\.githubusercontent\.com\/aganunu\/watchlist\/[^'"]+/g,local+'/fixture-base-1.js')
+        .replace(/https:\/\/cdn\.jsdelivr\.net\/gh\/aganunu\/watchlist@[^'"]+/g,local+'/fixture-base-2.js')
+        .replace(/^.*https:\/\/cdn\.jsdelivr\.net\/npm\/vidstack@.*\r?\n/gm,'');
+      const generation='pairing-fixture-'+pwaGeneration();
+      response.end(name==='sw.js'?fixture+'\n// '+generation:fixture.replace('</head>',`<meta name="pairing-fixture" content="${generation}"></head>`));
+    }else response.end(fs.readFileSync(file));
   });
 }
 
@@ -134,6 +145,19 @@ async function main() {
   async function chooseUrl(page,url='https://media.example.test/private-stream.mp4?signature=fixture'){
     await page.locator('#playbackUrl').fill(url);
     await page.locator('#playbackOpenUrl').click();
+  }
+
+  async function capturePairingQr(page){
+    await page.route('**/qrcode-generator-1.4.4.js',async route=>{
+      const response=await route.fetch();
+      const capture=`const generateFixtureQr=window.qrcode;
+        window.qrcode=(...args)=>{
+          const qr=generateFixtureQr(...args),addData=qr.addData;
+          qr.addData=(value,...options)=>{window.fixtureQrPayload=value;return addData(value,...options)};
+          return qr;
+        };`;
+      await route.fulfill({response,body:(await response.text())+'\n'+capture});
+    });
   }
 
   async function openApp({pathName = '/', viewport = {width: 1280, height: 720}, stateRaw = JSON.stringify(STATE_FIXTURE), normalSession = null, recoverySession = null, backupValue = null, syncMetaValue = null, cloudRecord = null, sync = {}, auth = {}, autoSync = true, playbackSyncMs = null, retrySteps = null} = {}) {
@@ -1136,16 +1160,7 @@ async function main() {
       await sender.page.locator('#homeEngineRefresh').waitFor();
       await sender.page.locator('#homeEngineAccountPairing').click();
       assert.equal(creates,0);
-      await sender.page.route('**/qrcode-generator-1.4.4.js',async route=>{
-        const response=await route.fetch();
-        const capture=`const generateFixtureQr=window.qrcode;
-          window.qrcode=(...args)=>{
-            const qr=generateFixtureQr(...args),addData=qr.addData;
-            qr.addData=(value,...options)=>{window.fixtureQrPayload=value;return addData(value,...options)};
-            return qr;
-          };`;
-        await route.fulfill({response,body:(await response.text())+'\n'+capture});
-      });
+      await capturePairingQr(sender.page);
       await sender.page.locator('#homeInviteCreate').click();
       await sender.page.locator('#homeInviteQr canvas').waitFor();
       const code=await sender.page.locator('#homeInviteCode').inputValue();
@@ -1222,6 +1237,160 @@ async function main() {
       assert.equal(await app.page.locator('#homeEngineConnect').isEnabled(),true);
       assert.equal(await app.page.locator('#homeEngineFile').isVisible(),true);
       await app.close();
+    });
+
+    await run('TV QR connects a phone-approved catalogue and plays it without entering a code on TV',async()=>{
+      const normal=session(USERS.normal),tv=await playerApp({normalSession:normal,autoSync:false,viewport:{width:1920,height:1080}});
+      const endpoint='https://engine.example.test/tv?access=private-tv-locator',media='https://media.example.test/tv.mp4';
+      let invite=null,posts=0,approvals=0,redemptions=0,connections=0;
+      const database=async page=>page.route('https://'+SUPABASE_HOST+'/rest/v1/watchlist_home_invites?*',async route=>{
+        const request=route.request(),params=new URL(request.url()).searchParams;
+        assert.equal(request.headers().authorization,'Bearer '+normal.access_token);
+        let rows=[];
+        if(request.method()==='POST'){
+          posts++;
+          invite={...request.postDataJSON(),expires_at:new Date(Date.now()+300000).toISOString()};
+          assert.equal(invite.awaiting_sender,true);
+          assert.equal(invite.ciphertext,'A'.repeat(22));
+          rows=[{expires_at:invite.expires_at}];
+        }else if(invite&&params.get('id')==='eq.'+invite.id){
+          if(request.method()==='PATCH'&&invite.awaiting_sender){
+            approvals++;
+            assert.doesNotMatch(JSON.stringify(request.postDataJSON()),/engine\.example|private-tv/);
+            Object.assign(invite,request.postDataJSON());rows=[{id:invite.id}];
+          }else if(request.method()==='GET'&&!invite.awaiting_sender)rows=[{id:invite.id}];
+          else if(request.method()==='DELETE'&&!invite.awaiting_sender){
+            redemptions++;rows=[invite];invite=null;
+          }
+        }
+        await route.fulfill({json:rows});
+      });
+      await database(tv.page);await capturePairingQr(tv.page);
+      await tv.page.route(endpoint,async route=>{
+        connections++;
+        await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{version:1,sources:[{targetKey:'movie|tmdb:movie:7',url:media}]}});
+      });
+      await tv.page.locator('[data-view="profile"]:visible').first().click();
+      await tv.page.locator('#profileHomePairing').focus();await tv.page.keyboard.press('Enter');
+      assert.equal(await tv.page.evaluate(()=>document.activeElement.id),'homeInviteTv');
+      await tv.page.keyboard.press('ArrowDown');assert.equal(await tv.page.evaluate(()=>document.activeElement.id),'homeInviteList');
+      await tv.page.keyboard.press('ArrowUp');await tv.page.keyboard.press('Enter');
+      await tv.page.locator('#homeInviteQr canvas').waitFor();
+      assert.equal(posts,1);assert.equal(redemptions,0);
+      await tv.page.waitForFunction(()=>document.activeElement.id==='homeInviteTvCancel');
+      const link=new URL(await tv.page.evaluate(()=>fixtureQrPayload));
+      assert.match(link.hash,/^#home-send\/[A-Za-z0-9_-]{43}$/);
+      assert.notEqual(link.hash.split('/')[1],invite.id);
+      const phone=await openApp({normalSession:normal,autoSync:false,pathName:link.pathname+link.hash,viewport:{width:390,height:844}});
+      await database(phone.page);
+      assert.equal(new URL(phone.page.url()).hash,'#home');
+      assert.equal(await phone.page.locator('#homeInvitePhoneApprove').isVisible(),true);
+      assert.equal(approvals,0);
+      await phone.page.locator('#homeInvitePhoneUrl').fill(endpoint);
+      await phone.page.locator('#homeInvitePhoneApprove').click();
+      await phone.page.getByText(/Передача разрешена/).waitFor();
+      assert.equal(approvals,1);
+      await tv.page.waitForFunction(()=>document.activeElement.id==='homeInviteTvAccept');
+      assert.equal(connections,0);
+      await tv.page.keyboard.press('Enter');
+      await tv.page.getByText('Домашний каталог подключён на время вкладки.').waitFor();
+      assert.equal(redemptions,1);assert.equal(connections,1);
+      assert.equal(await tv.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      assert.equal(await phone.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await tv.page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      await tv.page.locator('#homeEngineOpen').click();
+      await tv.page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src==='https://media.example.test/tv.mp4');
+      await tv.close();await phone.close();
+    });
+
+    await run('account switch during phone approval aborts the old request and scrubs pending data',async()=>{
+      const code='A'.repeat(43),app=await openApp({normalSession:session(USERS.normal),autoSync:false,pathName:'/#home-send/'+code}),{page}=app;
+      await page.evaluate(()=>{
+        const original=window.fetch;
+        window.fetch=(url,options)=>options?.method==='PATCH'&&String(url).includes('watchlist_home_invites')?new Promise(resolve=>{
+          window.fixtureOldApproval=resolve;window.fixtureOldApprovalSignal=options.signal;
+        }):original(url,options);
+      });
+      await page.locator('#homeInvitePhoneUrl').fill('https://engine.example.test/distinct');
+      await page.locator('#homeInvitePhoneApprove').click();
+      await page.waitForFunction(()=>!!window.fixtureOldApproval);
+      await page.evaluate(({other,normal})=>{
+        storeCloudSession(other);storeCloudSession(normal);
+        fixtureOldApproval(new Response('[{"id":"stale"}]'));
+      },{other:session(USERS.existing),normal:session(USERS.normal)});
+      assert.equal(await page.evaluate(()=>fixtureOldApprovalSignal.aborted),true);
+      assert.equal(await page.locator('#homeInvitePhoneUrl').inputValue(),'');
+      assert.equal(await page.locator('#homeInvitePhoneApprove').isDisabled(),true);
+      assert.match(await page.locator('#homeInviteStatus').innerText(),/Сессия изменилась/);
+      await page.reload();
+      assert.equal(new URL(page.url()).hash,'#home');
+      assert.equal(await page.locator('#homeInvitePhoneApprove').isVisible(),false);
+      assert.equal(await page.evaluate(()=>cloudSession.user.id),USERS.normal.id);
+      await app.close();
+    });
+
+    await run('TV expires a pending QR locally before polling and can start again',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      let creates=0,reads=0;
+      await page.route('https://'+SUPABASE_HOST+'/rest/v1/watchlist_home_invites?*',async route=>{
+        if(route.request().method()==='POST'){
+          creates++;
+          await route.fulfill({json:[{expires_at:new Date(Date.now()+900).toISOString()}]});
+        }else{reads++;await route.fulfill({json:[]})}
+      });
+      await page.locator('[data-view="profile"]:visible').first().click();
+      await page.locator('#profileHomePairing').click();
+      await page.locator('#homeInviteTv').click();
+      await page.getByText(/Срок запроса истёк/).waitFor();
+      assert.equal(await page.locator('#homeInviteQr canvas').count(),0);
+      assert.equal(await page.locator('#homeInviteTvAccept').isVisible(),false);
+      assert.equal(await page.locator('#homeInviteTv').isEnabled(),true);
+      await page.locator('#homeInviteTv').click();
+      await page.locator('#homeInviteTvCancel').waitFor();
+      assert.equal(creates,2);assert.equal(reads,0);
+      await app.close();
+    });
+
+    await run('installed worker updates an offline shell and pairing fragments stay ephemeral across refresh',async()=>{
+      let generation=1;
+      const pwaServer=createServer({pwaGeneration:()=>generation});
+      await new Promise(resolve=>pwaServer.listen(0,'127.0.0.1',resolve));
+      const pwaOrigin=`http://127.0.0.1:${pwaServer.address().port}`;
+      const context=await browser.newContext({viewport:{width:1280,height:720},serviceWorkers:'allow'});
+      try{
+        await context.route('**/*',route=>new URL(route.request().url()).origin===pwaOrigin?route.continue():route.abort());
+        await context.addInitScript(({key,normal,origin})=>{
+          if(location.origin!==origin)return;
+          globalThis.__WATCHLIST_AUTO_SYNC_V1_ENABLED__=false;
+          if(!sessionStorage.getItem('fixture-session-seeded')){
+            localStorage.setItem(key,JSON.stringify(normal));sessionStorage.setItem('fixture-session-seeded','true');
+          }
+        },{key:SESSION_KEY,normal:session(USERS.normal),origin:pwaOrigin});
+        const page=await context.newPage(),errors=[];
+        page.on('pageerror',error=>errors.push(error.message));
+        await page.goto(pwaOrigin+'/#home-send/'+'A'.repeat(43));
+        await page.locator('#homeInvitePhoneApprove').waitFor();
+        assert.equal(new URL(page.url()).hash,'#home');
+        await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+        generation=2;
+        await page.evaluate(async()=>{
+          const changed=new Promise((resolve,reject)=>{
+            const timeout=setTimeout(()=>reject(new Error('Fixture worker did not update')),10000);
+            navigator.serviceWorker.addEventListener('controllerchange',()=>{clearTimeout(timeout);resolve()},{once:true});
+          });
+          await (await navigator.serviceWorker.ready).update();
+          await changed;
+        });
+        await context.setOffline(true);
+        await page.reload();
+        await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
+        assert.equal(await page.locator('meta[name="pairing-fixture"]').getAttribute('content'),'pairing-fixture-2');
+        assert.equal(await page.locator('#homeInvitePhoneApprove').isVisible(),false);
+        assert.deepEqual(errors,[]);
+      }finally{
+        await context.close();
+        await new Promise(resolve=>pwaServer.close(resolve));
+      }
     });
 
     console.log(`\n${passed} browser regression checks passed.`);
