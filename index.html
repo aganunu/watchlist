@@ -2579,8 +2579,9 @@ const playerRemoteController={
     if(['Escape','Backspace','BrowserBack','GoBack'].includes(e.key)){
       e.preventDefault();e.stopImmediatePropagation();if(!$('#modalBg').classList.contains('hidden')){const modalBack=$('#modalBack');modalBack?modalBack.click():closeModal();return}
       if(document.fullscreenElement){try{await document.exitFullscreen()}catch(_){}return}
-      if(performance.now()-playerFullscreenExitedAt<350)return;
-      if(exitNativeLocalPseudoFullscreen())return;if(playerBackend.player?.fullscreen){try{await playerBackend.player.exitFullscreen?.()}catch(_){}return}backFromPlayer();return;
+      if(exitNativeLocalPseudoFullscreen())return;
+      if(playerFullscreenExitedAt&&performance.now()-playerFullscreenExitedAt<350)return;
+      if(playerBackend.player?.fullscreen){try{await playerBackend.player.exitFullscreen?.()}catch(_){}return}backFromPlayer();return;
     }
     if((e.key==='f'||e.key==='F')&&$('#modalBg').classList.contains('hidden')){e.preventDefault();if(nativeLocalFileSession)await toggleNativeLocalFullscreen(nativeLocalFileSession);else try{await playerBackend.player?.requestFullscreen?.()}catch(_){}return}
     if((e.key==='Enter'||e.key===' ')&&e.target?.matches?.('button:not([disabled])')){e.preventDefault();e.stopImmediatePropagation();e.target.click();return}

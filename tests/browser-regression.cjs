@@ -938,7 +938,9 @@ async function main() {
       await page.keyboard.press('ArrowLeft');assert.equal(await page.locator('video').evaluate(video=>video.currentTime),0);
       assert.equal(await page.evaluate(()=>playbackProgressSession.checkpoint.currentTime),0);
       await page.keyboard.press('f');await page.locator('.native-local-pseudo-fullscreen').waitFor();
+      await page.evaluate(()=>{window.fixturePerformanceNow=performance.now;performance.now=()=>1});
       await page.keyboard.press('Escape');await page.locator('.native-local-pseudo-fullscreen').waitFor({state:'detached'});
+      await page.evaluate(()=>{performance.now=window.fixturePerformanceNow;delete window.fixturePerformanceNow});
       await page.locator('#playerChangeSource').focus();await page.keyboard.press('Enter');
       await page.locator('#playbackUrl').waitFor();await page.keyboard.press('Escape');
       await page.locator('#modalBg').waitFor({state:'hidden'});
