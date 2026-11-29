@@ -2,10 +2,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta15-pwa-1';
+const BUILD_MARKER = 'beta15-pwa-rc1';
+const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
 const SESSION_KEY = 'watchlist_supabase_session';
 const STATE_KEY = 'watchlist_v3';
@@ -54,18 +56,31 @@ function contentType(file) {
   return 'application/octet-stream';
 }
 
-function createServer() {
-  const allowed = new Set(['index.html', 'v6-beta15.html', 'manifest.webmanifest', 'sw.js', 'icon-180.png', 'icon-512.png']);
+function createServer({pwaGeneration=null}={}) {
+  const allowed = new Set(['index.html', 'v6-beta15.html', 'manifest.webmanifest', 'sw.js', 'icon-180.png', 'icon-512.png', 'qrcode-generator-1.4.4.js']);
+  const previous = pwaGeneration && Object.fromEntries(['index.html','sw.js'].map(name=>
+    [name,execFileSync('git',['show',`${PRODUCTION_BASELINE}:${name}`],{cwd:ROOT,encoding:'utf8'})]));
   return http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const name = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+    if(pwaGeneration&&name.startsWith('fixture-base-')){
+      response.writeHead(200,{'Content-Type':'text/javascript'});response.end(BASE_DOCUMENT);return;
+    }
     if (!allowed.has(name) || name.includes('/') || name.startsWith('.')) {
       response.writeHead(404, {'Cache-Control': 'no-store'});response.end('Not found');return;
     }
     const file = path.join(ROOT, name);
     if (!fs.existsSync(file)) {response.writeHead(404);response.end('Not found');return;}
     response.writeHead(200, {'Content-Type': contentType(file), 'Cache-Control': 'no-store'});
-    response.end(fs.readFileSync(file));
+    if(pwaGeneration&&['index.html','sw.js'].includes(name)){
+      const local='http://'+request.headers.host;
+      const fixture=(pwaGeneration()===1?previous[name]:fs.readFileSync(file,'utf8'))
+        .replace(/https:\/\/raw\.githubusercontent\.com\/aganunu\/watchlist\/[^'"]+/g,local+'/fixture-base-1.js')
+        .replace(/https:\/\/cdn\.jsdelivr\.net\/gh\/aganunu\/watchlist@[^'"]+/g,local+'/fixture-base-2.js')
+        .replace(/^.*https:\/\/cdn\.jsdelivr\.net\/npm\/vidstack@.*\r?\n/gm,'');
+      const generation='pairing-fixture-'+pwaGeneration();
+      response.end(name==='sw.js'?fixture+'\n// '+generation:fixture.replace('</head>',`<meta name="pairing-fixture" content="${generation}"></head>`));
+    }else response.end(fs.readFileSync(file));
   });
 }
 
@@ -100,6 +115,53 @@ async function main() {
   async function run(name, body) {
     try {await body();passed += 1;console.log(`PASS ${passed}: ${name}`)}
     catch (error) {error.message = `${name}: ${error.message}`;throw error}
+  }
+
+  async function playerApp(options={}){
+    const app=await openApp(options);
+    await app.page.evaluate(()=>{
+      class FixturePlayer extends HTMLElement {
+        currentTime=0;
+        duration=120;
+        paused=true;
+        set src(value){this.fixtureSource=value}
+        pause(){this.paused=true}
+      }
+      customElements.define('media-player',FixturePlayer);
+      window.fixtureTarget={kind:'movie',identityKey:'tmdb:movie:7',tmdbId:'7',mediaType:'movie',title:'Fixture movie',year:2024};
+      window.fixtureEpisode={kind:'episode',identityKey:'tmdb:tv:8',tmdbId:'8',mediaType:'tv',title:'Fixture series',seasonNumber:1,episodeNumber:1};
+      window.fixtureSeed=(target,time=34,completed=false)=>{
+        state.playbackProgress[playbackProgressKey(target)]=playbackProgressEntry(target,time,120,{completed});
+        saveState({origin:SYNC_ORIGINS.PLAYBACK,reason:'playback-test'});renderContinueWatching();
+      };
+      addDetailsCache.set(tmdbDetailsCacheKey('tv',8),{id:8,name:'Fixture series',seasons:[{season_number:0},{season_number:1},{season_number:2}]});
+      seasonDetailsCache.set('tv:8:season:1',{episodes:[{episode_number:1,name:'Pilot'},{episode_number:3,name:'Third'}]});
+      seasonDetailsCache.set('tv:8:season:2',{episodes:[{episode_number:1,name:'Final'}]});
+      window.fixtureSignal=(type,time)=>{
+        const media=activePlayerElement();
+        if(time!=null)media.currentTime=time;
+        media.dispatchEvent(new Event(type));
+      };
+    });
+    return app;
+  }
+
+  async function chooseUrl(page,url='https://media.example.test/private-stream.mp4?signature=fixture'){
+    await page.locator('#playbackUrl').fill(url);
+    await page.locator('#playbackOpenUrl').click();
+  }
+
+  async function capturePairingQr(page){
+    await page.route('**/qrcode-generator-1.4.4.js',async route=>{
+      const response=await route.fetch();
+      const capture=`const generateFixtureQr=window.qrcode;
+        window.qrcode=(...args)=>{
+          const qr=generateFixtureQr(...args),addData=qr.addData;
+          qr.addData=(value,...options)=>{window.fixtureQrPayload=value;return addData(value,...options)};
+          return qr;
+        };`;
+      await route.fulfill({response,body:(await response.text())+'\n'+capture});
+    });
   }
 
   async function openApp({pathName = '/', viewport = {width: 1280, height: 720}, stateRaw = JSON.stringify(STATE_FIXTURE), normalSession = null, recoverySession = null, backupValue = null, syncMetaValue = null, cloudRecord = null, sync = {}, auth = {}, autoSync = true, playbackSyncMs = null, retrySteps = null} = {}) {
@@ -544,8 +606,880 @@ async function main() {
       const base=JSON.parse(JSON.stringify(SYNC_STATE_FIXTURE)),app=await openApp({viewport:{width:1920,height:1080},stateRaw:JSON.stringify(base),normalSession:session(USERS.normal),syncMetaValue:syncMeta(base,1),cloudRecord:{state:base,revision:1,updated_at:new Date().toISOString()},autoSync:false});await app.page.locator('[data-view="profile"]:visible').first().click();await app.page.locator('#cloudSyncNow').focus();assert.equal(await app.page.evaluate(()=>document.activeElement?.id),'cloudSyncNow');const size=await app.page.evaluate(()=>({inner:innerWidth,scroll:document.documentElement.scrollWidth}));assert.ok(size.scroll<=size.inner+1,JSON.stringify(size));await app.close();
     });
 
+    await run('Continue Watching asks for resume and seeks only after media readiness', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>fixtureSeed(fixtureTarget));
+      await page.locator('#continueCarousel .continue-open').first().click();
+      await chooseUrl(page);
+      assert.equal(await page.locator('#playerResume').innerText(),'Продолжить с 0:34');
+      assert.equal(await page.locator('media-player').count(),0);
+      await page.locator('#playerResume').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),0);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+      const saved=await page.evaluate(()=>{
+        fixtureSignal('pause',42);
+        return JSON.stringify([localStorage.getItem(STORAGE_KEY),cloudPayload(),makeFullBackup(false)]);
+      });
+      assert.doesNotMatch(saved,/private-stream|signature=fixture/);
+      await app.close();
+    });
+
+    await run('restart preserves old progress on failure and retry clears it only on ready', async () => {
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      await page.evaluate(()=>{fixtureSeed(fixtureTarget);openPlaybackSourceSetup(fixtureTarget)});
+      await chooseUrl(page);await page.locator('#playerRestart').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>{window.firstSource=activePlayerElement().fixtureSource;fixtureSignal('error')});
+      assert.equal(await page.evaluate(()=>resumablePlaybackProgress(fixtureTarget)?.currentTime),34);
+      assert.doesNotMatch(await page.locator('#playerStage').innerText(),/private-stream|signature/);
+      await page.locator('#playerRetry').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      assert.deepEqual(await page.evaluate(()=>activePlayerElement().fixtureSource),await page.evaluate(()=>firstSource));
+      assert.equal(await page.locator('#playerRestart:visible').count(),0);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.deepEqual(await page.evaluate(()=>[activePlayerElement().currentTime,resumablePlaybackProgress(fixtureTarget)]),[0,null]);
+      await page.locator('#playerChangeSource').click();await chooseUrl(page,'https://media.example.test/replacement.webm');
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/webm');
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),0);
+      assert.match(await page.locator('#playerSubtitle').innerText(),/WebM/);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await app.close();
+    });
+
+    for(const [mode,position] of [['resume',70],['fresh',45],['restart',50]]){
+      await run(`same-target source change restores the current position after ${mode}`,async()=>{
+        const app=await playerApp(),{page}=app;
+        await page.evaluate(mode=>{
+          if(mode!=='fresh')fixtureSeed(fixtureTarget);
+          openPlaybackSourceSetup(fixtureTarget);
+        },mode);
+        await chooseUrl(page);
+        if(mode!=='fresh')await page.locator(mode==='resume'?'#playerResume':'#playerRestart').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),mode==='resume'?34:0);
+        await page.evaluate(position=>{activePlayerElement().currentTime=position},position);
+        await page.locator('#playerChangeSource').click();await chooseUrl(page,'https://media.example.test/replacement.webm');
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/webm');
+        assert.equal(await page.locator('#playerResume:visible').count(),0);
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.deepEqual(await page.evaluate(()=>[activePlayerElement().currentTime,playbackProgressForTarget(fixtureTarget)?.currentTime]),[position,position]);
+        await app.close();
+      });
+    }
+
+    await run('Retry before readiness restores the original resume and leaves the old progress intact',async()=>{
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{fixtureSeed(fixtureTarget);openPlaybackSourceSetup(fixtureTarget)});
+      await chooseUrl(page);await page.locator('#playerResume').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>fixtureSignal('error'));
+      assert.equal(await page.evaluate(()=>playbackProgressForTarget(fixtureTarget).currentTime),34);
+      await page.locator('#playerRetry').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+      await app.close();
+    });
+
+    for(const duration of [120,NaN])await run(`Retry preserves the checkpoint after a clock reset with duration ${duration}`,async()=>{
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{fixtureSeed(fixtureTarget);openPlaybackSourceSetup(fixtureTarget)});
+      await chooseUrl(page);await page.locator('#playerResume').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(duration=>{
+        fixtureSignal('can-play');fixtureSignal('timeupdate',55);fixtureSignal('timeupdate',70);
+        const media=activePlayerElement();media.duration=duration;media.currentTime=0;
+        media.dispatchEvent(new Event('pause'));
+        fixtureSignal('error');
+      },duration);
+      assert.equal(await page.evaluate(()=>playbackProgressForTarget(fixtureTarget).currentTime),70);
+      await page.locator('#playerRetry').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),70);
+      await app.close();
+    });
+
+    await run('an intentional seek to zero is honored by source replacement and Retry',async()=>{
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{fixtureSeed(fixtureTarget);openPlaybackSourceSetup(fixtureTarget)});
+      await chooseUrl(page);await page.locator('#playerResume').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>{
+        fixtureSignal('can-play');fixtureSignal('timeupdate',70);
+        fixtureSignal('seeking',0);fixtureSignal('seeked',0);
+      });
+      await page.locator('#playerChangeSource').click();await chooseUrl(page,'https://media.example.test/new.webm');
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/webm');
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),0);
+      await page.evaluate(()=>{
+        fixtureSignal('timeupdate',51);fixtureSignal('seeking',0);fixtureSignal('seeked',0);fixtureSignal('error');
+      });
+      await page.locator('#playerRetry').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),0);
+      await app.close();
+    });
+
+    await run('episode replacement keeps targets separate and ignores late events from retired media',async()=>{
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));
+      await chooseUrl(page);await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>{fixtureSignal('can-play');activePlayerElement().currentTime=73;window.retiredMedia=activePlayerElement()});
+      await page.getByRole('button',{name:'Следующая серия →',exact:true}).click();
+      await chooseUrl(page,'https://media.example.test/next.webm');
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/webm');
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),0);
+      await page.evaluate(()=>{
+        fixtureSignal('timeupdate',46);
+        retiredMedia.currentTime=110;
+        for(const type of ['can-play','timeupdate','pause','error','ended'])retiredMedia.dispatchEvent(new Event(type));
+        fixtureSignal('error');
+      });
+      await page.locator('#playerRetry').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.deepEqual(await page.evaluate(()=>[activePlayerElement().currentTime,activePlaybackTarget.episodeNumber,playbackProgressForTarget(fixtureEpisode).currentTime]),[46,3,73]);
+      await app.close();
+    });
+
+    await run('replacement clamps recovery to the new duration and reset clears cached recovery',async()=>{
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      await chooseUrl(page);await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>{fixtureSignal('can-play');fixtureSignal('timeupdate',70)});
+      await page.locator('#playerChangeSource').click();await chooseUrl(page,'https://media.example.test/short.webm');
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/webm');
+      await page.evaluate(()=>{activePlayerElement().duration=40;fixtureSignal('can-play')});
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),39);
+      await page.locator('#playerChangeSource').click();
+      page.once('dialog',dialog=>dialog.accept());
+      await page.locator('#playerResetProgress').click();
+      await page.evaluate(()=>fixtureSignal('pause'));
+      await chooseUrl(page,'https://media.example.test/after-reset.mp4');
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/mp4');
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.deepEqual(await page.evaluate(()=>[activePlayerElement().currentTime,playbackProgressForTarget(fixtureTarget)]),[0,null]);
+      await app.close();
+    });
+
+    await run('source drafts are target-scoped, disappear on reload and stay outside snapshots', async () => {
+      const app=await playerApp(),{page}=app,url='https://media.example.test/unique-stream.m3u8?credential=fixture';
+      await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));
+      await page.locator('#playbackUrl').fill(url);await page.locator('#playbackFormat').selectOption('hls');
+      await page.locator('#modalBack').click();
+      await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));
+      assert.equal(await page.locator('#playbackUrl').inputValue(),url);
+      assert.equal(await page.locator('#playbackFormat').inputValue(),'hls');
+      await page.evaluate(()=>openPlaybackSourceSetup({...fixtureEpisode,episodeNumber:3}));
+      assert.equal(await page.locator('#playbackUrl').inputValue(),'');
+      const snapshots=await page.evaluate(()=>{
+        storeConflictEnvelope({base:state,local:state,cloud:state});
+        return JSON.stringify([localStorage.getItem(STORAGE_KEY),localStorage.getItem(CLOUD_CONFLICT_KEY),cloudPayload(),makeFullBackup(false),sessionStorage,state]);
+      });
+      assert.ok(!snapshots.includes(url));assert.ok(!snapshots.includes('unique-stream'));
+      await page.reload();
+      await page.evaluate(()=>openPlaybackSourceSetup({kind:'episode',identityKey:'tmdb:tv:8',tmdbId:'8',mediaType:'tv',title:'Fixture series',seasonNumber:1,episodeNumber:1}));
+      assert.equal(await page.locator('#playbackUrl').inputValue(),'');
+      await app.close();
+    });
+
+    await run('episode badges, current state and neighbors use per-episode progress and TMDB ordering', async () => {
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      const neighbors=await page.evaluate(async()=>{
+        const third={...fixtureEpisode,episodeNumber:3},last={...fixtureEpisode,seasonNumber:2};
+        fixtureSeed(fixtureEpisode);fixtureSeed(third,120,true);
+        const results=await Promise.all([previousEpisodeTarget(fixtureEpisode),nextEpisodeTarget(fixtureEpisode),nextEpisodeTarget(third),previousEpisodeTarget(last),nextEpisodeTarget(last)]);
+        openPlaybackSourceSetup(fixtureEpisode);
+        return results.map(target=>target&&episodeCode(target.seasonNumber,target.episodeNumber));
+      });
+      assert.deepEqual(neighbors,[null,'S01E03','S02E01','S01E03',null]);
+      await chooseUrl(page);await page.locator('#playerResume').click();
+      const current=page.locator('#playerPanelEpisodes [data-episode="1"]');
+      await current.waitFor();assert.equal(await current.getAttribute('aria-current'),'true');
+      assert.match(await current.innerText(),/Продолжить · 0:34/);
+      assert.match(await page.locator('#playerPanelEpisodes [data-episode="3"]').innerText(),/✓ Просмотрено/);
+      assert.equal(await page.locator('#playerPanelSeasons [data-season="0"]').count(),0);
+      await page.getByRole('button',{name:'Следующая серия →',exact:true}).click();
+      assert.match(await page.locator('#playbackSetupTarget').innerText(),/S01E03 · Third/);
+      assert.equal(await page.locator('#playbackUrl').inputValue(),'');
+      await app.close();
+    });
+
+    await run('episode ended prompts once, opens the next target and handles the last episode', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));await chooseUrl(page);
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>{fixtureSignal('can-play');fixtureSignal('ended',120);fixtureSignal('ended',120)});
+      await page.locator('#playerCompletionPrimary').waitFor();
+      assert.equal(await page.locator('.player-next-prompt').count(),1);
+      await page.locator('#playerCompletionPrimary').click();
+      assert.match(await page.locator('#playbackSetupTarget').innerText(),/S01E03/);
+      assert.equal(await page.locator('#playbackUrl').inputValue(),'');
+      await page.evaluate(()=>openPlaybackSourceSetup({...fixtureEpisode,seasonNumber:2,episodeTitle:'Final'}));await chooseUrl(page);
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>{fixtureSignal('can-play');fixtureSignal('ended',120)});
+      await page.locator('#playerCompletionClose').waitFor();
+      assert.match(await page.locator('.player-next-prompt').innerText(),/Последняя серия завершена/);
+      assert.equal(await page.locator('#playerCompletionPrimary').count(),0);
+      await page.locator('#playerCompletionClose').click();assert.equal(await page.locator('.player-next-prompt').count(),0);
+      await app.close();
+    });
+
+    await run('movie completion removes Continue Watching and keeps the watched flag independent', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{fixtureSeed(fixtureTarget,120,true);openPlaybackSourceSetup(fixtureTarget)});
+      await chooseUrl(page);await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      assert.equal(await page.locator('#playerResume:visible').count(),0);
+      await page.evaluate(()=>{fixtureSignal('can-play');fixtureSignal('pause',40)});
+      assert.equal(await page.locator('#continueCarousel .continue-open').count(),2);
+      await page.evaluate(()=>fixtureSignal('ended',120));
+      assert.match(await page.locator('.player-next-prompt').innerText(),/Просмотр завершён/);
+      assert.equal(await page.locator('#continueCarousel .continue-open').count(),0);
+      assert.deepEqual(await page.evaluate(()=>[playbackProgressForTarget(fixtureTarget).completed,state.watched]),[true,[]]);
+      await page.locator('#playerCompletionPrimary').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.deepEqual(await page.evaluate(()=>[activePlayerElement().currentTime,playbackProgressForTarget(fixtureTarget)]),[0,null]);
+      await app.close();
+    });
+
+    await run('confirmed reset clears only the selected episode and uses playback origin', async () => {
+      const app=await playerApp({viewport:{width:1920,height:1080}}),{page}=app;
+      await page.evaluate(()=>{
+        fixtureSeed(fixtureEpisode);fixtureSeed({...fixtureEpisode,episodeNumber:3});
+        window.fixtureOrigins=[];
+        const originalSave=saveState;
+        saveState=options=>{fixtureOrigins.push(options.origin);return originalSave(options)};
+        openPlaybackSourceSetup(fixtureEpisode);
+      });
+      page.once('dialog',dialog=>dialog.dismiss());
+      await page.locator('#playerResetProgress').click();
+      assert.equal(await page.evaluate(()=>playbackProgressForTarget(fixtureEpisode)?.currentTime),34);
+      page.once('dialog',dialog=>dialog.accept());
+      await page.locator('#playerResetProgress').click();
+      assert.deepEqual(await page.evaluate(()=>[playbackProgressForTarget(fixtureEpisode),playbackProgressForTarget({...fixtureEpisode,episodeNumber:3})?.currentTime,fixtureOrigins]),[null,34,['playback']]);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await app.close();
+    });
+
+    await run('stale source creation, errors and next-episode responses cannot replace the current player', async () => {
+      const app=await playerApp(),{page}=app;
+      const result=await page.evaluate(async()=>{
+        const realCreate=playerBackend.create.bind(playerBackend);
+        let resumeOldCreate,oldError,resolveNext;
+        const blocked=new Promise(resolve=>{resumeOldCreate=resolve});
+        const oldNext=nextEpisodeTarget;
+        nextEpisodeTarget=()=>new Promise(resolve=>{resolveNext=resolve});
+        playerBackend.create=async(...args)=>{
+          if(!oldError){oldError=args[2].onError;await blocked;return false}
+          return realCreate(...args);
+        };
+        const source={kind:'user-url',url:'https://media.example.test/fixture.mp4'};
+        const old=startPlayer(fixtureEpisode,source);
+        while(!oldError)await Promise.resolve();
+        await startPlayer(fixtureEpisode,source);
+        fixtureSignal('can-play');fixtureSignal('ended',120);
+        const finishOld=resolveNext;
+        await startPlayer(fixtureTarget,source);
+        const latest=activePlayerElement();
+        resumeOldCreate();oldError(new Error('stale'));finishOld({...fixtureEpisode,episodeNumber:3});await old;
+        nextEpisodeTarget=oldNext;
+        return [latest===activePlayerElement(),!!document.querySelector('.player-next-prompt'),!!document.querySelector('#playerRetry')];
+      });
+      assert.deepEqual(result,[true,false,false]);await app.close();
+    });
+
+    await run('local file uses native media, keeps runtime-only data and revokes each object URL', async () => {
+      const app=await openApp({viewport:{width:844,height:390}}),{page}=app;
+      await page.evaluate(()=>{
+        const target={kind:'movie',identityKey:'tmdb:movie:9',tmdbId:'9',mediaType:'movie',title:'Local fixture'};
+        openPlaybackSourceSetup(target);
+        window.revoked=[];const revoke=URL.revokeObjectURL.bind(URL);
+        URL.revokeObjectURL=url=>{revoked.push(url);revoke(url)};
+      });
+      const samples=8000*15,wave=Buffer.alloc(44+samples,128);
+      wave.write('RIFF',0);wave.writeUInt32LE(wave.length-8,4);wave.write('WAVEfmt ',8);
+      wave.writeUInt32LE(16,16);wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22);
+      wave.writeUInt32LE(8000,24);wave.writeUInt32LE(8000,28);wave.writeUInt16LE(1,32);wave.writeUInt16LE(8,34);
+      wave.write('data',36);wave.writeUInt32LE(samples,40);
+      await page.locator('#playbackFile').setInputFiles({name:'private-fixture.wav',mimeType:'audio/wav',buffer:wave});
+      await page.locator('#playbackOpenFile').click();
+      await page.waitForFunction(()=>nativeLocalFileSession?.video.readyState>=3);
+      const src=await page.locator('video').getAttribute('src');assert.match(src,/^blob:/);
+      await page.locator('.native-local-play').focus();await page.keyboard.press('Space');
+      await page.waitForFunction(()=>!nativeLocalFileSession.video.paused);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>nativeLocalFileSession.video.paused);
+      await page.evaluate(()=>{nativeLocalFileSession.video.currentTime=0;nativeLocalFileSession.frame.requestFullscreen=undefined});
+      await page.locator('video').focus();await page.keyboard.press('ArrowRight');
+      assert.equal(await page.locator('video').evaluate(video=>video.currentTime),5);
+      await page.waitForFunction(()=>playbackProgressSession?.checkpoint?.currentTime===5);
+      await page.keyboard.press('ArrowLeft');assert.equal(await page.locator('video').evaluate(video=>video.currentTime),0);
+      assert.equal(await page.evaluate(()=>playbackProgressSession.checkpoint.currentTime),0);
+      await page.keyboard.press('f');await page.locator('.native-local-pseudo-fullscreen').waitFor();
+      await page.keyboard.press('Escape');await page.locator('.native-local-pseudo-fullscreen').waitFor({state:'detached'});
+      await page.locator('#playerChangeSource').focus();await page.keyboard.press('Enter');
+      await page.locator('#playbackUrl').waitFor();await page.keyboard.press('Escape');
+      await page.locator('#modalBg').waitFor({state:'hidden'});
+      await page.keyboard.press('Escape');await page.locator('#view-home.active').waitFor();
+      assert.deepEqual(await page.evaluate(()=>revoked),[src]);
+      assert.deepEqual(await page.evaluate(()=>[nativeLocalFileSession,playbackProgressSession,document.querySelector('#playerStage video')]),[null,null,null]);
+      const snapshots=await page.evaluate(()=>JSON.stringify([localStorage.getItem(STORAGE_KEY),cloudPayload(),makeFullBackup(false),state]));
+      assert.doesNotMatch(snapshots,/private-fixture|blob:/);
+      await app.close();
+    });
+
+    await run('home shelves deduplicate across rails and keep each episode progress record', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{
+        const first={...fixtureEpisode,episodeNumber:1},second={...fixtureEpisode,episodeNumber:3};
+        items.push({title:'Series copy',type:'S',tmdb_id:8,year:2024,rating:10});
+        items.push({title:'Series alternative title',type:'S',tmdb_id:8,year:2024,rating:9});
+        state.pins=items.map(idFor);
+        fixtureSeed(first,20);fixtureSeed(second,40);
+        state.playbackProgress[playbackProgressKey(first)].updatedAt-=10000;
+        renderContinueWatching();
+      });
+      assert.equal(await page.locator('#continueCarousel .continue-card').count(),1);
+      assert.match(await page.locator('#continueCarousel').innerText(),/S01E03/);
+      assert.doesNotMatch(await page.locator('#topCarousel').innerText(),/Series copy|alternative/);
+      assert.doesNotMatch(await page.locator('#favoritesCarousel').innerText(),/Series copy|alternative/);
+      await page.locator('#continueCarousel .continue-reset').click();
+      assert.match(await page.locator('#continueCarousel').innerText(),/S01E01/);
+      assert.equal(await page.evaluate(()=>Object.keys(state.playbackProgress).length),1);
+      await app.close();
+    });
+
+    await run('home catalogue playback is scoped to the exact episode and stays out of storage and backups', async () => {
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      const secret='https://media.example.test/episode.m3u8?sig=private-home-catalogue';
+      const manifest={name:'home-library.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:1,sources:[
+        {targetKey:'episode|tmdb:tv:8|1|1',url:secret},
+        {targetKey:'episode|tmdb:tv:8|1|1',url:secret}
+      ]}))};
+      await page.evaluate(()=>fixtureSeed(fixtureEpisode));
+      await page.locator('#continueCarousel .continue-open').first().click();
+      await page.locator('#homeEngineFile').setInputFiles(manifest);
+      await page.locator('#homeEngineOpen').waitFor();
+      await page.waitForFunction(()=>!document.querySelector('#homeEngineOpen').disabled);
+      assert.equal(await page.locator('#homeEngineSource option').count(),1);
+      assert.doesNotMatch(await page.locator('#modal').innerText(),/private-home-catalogue/);
+      await page.locator('#homeEngineOpen').click();
+      await page.locator('#playerResume').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='application/vnd.apple.mpegurl');
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+      const payload=await page.evaluate(()=>{
+        fixtureSignal('pause',60);storeConflictEnvelope({base:state,local:state,cloud:state});
+        return JSON.stringify([Object.values(localStorage),Object.values(sessionStorage),cloudPayload(),makeFullBackup(false),location.href]);
+      });
+      assert.doesNotMatch(payload,/private-home-catalogue|home-library\.json/);
+      await page.getByRole('button',{name:'Следующая серия →',exact:true}).click();
+      assert.equal(await page.locator('#homeEngineOpen').isDisabled(),true);
+      assert.equal(await page.locator('#playbackUrl').inputValue(),'');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await page.reload();
+      assert.equal(await page.evaluate(()=>homeEngineSources.size),0);
+      await app.close();
+    });
+
+    await run('invalid, expired or replaced catalogue sources leave the manual picker usable', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{
+        const key=playbackProgressKey(fixtureTarget);
+        importHomeEngineCatalogue(JSON.stringify({version:1,sources:[
+          {targetKey:key,url:'https://media.example.test/expired.mp4',expiresAt:'2000-01-01T00:00:00Z'},
+          {targetKey:key,url:'https://media.example.test/valid.mp4'}
+        ]}));
+        openPlaybackSourceSetup(fixtureTarget);
+      });
+      assert.equal(await page.locator('#homeEngineSource option:disabled').count(),1);
+      const unsafe={version:1,sources:[{targetKey:'movie|tmdb:movie:7',url:'javascript:alert(1)'}]};
+      await page.locator('#homeEngineFile').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(unsafe))});
+      await page.waitForFunction(()=>document.querySelector('#homeEngineStatus').textContent.includes('не загружен'));
+      assert.equal(await page.locator('#homeEngineSource option').count(),2);
+      await page.evaluate(()=>importHomeEngineCatalogue('{"version":1,"sources":[]}'));
+      await page.locator('#homeEngineOpen').click();
+      assert.match(await page.locator('#playerStage').innerText(),/больше недоступен/);
+      await page.locator('#playerPickAgain').click();await chooseUrl(page,'https://media.example.test/manual.mp4');
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src.endsWith('/manual.mp4'));
+      await app.close();
+    });
+
+    await run('an expiring catalogue source lets active playback continue and rejects Retry after expiry', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{
+        const now=Date.now();
+        window.fixtureNow=now;
+        Date.now=()=>fixtureNow;
+        const item={targetKey:playbackProgressKey(fixtureTarget),url:'https://media.example.test/expiring.mp4'};
+        const earlier={...item,expiresAt:new Date(now+60000).toISOString()};
+        const later={...item,expiresAt:new Date(now+120000).toISOString()};
+        for(const sources of [[later,earlier,item],[item,earlier,later]]){
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources}));
+          if(homeEngineSources.size!==1||[...homeEngineSources.values()][0].expiresAt!==now+60000)throw new Error('Expected inclusive earliest deadline');
+        }
+        openPlaybackSourceSetup(fixtureTarget);
+      });
+      await page.locator('#homeEngineOpen').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>{
+        fixtureSignal('can-play');fixtureSignal('playing');fixtureSignal('timeupdate',35);
+        fixtureNow+=61000;fixtureSignal('timeupdate',50);
+      });
+      assert.equal(await page.evaluate(()=>playerAttempt.phase),'playing');
+      await page.evaluate(()=>fixtureSignal('error'));
+      await page.locator('#playerRetry').click();
+      await page.waitForFunction(()=>document.querySelector('#playerStage').textContent.includes('Срок действия ссылки истёк'));
+      assert.deepEqual(await page.evaluate(()=>[activePlayerElement(),playbackProgressForTarget(fixtureTarget).currentTime]),[null,50]);
+      await page.locator('#playerPickAgain').click();assert.equal(await page.locator('#homeEngineOpen').isDisabled(),true);
+      await chooseUrl(page);await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),50);
+      await app.close();
+    });
+
+    await run('home deduplication follows reassigned TMDB identity and keeps focus through rebuild',async()=>{
+      const app=await playerApp(),{page}=app;
+      const id=await page.evaluate(()=>{
+        const library=items.find(item=>item.type==='M'),libraryId=idFor(library);
+        state.identities[libraryId]={tmdb_id:7,tmdb_type:'movie'};
+        fixtureSeed({...fixtureTarget,libraryId});
+        return libraryId;
+      });
+      await page.locator('#continueCarousel .detail-title').focus();
+      await page.evaluate(libraryId=>{
+        const alias={title:'New identity alias',type:'M',tmdb_id:21,year:2024,rating:10};
+        items.push(alias);state.pins.push(idFor(alias));
+        state.identities[libraryId]={tmdb_id:21,tmdb_type:'movie'};
+        renderContinueWatching();
+      },id);
+      assert.equal(await page.locator('#continueCarousel .continue-card').count(),1);
+      assert.doesNotMatch(await page.locator('#favoritesCarousel').innerText(),/New identity alias/);
+      assert.doesNotMatch(await page.locator('#topCarousel').innerText(),/New identity alias/);
+      assert.equal(await page.locator('#continueCarousel .detail-title').evaluate(el=>document.activeElement===el),true);
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('#homeEngineFile').isVisible(),true);
+      await app.close();
+    });
+
+    await run('explicit HTTPS Home Engine pairing refreshes in memory without credentials', async()=>{
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      let calls=0,requestHeaders;
+      const endpoint='https://engine.example.test/catalogue.json?code=private-pairing-fixture';
+      await page.route('https://engine.example.test/**',async route=>{
+        calls++;requestHeaders=await route.request().allHeaders();
+        await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({version:1,sources:[
+          {targetKey:'movie|tmdb:movie:7',url:`https://media.example.test/cut${calls}.mp4?sig=private-stream-fixture`}
+        ]})});
+      });
+      await page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      await page.locator('#homeEngineAddress').fill('http://engine.example.test/catalogue.json');
+      await page.locator('#homeEngineConnect').click();
+      assert.match(await page.locator('#homeEngineConnectionStatus').innerText(),/Укажите HTTPS/);
+      assert.equal(calls,0);
+      await page.locator('#homeEngineAddress').fill(endpoint);
+      await page.locator('#homeEngineConnect').click();
+      await page.locator('#homeEngineRefresh').waitFor();
+      assert.equal(calls,1);assert.equal(requestHeaders.cookie,undefined);assert.equal(requestHeaders.referer,undefined);
+      assert.equal(await page.locator('#homeEngineAddress').inputValue(),'');
+      await page.locator('#homeEngineRefresh').click();
+      await page.waitForFunction(()=>[...homeEngineSources.values()].some(row=>row.url.includes('/cut2.mp4')));
+      const snapshots=await page.evaluate(()=>JSON.stringify([Object.values(localStorage),Object.values(sessionStorage),cloudPayload(),makeFullBackup(false),location.href]));
+      assert.doesNotMatch(snapshots,/private-pairing-fixture|private-stream-fixture/);
+      await page.locator('#homeEngineOpen').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src.includes('/cut2.mp4'));
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await page.reload();
+      assert.deepEqual(await page.evaluate(()=>[homeEnginePairedUrl,homeEngineSources.size]),['',0]);
+      await app.close();
+    });
+
+    await run('oversized and stale pairing responses preserve the previous valid catalogue',async()=>{
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{
+        importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:playbackProgressKey(fixtureTarget),url:'https://media.example.test/old.mp4'}]}));
+        openPlaybackSourceSetup(fixtureTarget);
+      });
+      await page.route('https://engine.example.test/large',route=>route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:' '.repeat(262145)}));
+      await page.locator('#homeEngineAddress').fill('https://engine.example.test/large');
+      await page.locator('#homeEngineConnect').click();
+      await page.waitForFunction(()=>document.querySelector('#homeEngineConnectionStatus').textContent.includes('Прежний каталог сохранён'));
+      assert.equal(await page.locator('#homeEngineOpen').isEnabled(),true);
+      await page.evaluate(()=>{
+        const original=window.fetch;
+        window.fetch=(url,options)=>String(url).endsWith('/delayed')?new Promise(resolve=>{window.fixturePairResolve=resolve;window.fixturePairSignal=options.signal}):original(url,options);
+      });
+      await page.locator('#homeEngineAddress').fill('https://engine.example.test/delayed');
+      await page.locator('#homeEngineConnect').click();
+      await page.waitForFunction(()=>!!window.fixturePairResolve);
+      await page.locator('#modal .close').click();
+      await page.waitForFunction(()=>fixturePairSignal.aborted);
+      await page.evaluate(()=>fixturePairResolve(new Response('{"version":1,"sources":[]}',{headers:{'Content-Type':'application/json'}})));
+      await page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      assert.deepEqual(await page.evaluate(()=>[homeEnginePairedUrl,[...homeEngineSources.values()][0]?.url]),['','https://media.example.test/old.mp4']);
+      assert.equal(await page.locator('#homeEngineOpen').isEnabled(),true);
+      await app.close();
+    });
+
+    await run('TV D-pad traverses carousel cards and moves down to the next section', async () => {
+      const fixture=JSON.parse(JSON.stringify(STATE_FIXTURE));fixture.pins=['M::Тестовый фильм::2024'];fixture.addedItems=[{title:'Ещё один фильм',year:2022,type:'M',rating:8.4}];const app=await openApp({stateRaw:JSON.stringify(fixture),viewport:{width:1280,height:720}});
+      const cards=app.page.locator('#topCarousel .detail-poster');await cards.first().focus();const first=await cards.first().getAttribute('data-id');await app.page.keyboard.press('ArrowRight');const second=await app.page.evaluate(()=>document.activeElement?.dataset?.id);assert.notEqual(second,first);assert.equal(await app.page.evaluate(()=>document.activeElement?.closest('#topCarousel')!==null),true);
+      await cards.first().focus();await app.page.keyboard.press('ArrowDown');const downTarget=await app.page.evaluate(()=>({favorites:document.activeElement?.closest('#favoritesCarousel')!==null,id:document.activeElement?.id||'',classes:document.activeElement?.className||'',text:document.activeElement?.textContent?.trim().slice(0,80)||'',container:document.activeElement?.closest('.carousel,.section,.quick-actions,.desktop-side')?.id||document.activeElement?.closest('.carousel,.section,.quick-actions,.desktop-side')?.className||''}));assert.equal(downTarget.favorites,true,JSON.stringify(downTarget));await app.close();
+    });
+
+    await run('TV carousel navigation reveals offscreen cards without losing focus', async () => {
+      const fixture=JSON.parse(JSON.stringify(STATE_FIXTURE));fixture.addedItems=Array.from({length:14},(_,index)=>({title:`Добавленный ${index}`,year:2000+index,type:'M',rating:7+index/100,desc:'Карточка для D-pad'}));const app=await openApp({stateRaw:JSON.stringify(fixture),viewport:{width:1280,height:720}});
+      await app.page.locator('#topCarousel .detail-poster').first().focus();for(let index=0;index<8;index+=1)await app.page.keyboard.press('ArrowRight');const result=await app.page.evaluate(()=>({scroll:document.querySelector('#topCarousel').scrollLeft,inside:document.activeElement?.closest('#topCarousel')!==null,visible:document.activeElement?.getBoundingClientRect().right<=innerWidth+2}));assert.ok(result.scroll>0,JSON.stringify(result));assert.equal(result.inside,true);assert.equal(result.visible,true);await app.close();
+    });
+
+    await run('TV Detail Back restores the exact originating card control', async () => {
+      const app=await openApp({viewport:{width:1280,height:720}}),trigger=app.page.locator('#topCarousel .detail-poster').first();await trigger.focus();const id=await trigger.getAttribute('data-id');await app.page.keyboard.press('Enter');await app.page.locator('#view-detail.active').waitFor();await app.page.keyboard.press('Escape');await app.page.locator('#view-home.active').waitFor();await app.page.waitForFunction(expected=>document.activeElement?.dataset?.id===expected&&document.activeElement?.classList.contains('detail-poster'),id);const restored=await app.page.evaluate(()=>({id:document.activeElement?.dataset?.id,poster:document.activeElement?.classList.contains('detail-poster')}));assert.deepEqual(restored,{id,poster:true});await app.close();
+    });
+
+    await run('TV modal traps spatial focus, skips unavailable controls and restores its trigger', async () => {
+      const app=await openApp({viewport:{width:1280,height:720}});await app.page.locator('[data-view="profile"]:visible').first().click();const trigger=app.page.locator('#profileAbout');await trigger.focus();await app.page.evaluate(()=>openModal('<div class="action-sheet"><button class="primary" id="tvFirst">Первый</button><button id="tvDisabled" disabled>Недоступен</button><button id="tvHidden" class="hidden">Скрыт</button><button id="tvSecond">Второй</button></div>'));await app.page.locator('#tvFirst').focus();await app.page.keyboard.press('ArrowDown');assert.equal(await app.page.evaluate(()=>document.activeElement?.id),'tvSecond');assert.equal(await app.page.evaluate(()=>document.querySelector('#modal').contains(document.activeElement)),true);await app.page.keyboard.press('Escape');await app.page.waitForFunction(()=>document.activeElement?.id==='profileAbout');
+      await app.page.evaluate(()=>openModal('<button id="protectedControl">Защищено</button>',{dismissible:false}));await app.page.locator('#protectedControl').focus();await app.page.keyboard.press('Escape');assert.equal(await app.page.locator('#modalBg').evaluate(node=>node.classList.contains('hidden')),false);await app.page.evaluate(()=>closeModal({force:true,route:false}));await app.close();
+    });
+
+    await run('TV global navigation follows the visible desktop rail in both directions', async () => {
+      const app=await openApp({viewport:{width:1920,height:1080}}),home=app.page.locator('.desktop-side [data-view="home"]');await home.focus();const down=[{view:'list'},{id:'deskAdd'},{view:'search'},{view:'profile'}];for(const expected of down){await app.page.keyboard.press('ArrowDown');const actual=await app.page.evaluate(()=>({view:document.activeElement?.dataset?.view||'',id:document.activeElement?.id||'',desktop:!!document.activeElement?.closest('.desktop-side')}));assert.equal(actual.desktop,true);if(expected.view)assert.equal(actual.view,expected.view);if(expected.id)assert.equal(actual.id,expected.id)}
+      const up=[{view:'search'},{id:'deskAdd'},{view:'list'},{view:'home'}];for(const expected of up){await app.page.keyboard.press('ArrowUp');const actual=await app.page.evaluate(()=>({view:document.activeElement?.dataset?.view||'',id:document.activeElement?.id||'',desktop:!!document.activeElement?.closest('.desktop-side')}));assert.equal(actual.desktop,true);if(expected.view)assert.equal(actual.view,expected.view);if(expected.id)assert.equal(actual.id,expected.id)}
+      await app.page.locator('#topCarousel .detail-poster').first().focus();await app.page.keyboard.press('ArrowLeft');assert.equal(await app.page.evaluate(()=>document.activeElement?.closest('.desktop-side')?.querySelector('[data-view="home"]')===document.activeElement),true);await app.page.keyboard.press('ArrowDown');await app.page.keyboard.press('Enter');await app.page.locator('#view-list.active').waitFor();await app.page.waitForFunction(()=>document.activeElement?.id==='listSearch');await app.page.locator('#listSearch').fill('abc');await app.page.locator('#listSearch').press('ArrowLeft');assert.equal(await app.page.evaluate(()=>document.activeElement?.id),'listSearch');await app.close();
+    });
+
+    await run('TV modal autofocus follows keyboard modality and ignores unavailable controls', async () => {
+      const app=await openApp({viewport:{width:1280,height:720}}),tonight=app.page.locator('#tonightAction');await tonight.click();await app.page.locator('#modalBg:not(.hidden)').waitFor();assert.equal(await app.page.evaluate(()=>document.querySelector('#modal').contains(document.activeElement)),false);await app.page.locator('#modal .close').click();
+      await tonight.focus();await app.page.keyboard.press('Enter');await app.page.waitForFunction(()=>document.querySelector('#modal')?.contains(document.activeElement));assert.equal(await app.page.evaluate(()=>document.querySelector('#modal').contains(document.activeElement)),true);await app.page.keyboard.press('Escape');
+      await app.page.evaluate(()=>{tvKeyboardMode=true;openModal('<button id="hiddenAuto" class="hidden" autofocus>Скрыт</button><button id="disabledAuto" autofocus disabled>Недоступен</button><button id="visibleAuto" class="primary">Доступен</button>')});await app.page.waitForFunction(()=>document.activeElement?.id==='visibleAuto');assert.equal(await app.page.evaluate(()=>document.activeElement?.id),'visibleAuto');await app.page.evaluate(()=>closeModal({route:false}));await app.close();
+    });
+
+    await run('TV large-screen layouts keep strong focus and avoid horizontal overflow', async () => {
+      for(const viewport of [{width:1280,height:720},{width:1920,height:1080}]){const app=await openApp({viewport});const target=app.page.locator('#topCarousel .detail-poster').first();await target.focus();const result=await app.page.evaluate(()=>({inner:innerWidth,scroll:document.documentElement.scrollWidth,outline:getComputedStyle(document.activeElement).outlineWidth,nav:getComputedStyle(document.querySelector('.desktop-side')).display}));assert.ok(result.scroll<=result.inner+1,JSON.stringify({viewport,result}));assert.equal(result.outline,'4px');assert.equal(result.nav,'flex');await app.close()}
+    });
+
     await run('compatibility redirect preserves query and hash', async () => {
       const app = await openApp({pathName: '/v6-beta15.html?probe=1#search'});await app.page.waitForFunction(() => location.pathname === '/' && location.search === '?probe=1' && location.hash === '#search');await app.page.locator('#view-search.active').waitFor();await app.close();
+    });
+
+    await run('account pairing requires consent, encrypts the locator, and connects via a one-use QR link',async()=>{
+      const sender=await playerApp({normalSession:session(USERS.normal),autoSync:false,viewport:{width:390,height:844}});
+      const endpoint='https://engine.example.test/home?access=private-pairing-locator';
+      const media='https://media.example.test/cut.mp4?sig=private-pairing-media';
+      let offer=null,creates=0,redeems=0,engineCalls=0;
+      const mockOffers=async page=>page.route('https://'+SUPABASE_HOST+'/rest/v1/watchlist_home_invites?*',async route=>{
+        const request=route.request();
+        assert.equal(request.headers().authorization,'Bearer '+session(USERS.normal).access_token);
+        let rows=[];
+        if(request.method()==='POST'){
+          creates++;
+          offer={...request.postDataJSON(),expires_at:new Date(Date.now()+300000).toISOString()};
+          rows=[{expires_at:offer.expires_at}];
+        }else if(request.method()==='DELETE'){
+          redeems++;
+          if(offer){assert.equal(new URL(request.url()).searchParams.get('id'),'eq.'+offer.id);rows=[offer];offer=null}
+        }else if(offer)rows=[{expires_at:offer.expires_at}];
+        await route.fulfill({json:rows});
+      });
+      const mockEngine=async page=>page.route(endpoint,async route=>{
+        engineCalls++;
+        await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{version:1,sources:[{targetKey:'movie|tmdb:movie:7',url:media}]}});
+      });
+      await mockOffers(sender.page);await mockEngine(sender.page);
+      await sender.page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      await sender.page.locator('#homeEngineAddress').fill(endpoint);
+      await sender.page.locator('#homeEngineConnect').click();
+      await sender.page.locator('#homeEngineRefresh').waitFor();
+      await sender.page.locator('#homeEngineAccountPairing').click();
+      assert.equal(creates,0);
+      await capturePairingQr(sender.page);
+      await sender.page.locator('#homeInviteCreate').click();
+      await sender.page.locator('#homeInviteQr canvas').waitFor();
+      const code=await sender.page.locator('#homeInviteCode').inputValue();
+      assert.match(code,/^[A-Za-z0-9_-]{43}$/);
+      assert.notEqual(offer.id,code);
+      assert.doesNotMatch(JSON.stringify(offer),/private-pairing|https:/);
+      assert.deepEqual(Object.keys(offer).sort(),['ciphertext','expires_at','id','iv']);
+      assert.equal(await sender.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+
+      const qrPayload=new URL(await sender.page.evaluate(()=>window.fixtureQrPayload));
+      assert.equal(qrPayload.origin,origin);
+      assert.equal(qrPayload.hash,'#home-pair/'+code);
+      const receiver=await openApp({pathName:qrPayload.pathname+qrPayload.hash,normalSession:session(USERS.normal),autoSync:false});
+      await mockOffers(receiver.page);await mockEngine(receiver.page);
+      await receiver.page.locator('#homeInviteInput').waitFor();
+      assert.equal(new URL(receiver.page.url()).hash,'#home');
+      assert.equal(await receiver.page.locator('#homeInviteInput').inputValue(),code);
+      assert.equal(redeems,0);
+      assert.equal(engineCalls,1);
+      await receiver.page.locator('#homeInviteList').click();
+      await receiver.page.getByText(/Есть ожидающее подключение/).waitFor();
+      await receiver.page.locator('#homeInviteAccept').click();
+      await receiver.page.getByText('Домашний каталог подключён на время вкладки.').waitFor();
+      assert.equal(engineCalls,2);
+      assert.deepEqual(await receiver.page.evaluate(()=>[homeEnginePairedUrl,[...homeEngineSources.values()][0]?.url]),[endpoint,media]);
+      const snapshot=await receiver.page.evaluate(()=>JSON.stringify([Object.values(localStorage),Object.values(sessionStorage),cloudPayload(),makeFullBackup(false),history.state,location.href]));
+      assert.doesNotMatch(snapshot,/private-pairing/);
+      assert.equal(snapshot.includes(code),false);
+      await receiver.page.locator('#homeInviteInput').fill(code);
+      await receiver.page.locator('#homeInviteAccept').click();
+      await receiver.page.getByText(/Код истёк, уже использован/).waitFor();
+      assert.equal(engineCalls,2);
+      await receiver.page.locator('#homeInviteDisconnect').click();
+      assert.deepEqual(await receiver.page.evaluate(()=>[homeEnginePairedUrl,homeEngineSources.size]),['',0]);
+      await receiver.close();await sender.close();
+    });
+
+    await run('pairing revocation and cancelled redemption do not change the catalogue',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      let revoked=false;
+      await page.route('https://'+SUPABASE_HOST+'/rest/v1/watchlist_home_invites?owner_id=*&select=id',async route=>{
+        revoked=route.request().method()==='DELETE';await route.fulfill({json:[]});
+      });
+      await page.locator('[data-view="profile"]:visible').first().click();
+      await page.locator('#profileHomePairing').focus();
+      await page.keyboard.press('Enter');
+      await page.locator('#homeInviteRevoke').click();
+      await page.getByText('Ожидающие коды отозваны.').waitFor();
+      assert.equal(revoked,true);
+      const code='A'.repeat(43);
+      await page.evaluate(()=>{
+        const original=window.fetch;
+        window.fetch=(url,options)=>String(url).includes('watchlist_home_invites?id=eq.')?new Promise(resolve=>{
+          window.fixtureInviteResolve=resolve;window.fixtureInviteSignal=options.signal;
+        }):original(url,options);
+      });
+      await page.locator('#homeInviteInput').fill(code);
+      await page.locator('#homeInviteAccept').click();
+      await page.waitForFunction(()=>!!window.fixtureInviteResolve);
+      await page.locator('#modal .close').click();
+      await page.waitForFunction(()=>fixtureInviteSignal.aborted);
+      await page.evaluate(()=>fixtureInviteResolve(new Response('[]')));
+      assert.deepEqual(await page.evaluate(()=>[homeEnginePairedUrl,homeEngineSources.size]),['',0]);
+      await app.close();
+    });
+
+    await run('signed-out pairing link is scrubbed and leaves the manual source picker available',async()=>{
+      const app=await playerApp({pathName:'/#home-pair/'+'A'.repeat(43)});
+      await app.page.getByText(/Для подключения через аккаунт нужен вход/).waitFor();
+      assert.equal(new URL(app.page.url()).hash,'#home');
+      assert.equal(await app.page.locator('#homeInviteAccept').isEnabled(),false);
+      await app.page.locator('#modal .close').click();
+      await app.page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      assert.equal(await app.page.locator('#homeEngineConnect').isEnabled(),true);
+      assert.equal(await app.page.locator('#homeEngineFile').isVisible(),true);
+      await app.close();
+    });
+
+    await run('TV QR connects a phone-approved catalogue and plays it without entering a code on TV',async()=>{
+      const normal=session(USERS.normal),tv=await playerApp({normalSession:normal,autoSync:false,viewport:{width:1920,height:1080}});
+      const endpoint='https://engine.example.test/tv?access=private-tv-locator',media='https://media.example.test/tv.mp4';
+      let invite=null,posts=0,approvals=0,redemptions=0,connections=0;
+      const database=async page=>page.route('https://'+SUPABASE_HOST+'/rest/v1/watchlist_home_invites?*',async route=>{
+        const request=route.request(),params=new URL(request.url()).searchParams;
+        assert.equal(request.headers().authorization,'Bearer '+normal.access_token);
+        let rows=[];
+        if(request.method()==='POST'){
+          posts++;
+          invite={...request.postDataJSON(),expires_at:new Date(Date.now()+300000).toISOString()};
+          assert.equal(invite.awaiting_sender,true);
+          assert.equal(invite.ciphertext,'A'.repeat(22));
+          rows=[{expires_at:invite.expires_at}];
+        }else if(invite&&params.get('id')==='eq.'+invite.id){
+          if(request.method()==='PATCH'&&invite.awaiting_sender){
+            approvals++;
+            assert.doesNotMatch(JSON.stringify(request.postDataJSON()),/engine\.example|private-tv/);
+            Object.assign(invite,request.postDataJSON());rows=[{id:invite.id}];
+          }else if(request.method()==='GET'&&!invite.awaiting_sender)rows=[{id:invite.id}];
+          else if(request.method()==='DELETE'&&!invite.awaiting_sender){
+            redemptions++;rows=[invite];invite=null;
+          }
+        }
+        await route.fulfill({json:rows});
+      });
+      await database(tv.page);await capturePairingQr(tv.page);
+      await tv.page.route(endpoint,async route=>{
+        connections++;
+        await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{version:1,sources:[{targetKey:'movie|tmdb:movie:7',url:media}]}});
+      });
+      await tv.page.locator('[data-view="profile"]:visible').first().click();
+      await tv.page.locator('#profileHomePairing').focus();await tv.page.keyboard.press('Enter');
+      assert.equal(await tv.page.evaluate(()=>document.activeElement.id),'homeInviteTv');
+      await tv.page.keyboard.press('ArrowDown');assert.equal(await tv.page.evaluate(()=>document.activeElement.id),'homeInviteList');
+      await tv.page.keyboard.press('ArrowUp');await tv.page.keyboard.press('Enter');
+      await tv.page.locator('#homeInviteQr canvas').waitFor();
+      assert.equal(posts,1);assert.equal(redemptions,0);
+      await tv.page.waitForFunction(()=>document.activeElement.id==='homeInviteTvCancel');
+      const link=new URL(await tv.page.evaluate(()=>fixtureQrPayload));
+      assert.match(link.hash,/^#home-send\/[A-Za-z0-9_-]{43}$/);
+      assert.notEqual(link.hash.split('/')[1],invite.id);
+      const phone=await openApp({normalSession:normal,autoSync:false,pathName:link.pathname+link.hash,viewport:{width:390,height:844}});
+      await database(phone.page);
+      assert.equal(new URL(phone.page.url()).hash,'#home');
+      assert.equal(await phone.page.locator('#homeInvitePhoneApprove').isVisible(),true);
+      assert.equal(approvals,0);
+      await phone.page.locator('#homeInvitePhoneUrl').fill(endpoint);
+      await phone.page.locator('#homeInvitePhoneApprove').click();
+      await phone.page.getByText(/Передача разрешена/).waitFor();
+      assert.equal(approvals,1);
+      await tv.page.waitForFunction(()=>document.activeElement.id==='homeInviteTvAccept');
+      assert.equal(connections,0);
+      await tv.page.keyboard.press('Enter');
+      await tv.page.getByText('Домашний каталог подключён на время вкладки.').waitFor();
+      assert.equal(redemptions,1);assert.equal(connections,1);
+      assert.equal(await tv.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      assert.equal(await phone.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await tv.page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      await tv.page.locator('#homeEngineOpen').click();
+      await tv.page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src==='https://media.example.test/tv.mp4');
+      await tv.close();await phone.close();
+    });
+
+    await run('account switch during phone approval aborts the old request and scrubs pending data',async()=>{
+      const code='A'.repeat(43),app=await openApp({normalSession:session(USERS.normal),autoSync:false,pathName:'/#home-send/'+code}),{page}=app;
+      await page.evaluate(()=>{
+        const original=window.fetch;
+        window.fetch=(url,options)=>options?.method==='PATCH'&&String(url).includes('watchlist_home_invites')?new Promise(resolve=>{
+          window.fixtureOldApproval=resolve;window.fixtureOldApprovalSignal=options.signal;
+        }):original(url,options);
+      });
+      await page.locator('#homeInvitePhoneUrl').fill('https://engine.example.test/distinct');
+      await page.locator('#homeInvitePhoneApprove').click();
+      await page.waitForFunction(()=>!!window.fixtureOldApproval);
+      await page.evaluate(({other,normal})=>{
+        storeCloudSession(other);storeCloudSession(normal);
+        fixtureOldApproval(new Response('[{"id":"stale"}]'));
+      },{other:session(USERS.existing),normal:session(USERS.normal)});
+      assert.equal(await page.evaluate(()=>fixtureOldApprovalSignal.aborted),true);
+      assert.equal(await page.locator('#homeInvitePhoneUrl').inputValue(),'');
+      assert.equal(await page.locator('#homeInvitePhoneApprove').isDisabled(),true);
+      assert.match(await page.locator('#homeInviteStatus').innerText(),/Сессия изменилась/);
+      await page.reload();
+      assert.equal(new URL(page.url()).hash,'#home');
+      assert.equal(await page.locator('#homeInvitePhoneApprove').isVisible(),false);
+      assert.equal(await page.evaluate(()=>cloudSession.user.id),USERS.normal.id);
+      await app.close();
+    });
+
+    await run('TV expires a pending QR locally before polling and can start again',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      let creates=0,reads=0;
+      await page.route('https://'+SUPABASE_HOST+'/rest/v1/watchlist_home_invites?*',async route=>{
+        if(route.request().method()==='POST'){
+          creates++;
+          await route.fulfill({json:[{expires_at:new Date(Date.now()+900).toISOString()}]});
+        }else{reads++;await route.fulfill({json:[]})}
+      });
+      await page.locator('[data-view="profile"]:visible').first().click();
+      await page.locator('#profileHomePairing').click();
+      await page.locator('#homeInviteTv').click();
+      await page.getByText(/Срок запроса истёк/).waitFor();
+      assert.equal(await page.locator('#homeInviteQr canvas').count(),0);
+      assert.equal(await page.locator('#homeInviteTvAccept').isVisible(),false);
+      assert.equal(await page.locator('#homeInviteTv').isEnabled(),true);
+      await page.locator('#homeInviteTv').click();
+      await page.locator('#homeInviteTvCancel').waitFor();
+      assert.equal(creates,2);assert.equal(reads,0);
+      await app.close();
+    });
+
+    await run('authenticated TMDB details, library and backup round-trip feed the same cloud snapshot',async()=>{
+      const app=await playerApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      const calls=[];
+      await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
+        const request=route.request(),body=request.postDataJSON();
+        assert.equal(request.headers().authorization,'Bearer '+session(USERS.normal).access_token);
+        calls.push(body.operation);
+        const movie={id:7,media_type:'movie',title:'Тест импорта TMDB',release_date:'2024-01-01',vote_average:8};
+        await route.fulfill({json:body.operation==='search/multi'?{results:[movie]}:
+          body.operation==='tv/season/details'?{episodes:[{episode_number:1,name:'Пилот'}]}:movie});
+      });
+      const result=await page.evaluate(async()=>{
+        const results=await tmdbSearch('Тест импорта');
+        const added=await addTmdbSelection('movie',results.results[0].id,document.createElement('button'),{closeOnSuccess:false});
+        const season=await tmdbSeasonDetails(8,1);
+        fixtureSeed(fixtureTarget,42);
+        return {added,season,backup:makeFullBackup(false)};
+      });
+      assert.equal(result.added,true);
+      assert.equal(result.season.episodes[0].name,'Пилот');
+      assert.deepEqual(calls,['search/multi','movie/details','tv/season/details']);
+      assert.equal(result.backup.state.addedItems[0].tmdb_id,7);
+      assert.equal('tmdbToken' in result.backup,false);
+      await page.evaluate(()=>{state.addedItems=[];state.playbackProgress={};saveState();rebuild();openDataPanel()});
+      await page.locator('#backupFileInput').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(result.backup))});
+      await page.locator('#mergeBackupData').click();
+      await page.getByText('Резервная копия объединено').waitFor();
+      assert.equal(await page.evaluate(()=>state.addedItems[0].tmdb_id),7);
+      assert.equal(await page.evaluate(()=>playbackProgressForTarget(fixtureTarget).currentTime),42);
+      await page.evaluate(()=>runCloudSync({manual:true}));
+      assert.equal(app.counters.rpc,1);
+      assert.equal(app.cloud.record.state.addedItems[0].tmdb_id,7);
+      assert.equal(app.cloud.record.state.playbackProgress['movie|tmdb:movie:7'].currentTime,42);
+      assert.doesNotMatch(JSON.stringify(app.cloud.record),/fixture-tmdb-token|fresh-access/);
+      await app.close();
+    });
+
+    await run('production PWA upgrades to RC offline with saved state, session and isolated cache cleanup',async()=>{
+      let generation=1;
+      const pwaServer=createServer({pwaGeneration:()=>generation});
+      await new Promise(resolve=>pwaServer.listen(0,'127.0.0.1',resolve));
+      const pwaOrigin=`http://127.0.0.1:${pwaServer.address().port}`;
+      const context=await browser.newContext({viewport:{width:1280,height:720},serviceWorkers:'allow'});
+      try{
+        await context.route('**/*',route=>new URL(route.request().url()).origin===pwaOrigin?route.continue():route.abort());
+        const saved=JSON.stringify({...STATE_FIXTURE,notes:{film:'Сохранено до RC'},watched:['M::Тестовый фильм::2024'],pins:['S::Тестовый сериал::2023']});
+        const entries={[STATE_KEY]:saved,[SESSION_KEY]:JSON.stringify(session(USERS.normal)),[TOKEN_KEY]:'fixture-token',
+          watchlist_v3_import_undo:'{"fixture":true}',watchlist_device_id:'fixture-existing-device'};
+        await context.addInitScript(({entries,origin})=>{
+          if(location.origin!==origin)return;
+          globalThis.__WATCHLIST_AUTO_SYNC_V1_ENABLED__=false;
+          if(!sessionStorage.getItem('fixture-session-seeded')){
+            for(const [key,value] of Object.entries(entries))localStorage.setItem(key,value);
+            sessionStorage.setItem('fixture-session-seeded','true');
+          }
+        },{entries,origin:pwaOrigin});
+        const page=await context.newPage(),errors=[];
+        page.on('pageerror',error=>errors.push(error.message));
+        await page.goto(pwaOrigin+'/#home');
+        await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+        assert.equal(await page.locator('meta[name="watchlist-build"]').getAttribute('content'),'beta15-pwa-1');
+        await page.evaluate(async()=>{
+          await caches.open('watchlist-v5-6-3');await caches.open('unrelated-site-cache');
+        });
+        generation=2;
+        await page.goto(pwaOrigin+'/?fixture=rc#home-send/'+'A'.repeat(43));
+        await page.locator('#homeInvitePhoneApprove').waitFor();
+        assert.equal(new URL(page.url()).hash,'#home');
+        await page.waitForFunction(marker=>navigator.serviceWorker.controller?.scriptURL.includes(marker),BUILD_MARKER);
+        await page.evaluate(async()=>{
+          for(let probe=0;probe<50;probe++){
+            if((await caches.keys()).filter(key=>key.startsWith('watchlist-')).length===1)return;
+            await new Promise(resolve=>setTimeout(resolve,100));
+          }
+          throw new Error('RC Service Worker did not finish clearing old caches.');
+        });
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta15-pwa-rc1']);
+        await context.setOffline(true);
+        await page.reload();
+        await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
+        assert.equal(await page.locator('meta[name="pairing-fixture"]').getAttribute('content'),'pairing-fixture-2');
+        assert.equal(await page.locator('#homeInvitePhoneApprove').isVisible(),false);
+        assert.deepEqual(await page.evaluate(keys=>Object.fromEntries(keys.map(key=>[key,localStorage.getItem(key)])),Object.keys(entries)),entries);
+        assert.equal(await page.evaluate(()=>state.notes.film),'Сохранено до RC');
+        assert.deepEqual(errors,[]);
+      }finally{
+        await context.close();
+        await new Promise(resolve=>pwaServer.close(resolve));
+      }
     });
 
     console.log(`\n${passed} browser regression checks passed.`);

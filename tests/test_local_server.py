@@ -35,7 +35,7 @@ class LocalServerSecurityTests(unittest.TestCase):
         return urlopen(self.base + path, timeout=3)
 
     def test_public_entries_and_marker(self) -> None:
-        for path in ("/", "/index.html", "/v6-beta15.html", "/manifest.webmanifest"):
+        for path in ("/", "/index.html", "/v6-beta15.html", "/manifest.webmanifest", "/qrcode-generator-1.4.4.js"):
             with self.subTest(path=path), self.get(path) as response:
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.headers["X-Watchlist-Server"], SERVER_MODULE.SERVER_MARKER)

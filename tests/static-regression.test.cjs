@@ -12,7 +12,7 @@ const redirect = read('v6-beta15.html');
 const manifest = JSON.parse(read('manifest.webmanifest'));
 
 test('canonical shell contains the Beta 15 build marker and valid JavaScript', () => {
-  assert.match(html, /name="watchlist-build"\s+content="beta15-pwa-1"/);
+  assert.match(html, /name="watchlist-build"\s+content="beta15-pwa-rc1"/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'inline application script is present');
   assert.doesNotThrow(() => new Function(script[1]));
@@ -26,8 +26,8 @@ test('manifest keeps the installed PWA identity', () => {
 });
 
 test('service worker validates the canonical shell before caching it', () => {
-  assert.match(sw, /const CACHE = 'watchlist-beta15-pwa-1'/);
-  assert.match(sw, /const BUILD_MARKER = 'beta15-pwa-1'/);
+  assert.match(sw, /const CACHE = 'watchlist-beta15-pwa-rc1'/);
+  assert.match(sw, /const BUILD_MARKER = 'beta15-pwa-rc1'/);
   assert.match(sw, /responseHasCurrentBuild\(canonical\)/);
   assert.match(sw, /throw new Error\(`Canonical shell is missing build marker/);
   assert.match(sw, /response\.ok && isCanonical && await responseHasCurrentBuild\(response\)/);
@@ -81,6 +81,19 @@ test('browser harness uses a pinned public dependency without Codex runtime path
   const pkg = JSON.parse(read('package.json')), harness = read('tests/browser-regression.cjs');
   assert.equal(pkg.devDependencies['playwright-core'], '1.62.1');
   assert.doesNotMatch(harness, /codex-runtimes|NODE_PATH|\.cache[\\/]codex/i);
+});
+
+test('TV spatial navigation stays runtime-only and protects editable controls', () => {
+  assert.match(html, /const TV_FOCUSABLE=/);
+  assert.match(html, /function tvDirectionalCandidate\(/);
+  assert.match(html, /function tvVisibleGlobalNavigation\(/);
+  assert.match(html, /function tvNavigationCandidates\([\s\S]*?tvVisibleGlobalNavigation\(\)/);
+  assert.match(html, /function handleTvDirection\([\s\S]*?if\(isTvEditable\(event\.target\)\)return/);
+  assert.match(html, /function handleTvBack\(/);
+  assert.match(html, /const tvAutofocus=tvKeyboardMode/);
+  assert.match(html, /function initialModalFocus\(\)\{const candidates=tvFocusableElements/);
+  assert.match(html, /tvViewFocusMemory=new Map\(\)/);
+  assert.doesNotMatch(html, /localStorage\.setItem\([^\n]*tv(?:Focus|Navigation)/i);
 });
 
 test('automatic sync has one rollback switch and explicit critical mutation origins', () => {

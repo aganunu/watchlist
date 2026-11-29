@@ -63,3 +63,41 @@ jobs:
 
       - name: Static, server and browser regression tests
         run: npm test
+
+  pairing-postgrest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Pairing against disposable PostgREST and PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create pairing-ci
+          docker run -d --name pairing-db --network pairing-ci -e POSTGRES_PASSWORD=local-db-fixture postgres:17.11
+          for try in {1..30}; do
+            docker exec pairing-db pg_isready -h 127.0.0.1 -U postgres && break
+            sleep 1
+          done
+          sql() { docker exec -i pairing-db psql -U postgres -v ON_ERROR_STOP=1; }
+          sql < tests/home-pairing-postgrest-fixture.sql
+          sql < supabase/migrations/20261129101501_home_engine_device_invites.sql
+          sql < supabase/migrations/20261129102820_home_engine_receiver_pairing.sql
+          sql <<'SQL'
+          insert into public.watchlist_home_invites (id,owner_id,iv,ciphertext,expires_at,awaiting_sender)
+          values (repeat('e',43),'00000000-0000-4000-a000-000000000001',repeat('A',16),repeat('A',22),now()-interval '1 minute',true);
+          SQL
+          export PAIRING_TEST_JWT_KEY="$(openssl rand -hex 32)"
+          docker run -d --name pairing-api --network pairing-ci -p 127.0.0.1:35432:3000 \
+            -e PGRST_DB_URI=postgres://pairing_api:local-pairing-api-fixture@pairing-db:5432/postgres \
+            -e PGRST_DB_ANON_ROLE=anon -e PGRST_JWT_SECRET="$PAIRING_TEST_JWT_KEY" \
+            ghcr.io/supabase/postgrest:v14.18@sha256:c847127074bd26e1b8d3f7c0e6e01e5346f4b85dd34f5d699fd230af960827c0
+          for try in {1..30}; do
+            curl -fsS http://127.0.0.1:35432/ >/dev/null && break
+            sleep 1
+          done
+          node --test tests/home-pairing-postgrest.test.cjs
+          sql < supabase/maintenance/clear_expired_home_invites.sql
