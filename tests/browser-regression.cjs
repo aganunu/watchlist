@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta21-viewing-1';
+const BUILD_MARKER = 'beta21-discovery-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -1452,6 +1452,44 @@ async function main() {
       await app.close();
     });
 
+    await run('TMDB catalog scopes requests, removes known titles, ignores stale responses and caches pages',async()=>{
+      const app=await openApp({pathName:'/#search',normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      const calls=[];
+      try{
+        await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
+          const body=route.request().postDataJSON();
+          if(body.operation!=='catalog/list'){await route.fulfill({json:{id:612,name:'Series fixture'}});return}
+          calls.push(body);
+          if(body.media==='movie'&&body.list==='trending')await new Promise(resolve=>setTimeout(resolve,400));
+          const results=body.media==='tv'?[{id:612,name:'Series fixture'}]:[
+            {id:611,title:'Movie fixture '+body.page},{id:611,title:'Duplicate'},{id:613,title:'Adult',adult:true}];
+          try{await route.fulfill({json:{total_pages:2,results}})}catch(error){if(!/abort|closed/i.test(error.message))throw error}
+        });
+        await page.locator('#catalogDiscovery').click();
+        const results=page.locator('#catalogDiscoveryResults');
+        await results.getByRole('button',{name:'Movie fixture 1'}).waitFor();
+        assert.equal(await results.getByRole('button').count(),1);
+        await page.locator('#catalogDiscoveryNext').click();
+        await results.getByRole('button',{name:'Movie fixture 2'}).waitFor();
+        await page.locator('#catalogDiscoveryPrevious').click();
+        await results.getByRole('button',{name:'Movie fixture 1'}).waitFor();
+        assert.equal(calls.filter(req=>req.media==='movie'&&req.page===1).length,1);
+        await page.locator('#catalogDiscoveryList').selectOption('trending');
+        await page.waitForFunction(()=>document.querySelector('#catalogDiscoveryStatus').textContent==='Загрузка…');
+        await page.locator('#catalogDiscoveryMedia').selectOption('tv');
+        await results.getByRole('button',{name:'Series fixture'}).waitFor();
+        await page.waitForTimeout(450);
+        assert.equal(await results.getByRole('button',{name:/Movie/}).count(),0);
+        await page.evaluate(()=>{
+          b20Write({queue:[],hidden:['tmdb:tv:612']});
+        });
+        await page.locator('#catalogDiscoveryMedia').selectOption('movie');
+        await page.locator('#catalogDiscoveryMedia').selectOption('tv');
+        await page.waitForFunction(()=>document.querySelector('#catalogDiscoveryStatus').textContent.includes('Нет новых позиций'));
+        assert.equal(await results.locator('button').count(),0);
+      }finally{await app.close()}
+    });
+
     await run('Organizer migrates legacy rows, preserves library identity, and exports only the active account',async()=>{
       const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
       try{
@@ -1716,7 +1754,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-viewing-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-discovery-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

@@ -1,5 +1,7 @@
 # Lean physical acceptance
 
+- Verify Popular and Weekly Trends on hosted staging after the matching Edge deploy. Check filtering, an expired account session and focus return from Detail on TV.
+
 - On two synthetic accounts/devices, update in place from Beta 20. Add a film to two collections, move it offline, remove it on another device and reconnect. Check that independent edits combine, two different reorders require a choice, and signing out or switching accounts hides the prior Organizer.
 
 Prior user reports on Opera GX, iPhone PWA and Xiaomi Android TV are retained as evidence for the original staging builds. Chromium emulation and mocked Auth are recorded as automated checks only.

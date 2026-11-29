@@ -1,5 +1,9 @@
 # Feature inventory
 
+## Beta 21 TMDB Discovery
+
+Global Search offers independent lists for Popular and Weekly Trends without changing the library search. The matching Edge operation is required.
+
 ## Beta 21 Viewing Events
 
 The stacked Viewing Events branch adds separate dated viewings, rewatch counts and event-specific date correction/deletion.

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta21-viewing-1">
+<meta name="watchlist-build" content="beta21-discovery-1">
 <title>Кино-менеджер v6 Beta 15</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -303,6 +303,7 @@ html.tvx-frozen body>main,html.tvx-frozen body>.desktop-side,html.tvx-frozen bod
 <section class="view" id="view-search">
   <h1 class="page-title">Поиск</h1><div class="page-sub">Глобальный каталог фильмов и сериалов TMDB.</div>
   <form class="search-wrap" id="globalSearchForm"><input id="search" placeholder="Найти фильм или сериал…" autocomplete="off"><button type="submit" class="filter-open">⌕ Найти</button></form>
+  <div class="b16-toolbar"><button type="button" class="small-btn" id="catalogDiscovery">Популярное и тренды TMDB</button></div>
   <div class="b16-history" id="b16GlobalHistory" hidden></div>
   <div class="filter-panel" id="searchFilters">
     <button class="chip active" data-search-type="all">Все</button><button class="chip" data-search-type="M">Фильмы</button><button class="chip" data-search-type="S">Сериалы</button><button class="chip" id="clearSearch">Очистить</button>
@@ -1327,6 +1328,7 @@ function byId(id){return items.find(x=>idFor(x)===id)}
 function toggleFav(id){state.pins=state.pins||[];state.pins=state.pins.includes(id)?state.pins.filter(x=>x!==id):[...state.pins,id];saveState();rebuild()}
 function toggleWatched(id){state.watched=state.watched||[];const next=!state.watched.includes(id),it=byId(id);state.watched=next?[...state.watched,id]:state.watched.filter(x=>x!==id);if(it)b17MakeMark(it,0,0,next,'manual');saveState();rebuild()}
 function openModal(html,options={}){
+  if($('#catalogDiscoveryResults'))catalogDiscoveryRequest?.abort();
   const wasHidden=$('#modalBg').classList.contains('hidden');
   if(wasHidden&&isTvFocusable(document.activeElement))tvModalReturnFocus=document.activeElement;
   const tvAutofocus=tvKeyboardMode;
@@ -1335,7 +1337,7 @@ function openModal(html,options={}){
 }
 function closeModal(options={}){
   if(!modalDismissible&&!options.force)return;const returnFocus=tvModalReturnFocus;tvModalReturnFocus=null;modalBackdropPointerId=null;modalDismissible=true;
-  $('#modalBg').classList.add('hidden');tvfixSetModalLock(false);const profileSection=activeProfileRouteSection;activeProfileRouteSection='';
+  if($('#catalogDiscoveryResults'))catalogDiscoveryRequest?.abort();$('#modalBg').classList.add('hidden');tvfixSetModalLock(false);const profileSection=activeProfileRouteSection;activeProfileRouteSection='';
   if(profileSection&&options.route!==false&&!appRouteApplying&&appRouteReady){
     if(history.state?.watchlistRoute===appRouteHash('profile',{section:profileSection})&&history.state?.parentRoute==='#profile')history.back();
     else{showView('profile',{restore:true,scrollTop:false,route:false});writeAppRoute('#profile',{replace:true})}
@@ -2612,11 +2614,80 @@ const playerRemoteController={
     }
   }
 };
-async function tmdbEdgeRequest(body){
+async function tmdbEdgeRequest(body,{signal=null}={}){
   const stored=cloudSession||loadCloudSession();if(!stored)return null;
-  const session=await ensureCloudSession();
-  return supabaseJSON('/functions/v1/tmdb',{method:'POST',body,token:session.access_token});
+  const session=await ensureCloudSession({signal});if(!session)return null;
+  return supabaseJSON('/functions/v1/tmdb',{method:'POST',body,token:session.access_token,signal});
 }
+let catalogDiscoveryRequest=null;
+const catalogDiscoveryCache=new Map();
+const catalogDiscoveryLimit=10;
+async function catalogDiscoveryList(media,list,page,signal){
+  const key=[media,list,page].join(':');
+  const cached=catalogDiscoveryCache.get(key);
+  if(cached&&cached.expires>Date.now())return cached.data;
+  const result=await tmdbEdgeRequest({operation:'catalog/list',media,list,page},{signal});
+  if(!result||!Array.isArray(result.results))throw Error('catalog-unavailable');
+  if(!signal.aborted){
+    if(catalogDiscoveryCache.size>=24)catalogDiscoveryCache.delete(catalogDiscoveryCache.keys().next().value);
+    catalogDiscoveryCache.set(key,{data:result,expires:Date.now()+300000});
+  }
+  return result;
+}
+function openCatalogDiscovery(){
+  const owner=organizerOwner();
+  if(!owner||loadCloudRecoverySession()){
+    openModal('<h2>Популярное и тренды TMDB</h2><p>Войдите в аккаунт для доступа к подборкам каталога.</p>');
+    return;
+  }
+  openModal(`<h2>Популярное и тренды TMDB</h2><div class="b16-actions">
+    <label>Тип <select class="chip" id="catalogDiscoveryMedia"><option value="movie">Фильмы</option><option value="tv">Сериалы</option></select></label>
+    <label>Подборка <select class="chip" id="catalogDiscoveryList"><option value="popular">Популярное</option><option value="trending">Тренды недели</option></select></label>
+    </div><p class="b16-muted">Показываются позиции вне вашей библиотеки. Подборки TMDB не подтверждают доступность видео.</p>
+    <p id="catalogDiscoveryStatus" role="status"></p><div class="b19-stack" id="catalogDiscoveryResults"></div>
+    <div class="b16-actions"><button type="button" class="small-btn" id="catalogDiscoveryPrevious">Предыдущая</button>
+    <button type="button" class="small-btn" id="catalogDiscoveryNext">Следующая</button>
+    <button type="button" class="small-btn" id="catalogDiscoveryRetry" hidden>Повторить</button></div>`);
+  const host=$('#catalogDiscoveryResults'),status=$('#catalogDiscoveryStatus'),media=$('#catalogDiscoveryMedia'),list=$('#catalogDiscoveryList');
+  const prev=$('#catalogDiscoveryPrevious'),next=$('#catalogDiscoveryNext'),retry=$('#catalogDiscoveryRetry');
+  let page=1;
+  const draw=async()=>{
+    catalogDiscoveryRequest?.abort();
+    const request=new AbortController();catalogDiscoveryRequest=request;
+    const kind=media.value,collection=list.value;
+    const isCurrent=()=>host.isConnected&&!request.signal.aborted&&catalogDiscoveryRequest===request&&owner===organizerOwner()&&!loadCloudRecoverySession();
+    status.textContent='Загрузка…';host.replaceChildren();retry.hidden=true;prev.disabled=next.disabled=true;
+    try{
+      const response=await catalogDiscoveryList(kind,collection,page,request.signal);
+      if(!isCurrent())return;
+      const hidden=new Set(b20Read().hidden),seen=new Set();
+      for(const result of response.results.slice(0,20)){
+        const id=result?.id,lookup=`tmdb:${kind}:${id}`,title=kind==='tv'?result?.name:result?.title;
+        if(!Number.isSafeInteger(id)||id<=0||result.adult===true||typeof title!=='string'||!title.trim()||seen.has(id)||
+          findTmdbLibraryItem(kind,id)||hidden.has(lookup)||hidden.has(organizerResolveKey(lookup)))continue;
+        seen.add(id);
+        const button=document.createElement('button');button.type='button';button.className='small-btn';
+        const year=String(result.release_date||result.first_air_date||'').match(/^([0-9]{4})-/)?.[1];
+        button.textContent=title.slice(0,200)+(year?' · '+year:'');
+        button.onclick=()=>{if(isCurrent())openTmdbDetail(kind,id,{itemKey:'control:catalogDiscovery',triggerRole:'details'})};
+        host.append(button);
+      }
+      status.textContent=`Страница ${page}${seen.size?'':' · Нет новых позиций'}`;
+      next.disabled=page>=catalogDiscoveryLimit||page>=Number(response.total_pages||0);
+    }catch(error){
+      if(!isCurrent())return;
+      status.textContent=error.status===429?'Слишком много запросов. Повторите через минуту.':
+        error.status===400?'Эта версия TMDB-сервиса пока не поддерживает подборки.':'Не удалось загрузить подборку. Проверьте соединение.';
+      retry.hidden=false;
+    }
+    if(isCurrent())prev.disabled=page<=1;
+  };
+  const reset=()=>{page=1;draw()};
+  media.onchange=list.onchange=reset;
+  prev.onclick=()=>{page--;draw()};next.onclick=()=>{page++;draw()};retry.onclick=draw;
+  draw();
+}
+$('#catalogDiscovery').onclick=openCatalogDiscovery;
 async function tmdbSearch(q){
   const cloudResult=await tmdbEdgeRequest({operation:'search/multi',query:q});if(cloudResult!==null)return cloudResult;
   const token=localStorage.getItem(TOKEN_KEY);if(!token)throw new Error('Сначала сохрани TMDB Token в настройках приложения.');const r=await fetch('https://api.themoviedb.org/3/search/multi?query='+encodeURIComponent(q)+'&language=ru-RU&include_adult=false',{headers:{Authorization:'Bearer '+token,accept:'application/json'}});if(!r.ok)throw new Error('TMDB '+r.status);return r.json()
@@ -4643,7 +4714,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-viewing-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-discovery-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>
