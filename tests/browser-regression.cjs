@@ -2,10 +2,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta15-pwa-1';
+const BUILD_MARKER = 'beta15-pwa-rc1';
+const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
 const SESSION_KEY = 'watchlist_supabase_session';
 const STATE_KEY = 'watchlist_v3';
@@ -56,6 +58,8 @@ function contentType(file) {
 
 function createServer({pwaGeneration=null}={}) {
   const allowed = new Set(['index.html', 'v6-beta15.html', 'manifest.webmanifest', 'sw.js', 'icon-180.png', 'icon-512.png', 'qrcode-generator-1.4.4.js']);
+  const previous = pwaGeneration && Object.fromEntries(['index.html','sw.js'].map(name=>
+    [name,execFileSync('git',['show',`${PRODUCTION_BASELINE}:${name}`],{cwd:ROOT,encoding:'utf8'})]));
   return http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const name = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
@@ -70,7 +74,7 @@ function createServer({pwaGeneration=null}={}) {
     response.writeHead(200, {'Content-Type': contentType(file), 'Cache-Control': 'no-store'});
     if(pwaGeneration&&['index.html','sw.js'].includes(name)){
       const local='http://'+request.headers.host;
-      const fixture=fs.readFileSync(file,'utf8')
+      const fixture=(pwaGeneration()===1?previous[name]:fs.readFileSync(file,'utf8'))
         .replace(/https:\/\/raw\.githubusercontent\.com\/aganunu\/watchlist\/[^'"]+/g,local+'/fixture-base-1.js')
         .replace(/https:\/\/cdn\.jsdelivr\.net\/gh\/aganunu\/watchlist@[^'"]+/g,local+'/fixture-base-2.js')
         .replace(/^.*https:\/\/cdn\.jsdelivr\.net\/npm\/vidstack@.*\r?\n/gm,'');
@@ -1387,7 +1391,44 @@ async function main() {
       await app.close();
     });
 
-    await run('installed worker updates an offline shell and pairing fragments stay ephemeral across refresh',async()=>{
+    await run('authenticated TMDB details, library and backup round-trip feed the same cloud snapshot',async()=>{
+      const app=await playerApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      const calls=[];
+      await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
+        const request=route.request(),body=request.postDataJSON();
+        assert.equal(request.headers().authorization,'Bearer '+session(USERS.normal).access_token);
+        calls.push(body.operation);
+        const movie={id:7,media_type:'movie',title:'Тест импорта TMDB',release_date:'2024-01-01',vote_average:8};
+        await route.fulfill({json:body.operation==='search/multi'?{results:[movie]}:
+          body.operation==='tv/season/details'?{episodes:[{episode_number:1,name:'Пилот'}]}:movie});
+      });
+      const result=await page.evaluate(async()=>{
+        const results=await tmdbSearch('Тест импорта');
+        const added=await addTmdbSelection('movie',results.results[0].id,document.createElement('button'),{closeOnSuccess:false});
+        const season=await tmdbSeasonDetails(8,1);
+        fixtureSeed(fixtureTarget,42);
+        return {added,season,backup:makeFullBackup(false)};
+      });
+      assert.equal(result.added,true);
+      assert.equal(result.season.episodes[0].name,'Пилот');
+      assert.deepEqual(calls,['search/multi','movie/details','tv/season/details']);
+      assert.equal(result.backup.state.addedItems[0].tmdb_id,7);
+      assert.equal('tmdbToken' in result.backup,false);
+      await page.evaluate(()=>{state.addedItems=[];state.playbackProgress={};saveState();rebuild();openDataPanel()});
+      await page.locator('#backupFileInput').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(result.backup))});
+      await page.locator('#mergeBackupData').click();
+      await page.getByText('Резервная копия объединено').waitFor();
+      assert.equal(await page.evaluate(()=>state.addedItems[0].tmdb_id),7);
+      assert.equal(await page.evaluate(()=>playbackProgressForTarget(fixtureTarget).currentTime),42);
+      await page.evaluate(()=>runCloudSync({manual:true}));
+      assert.equal(app.counters.rpc,1);
+      assert.equal(app.cloud.record.state.addedItems[0].tmdb_id,7);
+      assert.equal(app.cloud.record.state.playbackProgress['movie|tmdb:movie:7'].currentTime,42);
+      assert.doesNotMatch(JSON.stringify(app.cloud.record),/fixture-tmdb-token|fresh-access/);
+      await app.close();
+    });
+
+    await run('production PWA upgrades to RC offline with saved state, session and isolated cache cleanup',async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation});
       await new Promise(resolve=>pwaServer.listen(0,'127.0.0.1',resolve));
@@ -1395,33 +1436,45 @@ async function main() {
       const context=await browser.newContext({viewport:{width:1280,height:720},serviceWorkers:'allow'});
       try{
         await context.route('**/*',route=>new URL(route.request().url()).origin===pwaOrigin?route.continue():route.abort());
-        await context.addInitScript(({key,normal,origin})=>{
+        const saved=JSON.stringify({...STATE_FIXTURE,notes:{film:'Сохранено до RC'},watched:['M::Тестовый фильм::2024'],pins:['S::Тестовый сериал::2023']});
+        const entries={[STATE_KEY]:saved,[SESSION_KEY]:JSON.stringify(session(USERS.normal)),[TOKEN_KEY]:'fixture-token',
+          watchlist_v3_import_undo:'{"fixture":true}',watchlist_device_id:'fixture-existing-device'};
+        await context.addInitScript(({entries,origin})=>{
           if(location.origin!==origin)return;
           globalThis.__WATCHLIST_AUTO_SYNC_V1_ENABLED__=false;
           if(!sessionStorage.getItem('fixture-session-seeded')){
-            localStorage.setItem(key,JSON.stringify(normal));sessionStorage.setItem('fixture-session-seeded','true');
+            for(const [key,value] of Object.entries(entries))localStorage.setItem(key,value);
+            sessionStorage.setItem('fixture-session-seeded','true');
           }
-        },{key:SESSION_KEY,normal:session(USERS.normal),origin:pwaOrigin});
+        },{entries,origin:pwaOrigin});
         const page=await context.newPage(),errors=[];
         page.on('pageerror',error=>errors.push(error.message));
-        await page.goto(pwaOrigin+'/#home-send/'+'A'.repeat(43));
+        await page.goto(pwaOrigin+'/#home');
+        await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+        assert.equal(await page.locator('meta[name="watchlist-build"]').getAttribute('content'),'beta15-pwa-1');
+        await page.evaluate(async()=>{
+          await caches.open('watchlist-v5-6-3');await caches.open('unrelated-site-cache');
+        });
+        generation=2;
+        await page.goto(pwaOrigin+'/?fixture=rc#home-send/'+'A'.repeat(43));
         await page.locator('#homeInvitePhoneApprove').waitFor();
         assert.equal(new URL(page.url()).hash,'#home');
-        await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-        generation=2;
+        await page.waitForFunction(marker=>navigator.serviceWorker.controller?.scriptURL.includes(marker),BUILD_MARKER);
         await page.evaluate(async()=>{
-          const changed=new Promise((resolve,reject)=>{
-            const timeout=setTimeout(()=>reject(new Error('Fixture worker did not update')),10000);
-            navigator.serviceWorker.addEventListener('controllerchange',()=>{clearTimeout(timeout);resolve()},{once:true});
-          });
-          await (await navigator.serviceWorker.ready).update();
-          await changed;
+          for(let probe=0;probe<50;probe++){
+            if((await caches.keys()).filter(key=>key.startsWith('watchlist-')).length===1)return;
+            await new Promise(resolve=>setTimeout(resolve,100));
+          }
+          throw new Error('RC Service Worker did not finish clearing old caches.');
         });
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta15-pwa-rc1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
         assert.equal(await page.locator('meta[name="pairing-fixture"]').getAttribute('content'),'pairing-fixture-2');
         assert.equal(await page.locator('#homeInvitePhoneApprove').isVisible(),false);
+        assert.deepEqual(await page.evaluate(keys=>Object.fromEntries(keys.map(key=>[key,localStorage.getItem(key)])),Object.keys(entries)),entries);
+        assert.equal(await page.evaluate(()=>state.notes.film),'Сохранено до RC');
         assert.deepEqual(errors,[]);
       }finally{
         await context.close();
