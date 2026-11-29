@@ -1043,6 +1043,65 @@ async function main() {
       await app.close();
     });
 
+    await run('explicit HTTPS Home Engine pairing refreshes in memory without credentials', async()=>{
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      let calls=0,requestHeaders;
+      const endpoint='https://engine.example.test/catalogue.json?code=private-pairing-fixture';
+      await page.route('https://engine.example.test/**',async route=>{
+        calls++;requestHeaders=await route.request().allHeaders();
+        await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({version:1,sources:[
+          {targetKey:'movie|tmdb:movie:7',url:`https://media.example.test/cut${calls}.mp4?sig=private-stream-fixture`}
+        ]})});
+      });
+      await page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      await page.locator('#homeEngineAddress').fill('http://engine.example.test/catalogue.json');
+      await page.locator('#homeEngineConnect').click();
+      assert.match(await page.locator('#homeEngineConnectionStatus').innerText(),/Укажите HTTPS/);
+      assert.equal(calls,0);
+      await page.locator('#homeEngineAddress').fill(endpoint);
+      await page.locator('#homeEngineConnect').click();
+      await page.locator('#homeEngineRefresh').waitFor();
+      assert.equal(calls,1);assert.equal(requestHeaders.cookie,undefined);assert.equal(requestHeaders.referer,undefined);
+      assert.equal(await page.locator('#homeEngineAddress').inputValue(),'');
+      await page.locator('#homeEngineRefresh').click();
+      await page.waitForFunction(()=>[...homeEngineSources.values()].some(row=>row.url.includes('/cut2.mp4')));
+      const snapshots=await page.evaluate(()=>JSON.stringify([Object.values(localStorage),Object.values(sessionStorage),cloudPayload(),makeFullBackup(false),location.href]));
+      assert.doesNotMatch(snapshots,/private-pairing-fixture|private-stream-fixture/);
+      await page.locator('#homeEngineOpen').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src.includes('/cut2.mp4'));
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await page.reload();
+      assert.deepEqual(await page.evaluate(()=>[homeEnginePairedUrl,homeEngineSources.size]),['',0]);
+      await app.close();
+    });
+
+    await run('oversized and stale pairing responses preserve the previous valid catalogue',async()=>{
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{
+        importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:playbackProgressKey(fixtureTarget),url:'https://media.example.test/old.mp4'}]}));
+        openPlaybackSourceSetup(fixtureTarget);
+      });
+      await page.route('https://engine.example.test/large',route=>route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:' '.repeat(262145)}));
+      await page.locator('#homeEngineAddress').fill('https://engine.example.test/large');
+      await page.locator('#homeEngineConnect').click();
+      await page.waitForFunction(()=>document.querySelector('#homeEngineConnectionStatus').textContent.includes('Прежний каталог сохранён'));
+      assert.equal(await page.locator('#homeEngineOpen').isEnabled(),true);
+      await page.evaluate(()=>{
+        const original=window.fetch;
+        window.fetch=(url,options)=>String(url).endsWith('/delayed')?new Promise(resolve=>{window.fixturePairResolve=resolve;window.fixturePairSignal=options.signal}):original(url,options);
+      });
+      await page.locator('#homeEngineAddress').fill('https://engine.example.test/delayed');
+      await page.locator('#homeEngineConnect').click();
+      await page.waitForFunction(()=>!!window.fixturePairResolve);
+      await page.locator('#modal .close').click();
+      await page.waitForFunction(()=>fixturePairSignal.aborted);
+      await page.evaluate(()=>fixturePairResolve(new Response('{"version":1,"sources":[]}',{headers:{'Content-Type':'application/json'}})));
+      await page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      assert.deepEqual(await page.evaluate(()=>[homeEnginePairedUrl,[...homeEngineSources.values()][0]?.url]),['','https://media.example.test/old.mp4']);
+      assert.equal(await page.locator('#homeEngineOpen').isEnabled(),true);
+      await app.close();
+    });
+
     await run('compatibility redirect preserves query and hash', async () => {
       const app = await openApp({pathName: '/v6-beta15.html?probe=1#search'});await app.page.waitForFunction(() => location.pathname === '/' && location.search === '?probe=1' && location.hash === '#search');await app.page.locator('#view-search.active').waitFor();await app.close();
     });
