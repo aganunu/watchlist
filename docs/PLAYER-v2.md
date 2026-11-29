@@ -12,4 +12,4 @@ The source chooser keeps URL and format drafts in a document-local map keyed by 
 
 Episode buttons use TMDB's numbered episode metadata, skip season zero and can cross season boundaries. Each episode in the portrait panel shows its own progress or completion state. At the end of an episode, the next button opens that episode's source chooser. At the end of a movie, replay uses the current source, and Back returns to the originating screen. Completion updates playback progress independently of the library's Watched flag. The source chooser can reset the selected target after confirmation.
 
-Playback depends on the browser's supported formats and the remote server's access and CORS rules. TMDB provides metadata, and source selection remains user-driven. The home-engine and provider resolvers remain placeholders.
+Playback depends on the browser's supported formats and the remote server's access and CORS rules. TMDB provides metadata, and source selection remains user-driven. The separate [Source / Home Engine stage](SOURCE-HOME-ENGINE.md) adds a runtime catalogue. Remote provider integration remains deferred.

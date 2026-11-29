@@ -909,6 +909,140 @@ async function main() {
       await app.close();
     });
 
+    await run('home shelves deduplicate across rails and keep each episode progress record', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{
+        const first={...fixtureEpisode,episodeNumber:1},second={...fixtureEpisode,episodeNumber:3};
+        items.push({title:'Series copy',type:'S',tmdb_id:8,year:2024,rating:10});
+        items.push({title:'Series alternative title',type:'S',tmdb_id:8,year:2024,rating:9});
+        state.pins=items.map(idFor);
+        fixtureSeed(first,20);fixtureSeed(second,40);
+        state.playbackProgress[playbackProgressKey(first)].updatedAt-=10000;
+        renderContinueWatching();
+      });
+      assert.equal(await page.locator('#continueCarousel .continue-card').count(),1);
+      assert.match(await page.locator('#continueCarousel').innerText(),/S01E03/);
+      assert.doesNotMatch(await page.locator('#topCarousel').innerText(),/Series copy|alternative/);
+      assert.doesNotMatch(await page.locator('#favoritesCarousel').innerText(),/Series copy|alternative/);
+      await page.locator('#continueCarousel .continue-reset').click();
+      assert.match(await page.locator('#continueCarousel').innerText(),/S01E01/);
+      assert.equal(await page.evaluate(()=>Object.keys(state.playbackProgress).length),1);
+      await app.close();
+    });
+
+    await run('home catalogue playback is scoped to the exact episode and stays out of storage and backups', async () => {
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      const secret='https://media.example.test/episode.m3u8?sig=private-home-catalogue';
+      const manifest={name:'home-library.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:1,sources:[
+        {targetKey:'episode|tmdb:tv:8|1|1',url:secret},
+        {targetKey:'episode|tmdb:tv:8|1|1',url:secret}
+      ]}))};
+      await page.evaluate(()=>fixtureSeed(fixtureEpisode));
+      await page.locator('#continueCarousel .continue-open').first().click();
+      await page.locator('#homeEngineFile').setInputFiles(manifest);
+      await page.locator('#homeEngineOpen').waitFor();
+      await page.waitForFunction(()=>!document.querySelector('#homeEngineOpen').disabled);
+      assert.equal(await page.locator('#homeEngineSource option').count(),1);
+      assert.doesNotMatch(await page.locator('#modal').innerText(),/private-home-catalogue/);
+      await page.locator('#homeEngineOpen').click();
+      await page.locator('#playerResume').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='application/vnd.apple.mpegurl');
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+      const payload=await page.evaluate(()=>{
+        fixtureSignal('pause',60);storeConflictEnvelope({base:state,local:state,cloud:state});
+        return JSON.stringify([Object.values(localStorage),Object.values(sessionStorage),cloudPayload(),makeFullBackup(false),location.href]);
+      });
+      assert.doesNotMatch(payload,/private-home-catalogue|home-library\.json/);
+      await page.getByRole('button',{name:'Следующая серия →',exact:true}).click();
+      assert.equal(await page.locator('#homeEngineOpen').isDisabled(),true);
+      assert.equal(await page.locator('#playbackUrl').inputValue(),'');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await page.reload();
+      assert.equal(await page.evaluate(()=>homeEngineSources.size),0);
+      await app.close();
+    });
+
+    await run('invalid, expired or replaced catalogue sources leave the manual picker usable', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{
+        const key=playbackProgressKey(fixtureTarget);
+        importHomeEngineCatalogue(JSON.stringify({version:1,sources:[
+          {targetKey:key,url:'https://media.example.test/expired.mp4',expiresAt:'2000-01-01T00:00:00Z'},
+          {targetKey:key,url:'https://media.example.test/valid.mp4'}
+        ]}));
+        openPlaybackSourceSetup(fixtureTarget);
+      });
+      assert.equal(await page.locator('#homeEngineSource option:disabled').count(),1);
+      const unsafe={version:1,sources:[{targetKey:'movie|tmdb:movie:7',url:'javascript:alert(1)'}]};
+      await page.locator('#homeEngineFile').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(unsafe))});
+      await page.waitForFunction(()=>document.querySelector('#homeEngineStatus').textContent.includes('не загружен'));
+      assert.equal(await page.locator('#homeEngineSource option').count(),2);
+      await page.evaluate(()=>importHomeEngineCatalogue('{"version":1,"sources":[]}'));
+      await page.locator('#homeEngineOpen').click();
+      assert.match(await page.locator('#playerStage').innerText(),/больше недоступен/);
+      await page.locator('#playerPickAgain').click();await chooseUrl(page,'https://media.example.test/manual.mp4');
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src.endsWith('/manual.mp4'));
+      await app.close();
+    });
+
+    await run('an expiring catalogue source lets active playback continue and rejects Retry after expiry', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{
+        const now=Date.now();
+        window.fixtureNow=now;
+        Date.now=()=>fixtureNow;
+        const item={targetKey:playbackProgressKey(fixtureTarget),url:'https://media.example.test/expiring.mp4'};
+        const earlier={...item,expiresAt:new Date(now+60000).toISOString()};
+        const later={...item,expiresAt:new Date(now+120000).toISOString()};
+        for(const sources of [[later,earlier,item],[item,earlier,later]]){
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources}));
+          if(homeEngineSources.size!==1||[...homeEngineSources.values()][0].expiresAt!==now+60000)throw new Error('Expected inclusive earliest deadline');
+        }
+        openPlaybackSourceSetup(fixtureTarget);
+      });
+      await page.locator('#homeEngineOpen').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>{
+        fixtureSignal('can-play');fixtureSignal('playing');fixtureSignal('timeupdate',35);
+        fixtureNow+=61000;fixtureSignal('timeupdate',50);
+      });
+      assert.equal(await page.evaluate(()=>playerAttempt.phase),'playing');
+      await page.evaluate(()=>fixtureSignal('error'));
+      await page.locator('#playerRetry').click();
+      await page.waitForFunction(()=>document.querySelector('#playerStage').textContent.includes('Срок действия ссылки истёк'));
+      assert.deepEqual(await page.evaluate(()=>[activePlayerElement(),playbackProgressForTarget(fixtureTarget).currentTime]),[null,50]);
+      await page.locator('#playerPickAgain').click();assert.equal(await page.locator('#homeEngineOpen').isDisabled(),true);
+      await chooseUrl(page);await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),50);
+      await app.close();
+    });
+
+    await run('home deduplication follows reassigned TMDB identity and keeps focus through rebuild',async()=>{
+      const app=await playerApp(),{page}=app;
+      const id=await page.evaluate(()=>{
+        const library=items.find(item=>item.type==='M'),libraryId=idFor(library);
+        state.identities[libraryId]={tmdb_id:7,tmdb_type:'movie'};
+        fixtureSeed({...fixtureTarget,libraryId});
+        return libraryId;
+      });
+      await page.locator('#continueCarousel .detail-title').focus();
+      await page.evaluate(libraryId=>{
+        const alias={title:'New identity alias',type:'M',tmdb_id:21,year:2024,rating:10};
+        items.push(alias);state.pins.push(idFor(alias));
+        state.identities[libraryId]={tmdb_id:21,tmdb_type:'movie'};
+        renderContinueWatching();
+      },id);
+      assert.equal(await page.locator('#continueCarousel .continue-card').count(),1);
+      assert.doesNotMatch(await page.locator('#favoritesCarousel').innerText(),/New identity alias/);
+      assert.doesNotMatch(await page.locator('#topCarousel').innerText(),/New identity alias/);
+      assert.equal(await page.locator('#continueCarousel .detail-title').evaluate(el=>document.activeElement===el),true);
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('#homeEngineFile').isVisible(),true);
+      await app.close();
+    });
+
     await run('compatibility redirect preserves query and hash', async () => {
       const app = await openApp({pathName: '/v6-beta15.html?probe=1#search'});await app.page.waitForFunction(() => location.pathname === '/' && location.search === '?probe=1' && location.hash === '#search');await app.page.locator('#view-search.active').waitFor();await app.close();
     });
