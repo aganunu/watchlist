@@ -986,6 +986,63 @@ async function main() {
       await app.close();
     });
 
+    await run('an expiring catalogue source lets active playback continue and rejects Retry after expiry', async () => {
+      const app=await playerApp(),{page}=app;
+      await page.evaluate(()=>{
+        const now=Date.now();
+        window.fixtureNow=now;
+        Date.now=()=>fixtureNow;
+        const item={targetKey:playbackProgressKey(fixtureTarget),url:'https://media.example.test/expiring.mp4'};
+        const earlier={...item,expiresAt:new Date(now+60000).toISOString()};
+        const later={...item,expiresAt:new Date(now+120000).toISOString()};
+        for(const sources of [[later,earlier,item],[item,earlier,later]]){
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources}));
+          if(homeEngineSources.size!==1||[...homeEngineSources.values()][0].expiresAt!==now+60000)throw new Error('Expected inclusive earliest deadline');
+        }
+        openPlaybackSourceSetup(fixtureTarget);
+      });
+      await page.locator('#homeEngineOpen').click();
+      await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>{
+        fixtureSignal('can-play');fixtureSignal('playing');fixtureSignal('timeupdate',35);
+        fixtureNow+=61000;fixtureSignal('timeupdate',50);
+      });
+      assert.equal(await page.evaluate(()=>playerAttempt.phase),'playing');
+      await page.evaluate(()=>fixtureSignal('error'));
+      await page.locator('#playerRetry').click();
+      await page.waitForFunction(()=>document.querySelector('#playerStage').textContent.includes('Срок действия ссылки истёк'));
+      assert.deepEqual(await page.evaluate(()=>[activePlayerElement(),playbackProgressForTarget(fixtureTarget).currentTime]),[null,50]);
+      await page.locator('#playerPickAgain').click();assert.equal(await page.locator('#homeEngineOpen').isDisabled(),true);
+      await chooseUrl(page);await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+      await page.evaluate(()=>fixtureSignal('can-play'));
+      assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),50);
+      await app.close();
+    });
+
+    await run('home deduplication follows reassigned TMDB identity and keeps focus through rebuild',async()=>{
+      const app=await playerApp(),{page}=app;
+      const id=await page.evaluate(()=>{
+        const library=items.find(item=>item.type==='M'),libraryId=idFor(library);
+        state.identities[libraryId]={tmdb_id:7,tmdb_type:'movie'};
+        fixtureSeed({...fixtureTarget,libraryId});
+        return libraryId;
+      });
+      await page.locator('#continueCarousel .detail-title').focus();
+      await page.evaluate(libraryId=>{
+        const alias={title:'New identity alias',type:'M',tmdb_id:21,year:2024,rating:10};
+        items.push(alias);state.pins.push(idFor(alias));
+        state.identities[libraryId]={tmdb_id:21,tmdb_type:'movie'};
+        renderContinueWatching();
+      },id);
+      assert.equal(await page.locator('#continueCarousel .continue-card').count(),1);
+      assert.doesNotMatch(await page.locator('#favoritesCarousel').innerText(),/New identity alias/);
+      assert.doesNotMatch(await page.locator('#topCarousel').innerText(),/New identity alias/);
+      assert.equal(await page.locator('#continueCarousel .detail-title').evaluate(el=>document.activeElement===el),true);
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('#homeEngineFile').isVisible(),true);
+      await app.close();
+    });
+
     await run('compatibility redirect preserves query and hash', async () => {
       const app = await openApp({pathName: '/v6-beta15.html?probe=1#search'});await app.page.waitForFunction(() => location.pathname === '/' && location.search === '?probe=1' && location.hash === '#search');await app.page.locator('#view-search.active').waitFor();await app.close();
     });

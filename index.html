@@ -1079,8 +1079,11 @@ function homeLibraryIdentity(item){
 function homeProgressIdentity(entry){
   const libraryId=entry.libraryId||(entry.identityKey.startsWith('library:')?entry.identityKey.slice(8):'');
   const item=libraryId?byId(libraryId):null;
-  if(entry.tmdbId!=null)return `tmdb:${entry.mediaType}:${Number(entry.tmdbId)}`;
-  return item?homeLibraryIdentity(item):entry.identityKey;
+  if(item){
+    const current=homeLibraryIdentity(item);
+    if(current.startsWith('tmdb:')||entry.tmdbId==null)return current;
+  }
+  return entry.tmdbId!=null?`tmdb:${entry.mediaType}:${Number(entry.tmdbId)}`:entry.identityKey;
 }
 function composeHomeShelves(){
   const displayed=new Set();
@@ -1105,12 +1108,22 @@ function continueProgressCard(key,entry,index){
 }
 function openContinuePlayback(key,trigger){
   const entry=normalizePlaybackProgress(state)[key];if(!entry)return;const target=playbackTargetFromProgressEntry(entry);
-  pendingPlayerOrigin={sourceView:'home',scrollY:window.scrollY,progressKey:key,fromPoster:trigger?.classList.contains('poster')};
-  openPlaybackSourceSetup(target,{backFn:()=>{closeModal();requestAnimationFrame(()=>focusContinuePlayback(key,trigger?.classList.contains('poster')))}});
+  const origin={sourceView:'home',scrollY:window.scrollY,progressKey:key,identity:homeProgressIdentity(entry),fromPoster:trigger?.classList.contains('poster')};
+  pendingPlayerOrigin=origin;
+  openPlaybackSourceSetup(target,{backFn:()=>{closeModal();requestAnimationFrame(()=>focusContinuePlayback(origin))}});
 }
-function focusContinuePlayback(key,fromPoster){
-  const card=$$('#continueCarousel .continue-card').find(node=>node.dataset.progressKey===key);
-  (card?.querySelector(fromPoster?'.poster':'.detail-title')||$('#continueCarousel .continue-open')||$('#homeSearch'))?.focus({preventScroll:true});
+function renderedHomeCardIdentity(card,progress){
+  const entry=progress[card.dataset.progressKey],library=card.dataset.id&&byId(card.dataset.id);
+  return entry?homeProgressIdentity(entry):library?homeLibraryIdentity(library):'';
+}
+function focusContinuePlayback({progressKey,identity,fromPoster}){
+  const progress=normalizePlaybackProgress(state);
+  const cards=$$('#view-home .carousel .media-card');
+  const card=cards.find(node=>node.dataset.progressKey&&node.dataset.progressKey===progressKey)||
+    cards.find(node=>identity&&renderedHomeCardIdentity(node,progress)===identity);
+  const control=card?.querySelector(fromPoster?'.detail-poster':'.detail-title')||$('#continueCarousel .continue-open')||$('#homeSearch');
+  control?.focus({preventScroll:true});
+  control?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'});
 }
 function resetPlaybackProgress(key,focusIndex=0){
   clearPlayerTargetProgress(key,'playback-reset');
@@ -1118,6 +1131,8 @@ function resetPlaybackProgress(key,focusIndex=0){
 }
 function renderContinueWatching(){
   const section=$('#continueSection'),carousel=$('#continueCarousel');if(!section||!carousel)return;
+  const active=document.activeElement,focusedCard=active?.closest('#view-home .carousel .media-card');
+  const focus=focusedCard&&{progressKey:focusedCard.dataset.progressKey,identity:renderedHomeCardIdentity(focusedCard,normalizePlaybackProgress(state)),fromPoster:active.classList.contains('detail-poster')};
   const {progress:entries,favorites,top}=composeHomeShelves();
   renderHomeLibraryShelf($('#favoritesCarousel'),favorites,'Пока нет других карточек для этой полки. Все избранные доступны в списке.');
   renderHomeLibraryShelf($('#topCarousel'),top,'Других карточек с рейтингом пока нет.');
@@ -1126,6 +1141,7 @@ function renderContinueWatching(){
   carousel.scrollLeft=left;
   const keyboardActivate=button=>button.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();button.click()}};
   carousel.querySelectorAll('.continue-open').forEach(button=>{button.onclick=()=>openContinuePlayback(button.closest('.continue-card').dataset.progressKey,button);keyboardActivate(button)});carousel.querySelectorAll('.continue-reset').forEach((button,index)=>{button.onclick=()=>resetPlaybackProgress(button.closest('.continue-card').dataset.progressKey,Math.min(index,Math.max(0,entries.length-2)));keyboardActivate(button)});bindCarouselNavigation(carousel);
+  if(focus&&!active.isConnected)focusContinuePlayback(focus);
 }
 function updateCarouselNavigation(carousel){
   const shell=carousel.closest('.carousel-shell'),max=Math.max(0,carousel.scrollWidth-carousel.clientWidth),left=carousel.scrollLeft;
@@ -1159,7 +1175,7 @@ function renderHomeLibraryShelf(carousel,entries,emptyText){
   carousel.scrollLeft=left;
   bindDetailTriggers(carousel);bindCarouselNavigation(carousel);
 }
-function renderCarousels(){renderContinueWatching();resetCarouselPositions()}
+function renderCarousels(){renderContinueWatching()}
 function renderList(){const show=filtered.slice(0,renderLimit),box=$('#list');$('#resultCount').textContent=`Найдено: ${filtered.length}`;box.innerHTML=show.length?show.map(rowHTML).join(''):'<div class="empty">Ничего не найдено</div>';$('#sentinel').textContent=renderLimit<filtered.length?'Показать ещё':'';highlightLibrarySearch(box,libraryQuery);bindRowsIn(box)}
 function bindRows(){}
 function updateStats(){const watched=items.filter(isWatched).length,fav=items.filter(isFav).length,rs=items.map(ratingOf).filter(x=>x!=null);$('#heroCount').textContent=`${items.length} позиций в вашем списке`;$('#favNum').textContent=fav;$('#avgNum').textContent=rs.length?(rs.reduce((a,b)=>a+b,0)/rs.length).toFixed(1):'—';$('#watchedNum').textContent=watched;$('#watchedSub').textContent=`из ${items.length}`;$('#status').textContent=`TMDB: ${Object.keys(state.tmdbMeta||{}).length} карточек в локальном кэше · токен ${localStorage.getItem(TOKEN_KEY)?'сохранён':'не задан'}`}
@@ -1647,7 +1663,7 @@ function importHomeEngineCatalogue(raw){
   if(typeof raw!=='string'||raw.length>262144)throw new Error('Каталог слишком большой.');
   const data=JSON.parse(raw);
   if(!data||data.version!==1||!Array.isArray(data.sources)||data.sources.length>500)throw new Error('Неверная версия или размер каталога.');
-  const catalogue=new Map(),seen=new Set();
+  const catalogue=new Map(),seen=new Map();
   for(const row of data.sources){
     const key=row?.targetKey,format=row?.format??'auto';
     if(typeof key!=='string'||key.length>1000||!(/^(?:movie|episode)\|.+$/.test(key))||typeof row.url!=='string'||row.url.length>8192||!playbackSourceFormats.has(format)){
@@ -1655,10 +1671,17 @@ function importHomeEngineCatalogue(raw){
     }
     const expiresAt=row.expiresAt==null?null:Date.parse(row.expiresAt);
     if(row.expiresAt!=null&&(typeof row.expiresAt!=='string'||!Number.isFinite(expiresAt)))throw new Error('Неверный срок действия источника.');
-    const url=playbackSafeUrl(row.url),signature=JSON.stringify([key,url,format]);
-    if(seen.has(signature))continue;
-    seen.add(signature);
-    catalogue.set(++homeEngineSourceSequence,{key,url,format,expiresAt});
+    const url=playbackSafeUrl(row.url),signature=JSON.stringify([key,url]);
+    const existing=seen.get(signature);
+    if(existing){
+      if(expiresAt!=null&&(existing.expiresAt==null||expiresAt<existing.expiresAt))existing.expiresAt=expiresAt;
+      if(existing.format==='auto')existing.format=format;
+      else if(format!=='auto'&&format!==existing.format)throw new Error('Один URL имеет несовместимые форматы.');
+      continue;
+    }
+    const source={key,url,format,expiresAt};
+    seen.set(signature,source);
+    catalogue.set(++homeEngineSourceSequence,source);
   }
   homeEngineSources=catalogue;
   return catalogue.size;
@@ -1965,7 +1988,7 @@ function abandonPlayerView(){playerRequestToken++;playerEpisodeRequest++;destroy
 function backFromPlayer(){
   if(currentView!=='player')return;const snapshot=playerNavState;playerRequestToken++;destroyActivePlayerMedia();playerRemoteController.deactivate();activePlaybackTarget=null;activePlaybackSourceRef=null;playerAttempt=null;playerNavState=null;pendingPlayerOrigin=null;
   if(!snapshot){showView('home',{restore:true,scrollTop:false,playerBack:true});return}
-  if(snapshot.sourceView==='home'){showView('home',{restore:true,scrollTop:false,playerBack:true});requestAnimationFrame(()=>{window.scrollTo({top:snapshot.scrollY,behavior:'auto'});focusContinuePlayback(snapshot.progressKey,snapshot.fromPoster)});return}
+  if(snapshot.sourceView==='home'){showView('home',{restore:true,scrollTop:false,playerBack:true});requestAnimationFrame(()=>{window.scrollTo({top:snapshot.scrollY,behavior:'auto'});focusContinuePlayback(snapshot)});return}
   showView('detail',{restore:true,scrollTop:false,playerBack:true});requestAnimationFrame(()=>{window.scrollTo({top:snapshot.scrollY,behavior:'auto'});const focus=snapshot.focusId&&$('#'+snapshot.focusId)||$('#detailBack');focus?.focus({preventScroll:true})});
 }
 function activePlayerElement(){return nativeLocalFileSession?.video||playerBackend.player}

@@ -22,7 +22,7 @@ Open a movie or episode, then select **Домашний каталог → Им�
 }
 ```
 
-`format` defaults to `auto`; alternatives are `hls`, `mp4`, and `webm`. `expiresAt` is optional. Import accepts up to 500 sources and a 256 KiB file. URLs with embedded username/password are rejected. Signed URLs can be supplied by the user and kept in memory. The application does not include the catalogue, source URLs or file metadata in routes, user state, cloud payloads or backups. Discovery, pairing and remote providers are deferred.
+`format` defaults to `auto`; alternatives are `hls`, `mp4`, and `webm`. `expiresAt` is optional. Duplicate rows for the same target and URL use the earliest declared expiration regardless of order. One explicit format can override `auto`; incompatible explicit formats invalidate the import. An active player keeps playing if the deadline passes; the next resolution, including Retry, checks expiry again. Import accepts up to 500 sources and a 256 KiB file. URLs with embedded username/password are rejected. Signed URLs can be supplied by the user and kept in memory. The application does not include the catalogue, source URLs or file metadata in routes, user state, cloud payloads or backups. Discovery, pairing and remote providers are deferred.
 
 ## Home
 
