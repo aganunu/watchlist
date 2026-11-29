@@ -1,5 +1,9 @@
 # Feature inventory
 
+## Beta 21 Organizer
+
+On the Organizer branch, signed-in collections, memberships, ordered queue and hidden recommendations sync through the account CAS snapshot. Signed-out records, keyboard and TV/display settings remain on the device.
+
 The original staging implementation was reviewed against the Beta 15 RC application, its inlined CSS and JS, the two manifests and workers, versioned migration files and test harness. Staging has no equivalent CI, migration history or Edge source in its Pages checkout. Runtime API and migration contracts come from the main repository.
 
 | Version | Feature in source | Integrated status and boundaries |

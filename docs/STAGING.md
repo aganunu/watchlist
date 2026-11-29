@@ -1,5 +1,7 @@
 # Staging build and isolation
 
+The Organizer branch builds candidate marker `beta21-staging-organizer-1`. Publishing remains gated on CI and synthetic-account hosted checks. Verify an upgrade from `beta20-staging-integration-1` without clearing keys, including a pre-existing local Organizer and the offline shell.
+
 The existing staging Pages root is [watchlist-staging](https://aganunu.github.io/watchlist-staging/), served by `aganunu/watchlist-staging` with a dedicated Supabase project. Its HTML and Service Worker use a separate marker. A build of the integration branch is generated using `tools/build_staging.cjs` and an explicit staging publishable key, and overlays a staging checkout's application assets. Keep `staging-base.js` and synthetic media in the staging repository only.
 
 ```powershell

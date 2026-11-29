@@ -1,5 +1,10 @@
 # Changelog
 
+## Beta 21 Organizer
+
+- Sync signed-in collections, memberships, queue order and recommendation exclusions through the existing CAS operation.
+- Keep device preferences local, preserve legacy records and retain tombstones against stale snapshots.
+
 ## Beta 20 integration
 
 - Combined the Beta 15 RC with verified staging work on Discovery, Watch History, Media and TV UX, Organizer and Experience.
