@@ -4,6 +4,7 @@ const http = require('node:http');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
+const {bootCompanion} = require('./companion-browser-fixture.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const BUILD_MARKER = 'beta15-pwa-rc1';
@@ -1389,6 +1390,48 @@ async function main() {
       await page.locator('#homeInviteTvCancel').waitFor();
       assert.equal(creates,2);assert.equal(reads,0);
       await app.close();
+    });
+
+    await run('RC connects to a verified companion, decodes and seeks video, and handles stopped service',async()=>{
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      const service=await bootCompanion(ROOT,origin);
+      try{
+        await service.attach(page);
+        await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));
+        await page.locator('#homeEngineAddress').fill(service.catalogueUrl);
+        await page.locator('#homeEngineConnect').click();
+        await page.locator('#homeEngineRefresh').waitFor();
+        assert.equal(await page.locator('#homeEngineOpen').isEnabled(),true);
+        const url=await page.evaluate(()=>[...homeEngineSources.values()][0].url);
+        const native=await page.evaluate(async url=>{
+          const response=await fetch(url,{headers:{Range:'bytes=20-39'}});
+          const contentRange=response.headers.get('Content-Range'),length=(await response.arrayBuffer()).byteLength;
+          const video=document.createElement('video');
+          video.crossOrigin='anonymous';video.preload='metadata';video.muted=true;
+          document.body.append(video);
+          const event=name=>new Promise((resolve,reject)=>{
+            const timer=setTimeout(()=>reject(new Error('Native video timeout: '+name)),8000);
+            video.addEventListener(name,()=>{clearTimeout(timer);resolve()},{once:true});
+          });
+          try{
+            const ready=event('loadedmetadata');video.src=url;await ready;
+            const sought=event('seeked');video.currentTime=8;await sought;
+            return {status:response.status,contentRange,length,duration:video.duration,position:video.currentTime};
+          }finally{video.removeAttribute('src');video.load();video.remove()}
+        },url);
+        assert.equal(native.status,206);assert.match(native.contentRange,/^bytes 20-39\//);assert.equal(native.length,20);
+        assert.ok(native.duration>11&&Math.abs(native.position-8)<0.1,JSON.stringify(native));
+        assert.ok(service.responses.some(response=>response.status===206&&response.range==='bytes=20-39'));
+        await page.locator('#homeEngineOpen').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/webm');
+        assert.equal(await page.evaluate(()=>activePlayerElement().fixtureSource.src),url);
+        await service.stop();
+        await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));
+        await page.locator('#homeEngineRefresh').click();
+        await page.getByText(/Не удалось подключить каталог/).waitFor();
+        assert.equal(await page.locator('#homeEngineOpen').isEnabled(),true);
+        await app.close({expectedConsoleErrors:[/net::ERR_FAILED/]});
+      }finally{await service.close()}
     });
 
     await run('authenticated TMDB details, library and backup round-trip feed the same cloud snapshot',async()=>{

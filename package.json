@@ -3,8 +3,8 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "test": "node --test tests/static-regression.test.cjs tests/home-pairing-policy.test.cjs && python -m unittest tests/test_local_server.py && node tests/browser-regression.cjs",
-    "test:static": "node --test tests/static-regression.test.cjs && python -m unittest tests/test_local_server.py",
+    "test": "node --test tests/static-regression.test.cjs tests/home-pairing-policy.test.cjs && python -B -m unittest tests/test_local_server.py tests/test_companion.py && node tests/browser-regression.cjs",
+    "test:static": "node --test tests/static-regression.test.cjs && python -B -m unittest tests/test_local_server.py tests/test_companion.py",
     "test:browser": "node tests/browser-regression.cjs"
   },
   "devDependencies": {
