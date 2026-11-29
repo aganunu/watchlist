@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta21-organizer-1';
+const BUILD_MARKER = 'beta21-viewing-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -1538,6 +1538,41 @@ async function main() {
       }finally{await second.close()}
     });
 
+    await run('Viewing events preserve rewatches, edits and deletion separately from watched and progress',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      try{
+        const prepared=await page.evaluate(()=>{
+          const item=items.find(it=>it.type==='M'),id=idFor(item),key=b17Key(id);
+          const now=new Date(),at=+new Date(now.getFullYear(),now.getMonth(),1,1);
+          state.watched=[id];
+          state.b17Marks={[key]:{id,type:'M',season:0,episode:0,at,title:item.title,source:'manual',watched:true}};
+          const legacy=b21ViewingEvents(state);
+          const added=b21AddViewing({...Object.values(legacy)[0],at:at+3600000,source:'player'});
+          const duplicate=b21AddViewing({...Object.values(legacy)[0],at:at+3600050,source:'player'});
+          saveState();b17OpenJournal();
+          return {legacy,added,duplicate,id};
+        });
+        assert.equal(Object.keys(prepared.legacy).length,1);
+        assert.equal(prepared.added,true);
+        assert.equal(prepared.duplicate,false);
+        await page.waitForFunction(()=>document.querySelectorAll('[data-viewing-edit]').length===2);
+        await page.evaluate(()=>{const now=new Date();window.prompt=()=>b17DateKey(+new Date(now.getFullYear(),now.getMonth(),2));window.confirm=()=>true});
+        await page.locator('[data-viewing-edit]').first().click();
+        const before=await page.evaluate(()=>({events:b21ViewingEvents(state),backup:makeFullBackup().state.viewingEvents}));
+        assert.deepEqual(before.events,before.backup);
+        assert.equal(new Date(Object.values(before.events).find(row=>row.source==='player').at).getDate(),2);
+        await page.locator('[data-viewing-delete]').first().click();
+        const result=await page.evaluate(({stale,id})=>{
+          const local=b21ViewingEvents(state),merge=b21MergeViewingEvents(stale,local,stale,[]);
+          return {local,merge,watched:state.watched.includes(id),progress:state.playbackProgress};
+        },{stale:before.events,id:prepared.id});
+        assert.ok(Object.values(result.local).some(row=>row.deleted));
+        assert.deepEqual(result.local,result.merge);
+        assert.equal(result.watched,true);
+        assert.deepEqual(result.progress,{});
+      }finally{await app.close()}
+    });
+
     await run('Beta 20 history and personal data round-trip while account-local queues and public exports stay isolated',async()=>{
       const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
       const data=await page.evaluate(()=>{
@@ -1681,7 +1716,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-organizer-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-viewing-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

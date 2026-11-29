@@ -1,5 +1,9 @@
 # Feature inventory
 
+## Beta 21 Viewing Events
+
+The stacked Viewing Events branch adds separate dated viewings, rewatch counts and event-specific date correction/deletion.
+
 ## Beta 21 Organizer
 
 On the Organizer branch, signed-in collections, memberships, ordered queue and hidden recommendations sync through the account CAS snapshot. Signed-out records, keyboard and TV/display settings remain on the device.

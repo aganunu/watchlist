@@ -1,5 +1,7 @@
 # Watchlist project status
 
+The Viewing Events branch is stacked on Organizer and tracks dated events separately from watched and progress.
+
 Beta 21 Organizer is developed on a branch stacked on Beta 20 (#31). Collections, queue and recommendation exclusions now use the existing account CAS snapshot. Production and the published Beta 20 staging build are separate release gates.
 
 Verified 2026-11-29.
