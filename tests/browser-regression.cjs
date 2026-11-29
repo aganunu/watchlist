@@ -55,7 +55,7 @@ function contentType(file) {
 }
 
 function createServer() {
-  const allowed = new Set(['index.html', 'v6-beta15.html', 'manifest.webmanifest', 'sw.js', 'icon-180.png', 'icon-512.png']);
+  const allowed = new Set(['index.html', 'v6-beta15.html', 'manifest.webmanifest', 'sw.js', 'icon-180.png', 'icon-512.png', 'qrcode-generator-1.4.4.js']);
   return http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const name = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
@@ -1104,6 +1104,124 @@ async function main() {
 
     await run('compatibility redirect preserves query and hash', async () => {
       const app = await openApp({pathName: '/v6-beta15.html?probe=1#search'});await app.page.waitForFunction(() => location.pathname === '/' && location.search === '?probe=1' && location.hash === '#search');await app.page.locator('#view-search.active').waitFor();await app.close();
+    });
+
+    await run('account pairing requires consent, encrypts the locator, and connects via a one-use QR link',async()=>{
+      const sender=await playerApp({normalSession:session(USERS.normal),autoSync:false,viewport:{width:390,height:844}});
+      const endpoint='https://engine.example.test/home?access=private-pairing-locator';
+      const media='https://media.example.test/cut.mp4?sig=private-pairing-media';
+      let offer=null,creates=0,redeems=0,engineCalls=0;
+      const mockOffers=async page=>page.route('https://'+SUPABASE_HOST+'/rest/v1/watchlist_home_invites?*',async route=>{
+        const request=route.request();
+        assert.equal(request.headers().authorization,'Bearer '+session(USERS.normal).access_token);
+        let rows=[];
+        if(request.method()==='POST'){
+          creates++;
+          offer={...request.postDataJSON(),expires_at:new Date(Date.now()+300000).toISOString()};
+          rows=[{expires_at:offer.expires_at}];
+        }else if(request.method()==='DELETE'){
+          redeems++;
+          if(offer){assert.equal(new URL(request.url()).searchParams.get('id'),'eq.'+offer.id);rows=[offer];offer=null}
+        }else if(offer)rows=[{expires_at:offer.expires_at}];
+        await route.fulfill({json:rows});
+      });
+      const mockEngine=async page=>page.route(endpoint,async route=>{
+        engineCalls++;
+        await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{version:1,sources:[{targetKey:'movie|tmdb:movie:7',url:media}]}});
+      });
+      await mockOffers(sender.page);await mockEngine(sender.page);
+      await sender.page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      await sender.page.locator('#homeEngineAddress').fill(endpoint);
+      await sender.page.locator('#homeEngineConnect').click();
+      await sender.page.locator('#homeEngineRefresh').waitFor();
+      await sender.page.locator('#homeEngineAccountPairing').click();
+      assert.equal(creates,0);
+      await sender.page.route('**/qrcode-generator-1.4.4.js',async route=>{
+        const response=await route.fetch();
+        const capture=`const generateFixtureQr=window.qrcode;
+          window.qrcode=(...args)=>{
+            const qr=generateFixtureQr(...args),addData=qr.addData;
+            qr.addData=(value,...options)=>{window.fixtureQrPayload=value;return addData(value,...options)};
+            return qr;
+          };`;
+        await route.fulfill({response,body:(await response.text())+'\n'+capture});
+      });
+      await sender.page.locator('#homeInviteCreate').click();
+      await sender.page.locator('#homeInviteQr canvas').waitFor();
+      const code=await sender.page.locator('#homeInviteCode').inputValue();
+      assert.match(code,/^[A-Za-z0-9_-]{43}$/);
+      assert.notEqual(offer.id,code);
+      assert.doesNotMatch(JSON.stringify(offer),/private-pairing|https:/);
+      assert.deepEqual(Object.keys(offer).sort(),['ciphertext','expires_at','id','iv']);
+      assert.equal(await sender.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+
+      const qrPayload=new URL(await sender.page.evaluate(()=>window.fixtureQrPayload));
+      assert.equal(qrPayload.origin,origin);
+      assert.equal(qrPayload.hash,'#home-pair/'+code);
+      const receiver=await openApp({pathName:qrPayload.pathname+qrPayload.hash,normalSession:session(USERS.normal),autoSync:false});
+      await mockOffers(receiver.page);await mockEngine(receiver.page);
+      await receiver.page.locator('#homeInviteInput').waitFor();
+      assert.equal(new URL(receiver.page.url()).hash,'#home');
+      assert.equal(await receiver.page.locator('#homeInviteInput').inputValue(),code);
+      assert.equal(redeems,0);
+      assert.equal(engineCalls,1);
+      await receiver.page.locator('#homeInviteList').click();
+      await receiver.page.getByText(/Есть ожидающее подключение/).waitFor();
+      await receiver.page.locator('#homeInviteAccept').click();
+      await receiver.page.getByText('Домашний каталог подключён на время вкладки.').waitFor();
+      assert.equal(engineCalls,2);
+      assert.deepEqual(await receiver.page.evaluate(()=>[homeEnginePairedUrl,[...homeEngineSources.values()][0]?.url]),[endpoint,media]);
+      const snapshot=await receiver.page.evaluate(()=>JSON.stringify([Object.values(localStorage),Object.values(sessionStorage),cloudPayload(),makeFullBackup(false),history.state,location.href]));
+      assert.doesNotMatch(snapshot,/private-pairing/);
+      assert.equal(snapshot.includes(code),false);
+      await receiver.page.locator('#homeInviteInput').fill(code);
+      await receiver.page.locator('#homeInviteAccept').click();
+      await receiver.page.getByText(/Код истёк, уже использован/).waitFor();
+      assert.equal(engineCalls,2);
+      await receiver.page.locator('#homeInviteDisconnect').click();
+      assert.deepEqual(await receiver.page.evaluate(()=>[homeEnginePairedUrl,homeEngineSources.size]),['',0]);
+      await receiver.close();await sender.close();
+    });
+
+    await run('pairing revocation and cancelled redemption do not change the catalogue',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      let revoked=false;
+      await page.route('https://'+SUPABASE_HOST+'/rest/v1/watchlist_home_invites?owner_id=*&select=id',async route=>{
+        revoked=route.request().method()==='DELETE';await route.fulfill({json:[]});
+      });
+      await page.locator('[data-view="profile"]:visible').first().click();
+      await page.locator('#profileHomePairing').focus();
+      await page.keyboard.press('Enter');
+      await page.locator('#homeInviteRevoke').click();
+      await page.getByText('Ожидающие коды отозваны.').waitFor();
+      assert.equal(revoked,true);
+      const code='A'.repeat(43);
+      await page.evaluate(()=>{
+        const original=window.fetch;
+        window.fetch=(url,options)=>String(url).includes('watchlist_home_invites?id=eq.')?new Promise(resolve=>{
+          window.fixtureInviteResolve=resolve;window.fixtureInviteSignal=options.signal;
+        }):original(url,options);
+      });
+      await page.locator('#homeInviteInput').fill(code);
+      await page.locator('#homeInviteAccept').click();
+      await page.waitForFunction(()=>!!window.fixtureInviteResolve);
+      await page.locator('#modal .close').click();
+      await page.waitForFunction(()=>fixtureInviteSignal.aborted);
+      await page.evaluate(()=>fixtureInviteResolve(new Response('[]')));
+      assert.deepEqual(await page.evaluate(()=>[homeEnginePairedUrl,homeEngineSources.size]),['',0]);
+      await app.close();
+    });
+
+    await run('signed-out pairing link is scrubbed and leaves the manual source picker available',async()=>{
+      const app=await playerApp({pathName:'/#home-pair/'+'A'.repeat(43)});
+      await app.page.getByText(/Для подключения через аккаунт нужен вход/).waitFor();
+      assert.equal(new URL(app.page.url()).hash,'#home');
+      assert.equal(await app.page.locator('#homeInviteAccept').isEnabled(),false);
+      await app.page.locator('#modal .close').click();
+      await app.page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      assert.equal(await app.page.locator('#homeEngineConnect').isEnabled(),true);
+      assert.equal(await app.page.locator('#homeEngineFile').isVisible(),true);
+      await app.close();
     });
 
     console.log(`\n${passed} browser regression checks passed.`);

@@ -34,6 +34,7 @@ PUBLIC_FILES = {
     "icon-180.png",
     "icon-512.png",
     "sw.js",
+    "qrcode-generator-1.4.4.js",
 }
 PUBLIC_BY_LOWER = {name.lower(): name for name in PUBLIC_FILES}
 
