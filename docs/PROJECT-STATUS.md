@@ -8,6 +8,8 @@ Verified 2026-11-29.
 | [Beta 15 RC](https://github.com/aganunu/watchlist/pull/29) | `1ea6a049c9559d2982cbe3b22dc2cd4f358e32aa` | Frozen Draft, 127 passing checks |
 | [Companion v1](https://github.com/aganunu/watchlist/pull/30) | `22bfe54887e482805a284a592ea743f78632cef5` | Draft on RC; Chromium, Windows and PostgREST jobs passed |
 | [Original Beta 20 staging](https://aganunu.github.io/watchlist-staging/) | `2c5cfade9e7ce7038b57e809f29e45bfe9e0250a`, `beta20-staging-experience1` | Published staging baseline, repository `aganunu/watchlist-staging` |
-| Beta 20 integration | `codex/beta20-staging-integration` | Separate line on RC; see latest commit and checks on its Draft PR |
+| [Beta 20 integration](https://github.com/aganunu/watchlist/pull/31) | `codex/beta20-staging-integration` | Separate line on RC; first full build passed 131 checks |
 
 See [Feature inventory](FEATURE-INVENTORY.md), [Staging](STAGING.md), [Known issues](KNOWN-ISSUES.md), [Roadmap](ROADMAP.md), [Manual acceptance](MANUAL-ACCEPTANCE.md) and the [RC rollback guide](BETA15-RELEASE-CANDIDATE.md).
+
+The Windows Chromium sample with 2,002 synthetic library items measured 137 ms for a rebuild and 6–31 ms for five filters, with 30 initial list rows. These are one-run local measurements, not physical TV benchmarks. The committed HTML increased from 369,453 bytes at the RC to 506,729 bytes at the integrated baseline.

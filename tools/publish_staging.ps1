@@ -44,5 +44,7 @@ if (-not (Invoke-Git $stage @('diff','--cached','--name-only'))) {
     Write-Host 'Staging already contains this build.'
     return
 }
-Invoke-Git $stage @('commit','-m',"deploy staging from $head")
+$authorName = Invoke-Git $source @('show','-s','--format=%an',$head)
+$authorEmail = Invoke-Git $source @('show','-s','--format=%ae',$head)
+Invoke-Git $stage @('-c',"user.name=$authorName",'-c',"user.email=$authorEmail",'commit','-m',"deploy staging from $head")
 Invoke-Git $stage @('push','origin','refs/heads/main:refs/heads/main')
