@@ -1,12 +1,14 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const http = require('node:http');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
+const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta15-pwa-rc1';
+const BUILD_MARKER = 'beta20-integration-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
 const SESSION_KEY = 'watchlist_supabase_session';
@@ -147,9 +149,11 @@ async function main() {
   }
 
   async function chooseUrl(page,url='https://media.example.test/private-stream.mp4?signature=fixture'){
+    await selectSourceTab(page,'url');
     await page.locator('#playbackUrl').fill(url);
     await page.locator('#playbackOpenUrl').click();
   }
+  const selectSourceTab=(page,mode)=>page.locator(`.b18-source-tabs [data-mode="${mode}"]`).click();
 
   async function capturePairingQr(page){
     await page.route('**/qrcode-generator-1.4.4.js',async route=>{
@@ -169,7 +173,7 @@ async function main() {
     const cloud = {record: cloudRecord ? JSON.parse(JSON.stringify(cloudRecord)) : null};
     const context = await browser.newContext({viewport, serviceWorkers: 'block'});
     await context.addInitScript(config => {
-      if (location.origin !== config.origin) return;
+      if (location.origin !== config.origin || location.pathname.startsWith('/watchlist-staging/')) return;
       globalThis.__WATCHLIST_AUTO_SYNC_V1_ENABLED__ = config.autoSync;
       if (config.playbackSyncMs) globalThis.__WATCHLIST_AUTO_SYNC_PLAYBACK_MS__ = config.playbackSyncMs;
       if (config.retrySteps) globalThis.__WATCHLIST_AUTO_SYNC_RETRY_STEPS__ = config.retrySteps;
@@ -570,8 +574,14 @@ async function main() {
 
     await run('repeated playback saves cannot postpone the first cloud deadline', async () => {
       const base=JSON.parse(JSON.stringify(SYNC_STATE_FIXTURE)),app=await openApp({stateRaw:JSON.stringify(base),normalSession:session(USERS.normal),syncMetaValue:syncMeta(base,1),cloudRecord:{state:base,revision:1,updated_at:new Date().toISOString()},autoSync:true,playbackSyncMs:180});await app.page.waitForTimeout(100);const before=app.counters.rpc;
-      const save=seconds=>app.page.evaluate(seconds=>{state.playbackProgress.test={kind:'movie',identityKey:'test',mediaType:'movie',currentTime:seconds,duration:100,updatedAt:Date.now(),completed:false};saveState({origin:SYNC_ORIGINS.PLAYBACK,reason:'playback-progress'})},seconds);
-      await save(20);const firstTimer=await app.page.evaluate(()=>cloudPlaybackTimer);await app.page.waitForTimeout(60);await save(25);assert.equal(await app.page.evaluate(()=>cloudPlaybackTimer),firstTimer);await app.page.waitForTimeout(60);await save(30);assert.equal(await app.page.evaluate(()=>cloudPlaybackTimer),firstTimer);await app.page.waitForTimeout(160);assert.equal(app.counters.rpc,before+1);await app.page.waitForTimeout(180);assert.equal(app.counters.rpc,before+1);await app.close();
+      const timers=await app.page.evaluate(()=>[20,25,30].map(seconds=>{
+        state.playbackProgress.test={kind:'movie',identityKey:'test',mediaType:'movie',currentTime:seconds,duration:100,updatedAt:Date.now(),completed:false};
+        saveState({origin:SYNC_ORIGINS.PLAYBACK,reason:'playback-progress'});
+        return cloudPlaybackTimer;
+      }));
+      assert.ok(timers[0]);assert.deepEqual(timers,[timers[0],timers[0],timers[0]]);
+      await app.page.waitForFunction(()=>loadCloudMeta().dirty===false);
+      assert.equal(app.counters.rpc,before+1);await app.page.waitForTimeout(200);assert.equal(app.counters.rpc,before+1);await app.close();
     });
 
     await run('clean poll failure followed by remote update retries as pull without RPC', async () => {
@@ -773,6 +783,7 @@ async function main() {
     await run('source drafts are target-scoped, disappear on reload and stay outside snapshots', async () => {
       const app=await playerApp(),{page}=app,url='https://media.example.test/unique-stream.m3u8?credential=fixture';
       await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));
+      await selectSourceTab(page,'url');
       await page.locator('#playbackUrl').fill(url);await page.locator('#playbackFormat').selectOption('hls');
       await page.locator('#modalBack').click();
       await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));
@@ -910,6 +921,7 @@ async function main() {
       wave.writeUInt32LE(16,16);wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22);
       wave.writeUInt32LE(8000,24);wave.writeUInt32LE(8000,28);wave.writeUInt16LE(1,32);wave.writeUInt16LE(8,34);
       wave.write('data',36);wave.writeUInt32LE(samples,40);
+      await selectSourceTab(page,'file');
       await page.locator('#playbackFile').setInputFiles({name:'private-fixture.wav',mimeType:'audio/wav',buffer:wave});
       await page.locator('#playbackOpenFile').click();
       await page.waitForFunction(()=>nativeLocalFileSession?.video.readyState>=3);
@@ -967,6 +979,7 @@ async function main() {
       ]}))};
       await page.evaluate(()=>fixtureSeed(fixtureEpisode));
       await page.locator('#continueCarousel .continue-open').first().click();
+      await selectSourceTab(page,'home');
       await page.locator('#homeEngineFile').setInputFiles(manifest);
       await page.locator('#homeEngineOpen').waitFor();
       await page.waitForFunction(()=>!document.querySelector('#homeEngineOpen').disabled);
@@ -1003,13 +1016,14 @@ async function main() {
       });
       assert.equal(await page.locator('#homeEngineSource option:disabled').count(),1);
       const unsafe={version:1,sources:[{targetKey:'movie|tmdb:movie:7',url:'javascript:alert(1)'}]};
+      await selectSourceTab(page,'home');
       await page.locator('#homeEngineFile').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(unsafe))});
       await page.waitForFunction(()=>document.querySelector('#homeEngineStatus').textContent.includes('не загружен'));
       assert.equal(await page.locator('#homeEngineSource option').count(),2);
       await page.evaluate(()=>importHomeEngineCatalogue('{"version":1,"sources":[]}'));
       await page.locator('#homeEngineOpen').click();
-      assert.match(await page.locator('#playerStage').innerText(),/больше недоступен/);
-      await page.locator('#playerPickAgain').click();await chooseUrl(page,'https://media.example.test/manual.mp4');
+      assert.match(await page.locator('#homeEngineStatus').innerText(),/больше недоступен/);
+      await chooseUrl(page,'https://media.example.test/manual.mp4');
       await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src.endsWith('/manual.mp4'));
       await app.close();
     });
@@ -1067,6 +1081,7 @@ async function main() {
       assert.doesNotMatch(await page.locator('#topCarousel').innerText(),/New identity alias/);
       assert.equal(await page.locator('#continueCarousel .detail-title').evaluate(el=>document.activeElement===el),true);
       await page.keyboard.press('Enter');
+      await selectSourceTab(page,'home');
       assert.equal(await page.locator('#homeEngineFile').isVisible(),true);
       await app.close();
     });
@@ -1082,10 +1097,12 @@ async function main() {
         ]})});
       });
       await page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      await selectSourceTab(page,'home');
       await page.locator('#homeEngineAddress').fill('http://engine.example.test/catalogue.json');
       await page.locator('#homeEngineConnect').click();
       assert.match(await page.locator('#homeEngineConnectionStatus').innerText(),/Укажите HTTPS/);
       assert.equal(calls,0);
+      await selectSourceTab(page,'home');
       await page.locator('#homeEngineAddress').fill(endpoint);
       await page.locator('#homeEngineConnect').click();
       await page.locator('#homeEngineRefresh').waitFor();
@@ -1110,6 +1127,7 @@ async function main() {
         openPlaybackSourceSetup(fixtureTarget);
       });
       await page.route('https://engine.example.test/large',route=>route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:' '.repeat(262145)}));
+      await selectSourceTab(page,'home');
       await page.locator('#homeEngineAddress').fill('https://engine.example.test/large');
       await page.locator('#homeEngineConnect').click();
       await page.waitForFunction(()=>document.querySelector('#homeEngineConnectionStatus').textContent.includes('Прежний каталог сохранён'));
@@ -1118,6 +1136,7 @@ async function main() {
         const original=window.fetch;
         window.fetch=(url,options)=>String(url).endsWith('/delayed')?new Promise(resolve=>{window.fixturePairResolve=resolve;window.fixturePairSignal=options.signal}):original(url,options);
       });
+      await selectSourceTab(page,'home');
       await page.locator('#homeEngineAddress').fill('https://engine.example.test/delayed');
       await page.locator('#homeEngineConnect').click();
       await page.waitForFunction(()=>!!window.fixturePairResolve);
@@ -1195,6 +1214,7 @@ async function main() {
       });
       await mockOffers(sender.page);await mockEngine(sender.page);
       await sender.page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
+      await selectSourceTab(sender.page,'home');
       await sender.page.locator('#homeEngineAddress').fill(endpoint);
       await sender.page.locator('#homeEngineConnect').click();
       await sender.page.locator('#homeEngineRefresh').waitFor();
@@ -1275,6 +1295,7 @@ async function main() {
       await app.page.locator('#modal .close').click();
       await app.page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));
       assert.equal(await app.page.locator('#homeEngineConnect').isEnabled(),true);
+      await selectSourceTab(app.page,'home');
       assert.equal(await app.page.locator('#homeEngineFile').isVisible(),true);
       await app.close();
     });
@@ -1428,6 +1449,103 @@ async function main() {
       await app.close();
     });
 
+    await run('Beta 20 history and personal data round-trip while account-local queues and public exports stay isolated',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      const data=await page.evaluate(()=>{
+        const film=items.find(it=>it.type==='M'),show=items.find(it=>it.type==='S'),id=idFor(film);
+        state.notes[id]='fixture-private-note';state.ratings[id]=9;
+        b17MakeMark(show,1,2,true,'manual','Synthetic episode');
+        b20Write({queue:[homeLibraryIdentity(film)],hidden:[]});
+        saveState();
+        const first=b20Read().queue.length;
+        const exported=b19Share(items);
+        const backup=makeFullBackup();
+        const synced=cloudPayload();
+        const restored=normalizeWatchlistStateShape(validateBackup(backup).state);
+        return {first,exported,backup,synced,restored};
+      });
+      assert.equal(data.first,1);
+      assert.equal(Object.values(data.restored.b17Marks)[0].episode,2);
+      assert.equal(Object.values(data.synced.ratings)[0],9);
+      assert.equal(Object.values(data.synced.notes)[0],'fixture-private-note');
+      assert.equal('tmdbToken' in data.backup,false);
+      assert.doesNotMatch(JSON.stringify(data.exported),/fixture-private-note|fixture-tmdb-token|fresh-access|Synthetic episode/);
+      assert.ok(data.exported.items.length);
+      await page.evaluate(other=>storeCloudSession(other),session(USERS.existing));
+      assert.equal(await page.evaluate(()=>b20Read().queue.length),0);
+      await page.evaluate(normal=>storeCloudSession(normal),session(USERS.normal));
+      assert.equal(await page.evaluate(()=>b20Read().queue.length),1);
+      await app.close();
+    });
+
+    await run('TV shelf editor traps focus and prevents background scroll',async()=>{
+      const app=await openApp({viewport:{width:1280,height:720}}),{page}=app;
+      await page.evaluate(()=>b16OpenHomeSettings());
+      await page.locator('#tvxShelfPage').waitFor();
+      const initial=await page.evaluate(()=>({window:scrollY,background:document.querySelector('main').inert}));
+      assert.equal(initial.background,true);
+      await page.locator('#tvxNextShelf').focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await page.evaluate(()=>document.querySelector('#modal').contains(document.activeElement)),true);
+      assert.equal(await page.evaluate(()=>scrollY),initial.window);
+      await page.locator('#modal .close').click();
+      assert.equal(await page.evaluate(()=>document.querySelector('main').inert),false);
+      assert.equal(await page.evaluate(()=>scrollY),initial.window);
+      await app.close();
+    });
+
+    await run('device settings transfer is explicit and leaves library and session untouched',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      const snapshot=await page.evaluate(()=>[localStorage.getItem(STORAGE_KEY),localStorage.getItem(CLOUD_SESSION_KEY)]);
+      await page.evaluate(()=>{window.confirm=()=>true;openDataPanel()});
+      await page.locator('#openDevicePrefsBackup').click();
+      const config={format:'watchlist-device-preferences',version:1,theme:'warm',keyboard:'builtin',
+        shelves:{order:['recommend','top'],hidden:['favorites']},presets:[{rating:8},null,null]};
+      await page.locator('#importDevicePrefs').setInputFiles({name:'device.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(config))});
+      await page.getByText('Настройки устройства восстановлены.').waitFor();
+      const [prefs,after]=await page.evaluate(()=>[devicePreferencesBackup(),[localStorage.getItem(STORAGE_KEY),localStorage.getItem(CLOUD_SESSION_KEY)]]);
+      assert.equal(prefs.theme,'warm');
+      assert.equal(prefs.keyboard,'builtin');
+      assert.equal(prefs.shelves.order[0],'recommend');
+      assert.equal(prefs.presets[0].rating,8);
+      assert.deepEqual(after,snapshot);
+      await app.close();
+    });
+
+    await run('staging build and production on one origin keep account and library keys separate',async()=>{
+      const dir=fs.mkdtempSync(path.join(os.tmpdir(),'watchlist-staging-test-'));
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      try{
+        buildStaging(dir,'sb_publishable_isolated_fixture');
+        await page.evaluate(key=>{const value=JSON.parse(localStorage.getItem(key));value.notes={onlyProd:'private'};localStorage.setItem(key,JSON.stringify(value))},STATE_KEY);
+        const prod=await page.evaluate(key=>localStorage.getItem(key),STATE_KEY);
+        await page.route('**/watchlist-staging/**',async route=>{
+          const name=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
+          if(name==='staging-base.js')return route.fulfill({body:BASE_DOCUMENT,contentType:'text/javascript'});
+          const file=path.join(dir,name);
+          if(!fs.existsSync(file))return route.fulfill({status:404});
+          await route.fulfill({path:file,contentType:contentType(file)});
+        });
+        await page.goto(origin+'/watchlist-staging/#home');
+        await page.locator('#view-home.active').waitFor();
+        await page.waitForFunction(()=>!document.querySelector('#heroCount').textContent.includes('Загрузка'));
+        const result=await page.evaluate(()=>{
+          state.notes={onlyStage:'demo'};saveState();
+          return {session:cloudSession,stageKey:STORAGE_KEY,stageState:JSON.parse(localStorage.getItem(STORAGE_KEY)),prod:localStorage.getItem('watchlist_v3')};
+        });
+        assert.equal(result.session,null);
+        assert.equal(result.stageKey,'watchlist_staging_v3');
+        assert.equal(result.stageState.notes.onlyStage,'demo');
+        assert.equal(result.stageState.notes.onlyProd,undefined);
+        assert.equal(result.prod,prod);
+        const sw=fs.readFileSync(path.join(dir,'sw.js'),'utf8');
+        assert.match(sw,/CACHE_PREFIX = 'staging-watchlist-beta15-'/);
+        const manifest=JSON.parse(fs.readFileSync(path.join(dir,'manifest.webmanifest'),'utf8'));
+        assert.deepEqual([manifest.id,manifest.start_url,manifest.scope],['./?staging=1','./?staging=1','./']);
+      }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
+    });
+
     await run('production PWA upgrades to RC offline with saved state, session and isolated cache cleanup',async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation});
@@ -1467,7 +1585,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta15-pwa-rc1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta20-integration-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

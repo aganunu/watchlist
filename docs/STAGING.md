@@ -1,0 +1,14 @@
+# Staging build and isolation
+
+The existing staging Pages root is [watchlist-staging](https://aganunu.github.io/watchlist-staging/), served by `aganunu/watchlist-staging` with a dedicated Supabase project. Its HTML and Service Worker use a separate marker. A build of the integration branch is generated using `tools/build_staging.cjs` and an explicit staging publishable key, and overlays a staging checkout's application assets. Keep `staging-base.js` and synthetic media in the staging repository only.
+
+```powershell
+# Provide the existing staging project's publishable key in this environment.
+node tools/build_staging.cjs <empty-output-directory-outside-this-checkout>
+```
+
+The build keeps the existing `watchlist_staging_*` keys, including recovery, device ID, lease and local preferences. Stage cache lookups and deletion use its own named cache and `staging-watchlist-beta15-` prefix. Production and staging workers register relative to their paths, and production cleanup does not select stage caches. The staging manifest retains `./?staging=1` identity and start URL with scope `./`. Application code in this release uses neither IndexedDB nor BroadcastChannel. Never use those APIs on the shared origin without an explicit environment namespace and tests.
+
+**Paths on the same origin do not grant a security boundary.** These namespaces prevent accidental data mixing in the current controlled code. They do not protect against arbitrary JS executing on the host. Use only synthetic data on Pages staging. A private RC on its separate Sites origin provides stronger browser isolation and simulated endpoints. Hosted staging is the environment for real Auth, gateway and account QR tests.
+
+On Windows, run `pwsh -File tools/publish_staging.ps1 -StagingCheckout <separate-clean-clone>` to produce a dry build from the exact source commit. After the integration checks pass, add `-Publish`. The script only pushes `main` of the validated staging remote and copies an explicit asset list. It leaves synthetic data fixtures in place. GitHub Pages publishes from that repository as before. Confirm that staging Auth allows its exact root, then verify Pages marker, manifest, app launch and origin separation after deployment.
