@@ -58,11 +58,30 @@ jobs:
         run: |
           node --check sw.js
           node --check tests/browser-regression.cjs
+          node --check tests/companion-browser-fixture.cjs
           node --check tests/static-regression.test.cjs
-          python -m py_compile tools/serve_local.py tests/test_local_server.py
+          python -m py_compile tools/serve_local.py tests/test_local_server.py companion/*.py tests/test_companion.py
+
+      - name: Ensure synthetic media generator is available
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
 
       - name: Static, server and browser regression tests
         run: npm test
+
+  companion-windows:
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify Windows file boundaries and HTTPS
+        run: python -B -m unittest -v tests/test_companion.py
 
   pairing-postgrest:
     runs-on: ubuntu-latest
