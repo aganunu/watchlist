@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta21-organizer-1">
+<meta name="watchlist-build" content="beta21-viewing-1">
 <title>Кино-менеджер v6 Beta 15</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -680,6 +680,7 @@ function canonicalSyncState(value){
   const organizer=normalizeOrganizer(payload.organizerAccounts?.[owner]||payload.organizerV1,owner);
   delete payload.organizerAccounts;delete payload.organizerV1;delete payload.tmdbUnresolvedExpanded;
   if(organizer)payload.organizerV1=organizer;
+  const journal=b21ViewingEvents(payload);if(Object.keys(journal).length)payload.viewingEvents=journal;else delete payload.viewingEvents;
   const marks=b17Normalize(payload.b17Marks);if(Object.keys(marks).length)payload.b17Marks=marks;else delete payload.b17Marks;
   return payload;
 }
@@ -687,7 +688,7 @@ function cloudPayload(){
   const owner=organizerOwner(),organizer=owner&&readOrganizer(owner);
   return canonicalSyncState(organizer?{...state,organizerV1:organizer}:state);
 }
-const SYNC_KNOWN_FIELDS=new Set(['watched','pins','addedItems','identityHistory','batchHistory','tmdbAuditLog','tmdbUpdateHistory','tmdbReviewSkipped','tmdbUnresolved','tmdbMeta','ratings','notes','identities','titleAliases','tonightId','tonightSelection','playbackProgress','b17Marks','manualReviewQueue','lastBatchUndo','organizerV1']);
+const SYNC_KNOWN_FIELDS=new Set(['watched','pins','addedItems','identityHistory','batchHistory','tmdbAuditLog','tmdbUpdateHistory','tmdbReviewSkipped','tmdbUnresolved','tmdbMeta','ratings','notes','identities','titleAliases','tonightId','tonightSelection','playbackProgress','b17Marks','viewingEvents','manualReviewQueue','lastBatchUndo','organizerV1']);
 function syncEqual(a,b){return stableSerialize(a)===stableSerialize(b)}
 function syncClone(value){return value===undefined?undefined:cloneJSON(value)}
 function syncValuePresent(value){if(value==null||value===false||value===0||value==='')return false;if(Array.isArray(value))return value.length>0;if(isPlainObject(value))return Object.keys(value).some(key=>syncValuePresent(value[key]));return true}
@@ -695,6 +696,7 @@ function isEffectivelyEmptySyncState(value){const payload=canonicalSyncState(val
 function resolvePrimitiveArray(base,local,cloud,path,conflicts){const values=new Map();[...(base||[]),...(local||[]),...(cloud||[])].forEach(value=>values.set(stableSerialize(value),value));const out=[];for(const [key,value] of values){const b=(base||[]).some(item=>stableSerialize(item)===key),l=(local||[]).some(item=>stableSerialize(item)===key),c=(cloud||[]).some(item=>stableSerialize(item)===key);let keep;if(l===c)keep=l;else if(l===b)keep=c;else if(c===b)keep=l;else{conflicts.push(path.join('.'));continue}if(keep)out.push(cloneJSON(value))}return out}
 function resolveAddedItems(base,local,cloud,path,conflicts){const map=items=>{const result=new Map();(items||[]).forEach(item=>result.set(addedItemKey(item),item));return result},bm=map(base),lm=map(local),cm=map(cloud),out=[];for(const key of new Set([...bm.keys(),...lm.keys(),...cm.keys()])){const value=resolveThreeWayValue(bm.get(key),lm.get(key),cm.get(key),[...path,key],conflicts);if(value!==undefined)out.push(value)}return out}
 function resolveThreeWayValue(base,local,cloud,path,conflicts){
+  if(path.length===1&&path[0]==='viewingEvents')return b21MergeViewingEvents(base,local,cloud,conflicts);
   if(path.length===1&&path[0]==='organizerV1')return mergeOrganizerSnapshots(base,local,cloud,conflicts);
   if(syncEqual(local,cloud))return syncClone(local);if(syncEqual(local,base))return syncClone(cloud);if(syncEqual(cloud,base))return syncClone(local);
   if(path.length===1&&path[0]==='b17Marks'){const left=b17Normalize(local),right=b17Normalize(cloud),ancestor=b17Normalize(base),out={};for(const key of new Set([...Object.keys(ancestor),...Object.keys(left),...Object.keys(right)])){const b=ancestor[key],l=left[key],c=right[key];let chosen;if(syncEqual(l,c))chosen=l;else if(syncEqual(l,b))chosen=c;else if(syncEqual(c,b))chosen=l;else if(l&&c&&l.at!==c.at)chosen=l.at>c.at?l:c;else{conflicts.push('b17Marks.'+key);chosen=l}if(chosen)out[key]=chosen}return Object.keys(out).length?out:undefined}
@@ -938,9 +940,11 @@ async function tryAutomaticConflictMerge(record,{retryDepth=0,signal=null}={}){
   const previous=cloneJSON(state);try{state=normalizeWatchlistStateShape(attachOrganizerSnapshot(cloneJSON(resolved.value)));ensureIdentityState();ensureBatchState();saveState({origin:SYNC_ORIGINS.CONFLICT,reason:'automatic-safe-merge'})}catch(error){state=normalizeWatchlistStateShape(previous);ensureIdentityState();ensureBatchState();throw error}const pending=ownCloudMeta();pending.dirty=true;pending.dirtyKind=SYNC_ORIGINS.CONFLICT;pending.dirtyReason='automatic-safe-merge';pending.localDigest=cloudStateDigest(cloudPayload());storeCloudMeta(pending);rebuild();
   const ok=await uploadCloudState(record.revision,{origin:SYNC_ORIGINS.CONFLICT,retryDepth,signal});if(ok){cloudUiStatus='Синхронизировано';renderSyncCard()}return ok
 }
-async function uploadCloudState(expectedRevision,{origin=SYNC_ORIGINS.LOCAL,retryDepth=0,signal=null,remoteOrganizer=null}={}){
+async function uploadCloudState(expectedRevision,{origin=SYNC_ORIGINS.LOCAL,retryDepth=0,signal=null,remoteOrganizer=null,remoteViewing=null}={}){
   const session=await ensureCloudSession({signal});if(!session)throw new Error('Сначала войдите в аккаунт');
-  const payload=cloudPayload(),beforeOrganizer=syncClone(payload.organizerV1),owner=session.user.id;
+  const payload=cloudPayload(),beforeOrganizer=syncClone(payload.organizerV1),beforeViewing=syncClone(payload.viewingEvents),owner=session.user.id;
+  b21PreserveViewingDeletions(payload,{viewingEvents:ownCloudMeta().baseSnapshot?.viewingEvents});
+  b21PreserveViewingDeletions(payload,{viewingEvents:remoteViewing});
   for(const prior of [ownCloudMeta().baseSnapshot?.organizerV1,remoteOrganizer]){
     const normalized=normalizeOrganizer(prior,owner);
     if(normalized){
@@ -956,20 +960,25 @@ async function uploadCloudState(expectedRevision,{origin=SYNC_ORIGINS.LOCAL,retr
     throw err;
   }
   const saved=await fetchCloudRecord({signal});if(!saved)throw new Error('Supabase не вернул сохранённую облачную копию');
-  if(payload.organizerV1&&organizerOwner()===owner&&!syncEqual(beforeOrganizer,payload.organizerV1)&&syncEqual(beforeOrganizer,cloudPayload().organizerV1)){
-    state=attachOrganizerSnapshot({...state,organizerV1:payload.organizerV1});
-    saveState({origin:SYNC_ORIGINS.CONFLICT,reason:'organizer-deletion-fence'});rebuild();
+  if(organizerOwner()===owner){
+    const current=cloudPayload(),organizerFenced=!syncEqual(beforeOrganizer,payload.organizerV1)&&syncEqual(beforeOrganizer,current.organizerV1);
+    const viewingFenced=!syncEqual(beforeViewing,payload.viewingEvents)&&syncEqual(beforeViewing,current.viewingEvents);
+    if(organizerFenced||viewingFenced){
+      if(organizerFenced)state=attachOrganizerSnapshot({...state,organizerV1:payload.organizerV1});
+      if(viewingFenced)state.viewingEvents=payload.viewingEvents;
+      saveState({origin:SYNC_ORIGINS.CONFLICT,reason:'user-data-deletion-fence'});rebuild();
+    }
   }
   const metadataSaved=storeSyncedMeta(saved,payload);cloudUiStatus=metadataSaved?`Облако обновлено · revision ${saved.revision}`:'Облако обновлено · локальная baseline требует ручной проверки';renderSyncCard();return metadataSaved;
 }
 function savePreCloudPullSnapshot(){try{localStorage.setItem(CLOUD_PULL_UNDO_KEY,JSON.stringify({at:new Date().toISOString(),state:cloneJSON(state)}));return true}catch(error){console.warn('Supabase pull undo snapshot не сохранён',error);cloudUiStatus='Получение отменено: не удалось сохранить снимок отката';renderSyncCard();return false}}
 function applyCloudRecord(record){
   if(!record||!isPlainObject(record.state))throw new Error('Облачное состояние имеет неверный формат');
-  if(!savePreCloudPullSnapshot())return false;const previous=cloneJSON(state);try{state=normalizeWatchlistStateShape(attachOrganizerSnapshot(cloneJSON(record.state)));ensureIdentityState();ensureBatchState();saveState({origin:SYNC_ORIGINS.CLOUD,reason:'cloud-pull'})}catch(error){state=normalizeWatchlistStateShape(previous);ensureIdentityState();ensureBatchState();throw error}
+  if(!savePreCloudPullSnapshot())return false;const previous=cloneJSON(state);try{state=normalizeWatchlistStateShape(attachOrganizerSnapshot(b21PreserveViewingDeletions(cloneJSON(record.state),state)));ensureIdentityState();ensureBatchState();saveState({origin:SYNC_ORIGINS.CLOUD,reason:'cloud-pull'})}catch(error){state=normalizeWatchlistStateShape(previous);ensureIdentityState();ensureBatchState();throw error}
   rebuild();
-  const local=cloudPayload(),organizerRetained=!syncEqual(local.organizerV1,record.state.organizerV1);
-  const metadataSaved=storeSyncedMeta(record,organizerRetained?record.state:local);
-  if(metadataSaved&&organizerRetained)markCloudDirty(SYNC_ORIGINS.LOCAL,'organizer-retained-on-cloud-pull');
+  const local=cloudPayload(),userDataRetained=!syncEqual(local.organizerV1,record.state.organizerV1)||!syncEqual(local.viewingEvents,record.state.viewingEvents);
+  const metadataSaved=storeSyncedMeta(record,userDataRetained?record.state:local);
+  if(metadataSaved&&userDataRetained)markCloudDirty(SYNC_ORIGINS.LOCAL,'user-data-retained-on-cloud-pull');
   cloudUiStatus=metadataSaved?`Получена облачная копия · revision ${record.revision}`:'Облачная копия получена · baseline требует ручной проверки';renderSyncCard();return metadataSaved;
 }
 function undoLastCloudPull(){
@@ -987,7 +996,7 @@ function openCloudSyncChoice(record,{conflict=false}={}){
   const hasCloud=!!record,title=conflict?'⚠️ Конфликт синхронизации':'☁️ Первая синхронизация',updatedBy=conflict&&record&&record.updated_by?`<br><small>updated_by: ${esc(record.updated_by)}</small>`:'';
   openModal(`<h2>${title}</h2>${conflict?`<div class="identity-note warn">Локальные данные изменены, но в облаке уже есть более новая revision. Автоматическое объединение отключено — выберите источник вручную.${updatedBy}</div>`:hasCloud?'<p style="color:var(--muted)">Облачная копия уже существует. Выберите, какие данные считать основными.</p>':'<p style="color:var(--muted)">Облачной копии ещё нет. Можно безопасно загрузить текущие локальные данные.</p>'}${syncSummaryHTML('Локально',cloudPayload())}${hasCloud?syncSummaryHTML(`Облако · revision ${record.revision}`,record.state):''}<div class="sync-choice"><button type="button" class="small-btn gold" id="cloudChooseUpload">${hasCloud?'Использовать локальные и заменить облачные':'Загрузить локальные данные в облако'}</button>${hasCloud?'<button type="button" class="small-btn" id="cloudChooseDownload">Получить облачные данные на устройство</button>':''}<button type="button" class="small-btn" id="cloudChooseCancel">Отмена</button></div>`);
   $('#cloudChooseCancel').onclick=closeModal;
-  $('#cloudChooseUpload').onclick=async()=>{if(hasCloud&&!confirm('Заменить облачную копию текущими локальными данными?'))return;try{const ok=await uploadCloudState(hasCloud?record.revision:0,{origin:conflict?SYNC_ORIGINS.CONFLICT:SYNC_ORIGINS.LOCAL,remoteOrganizer:record?.state?.organizerV1});if(ok){closeModal();renderSyncCard()}}catch(err){alert('Синхронизация: '+err.message)}};
+  $('#cloudChooseUpload').onclick=async()=>{if(hasCloud&&!confirm('Заменить облачную копию текущими локальными данными?'))return;try{const ok=await uploadCloudState(hasCloud?record.revision:0,{origin:conflict?SYNC_ORIGINS.CONFLICT:SYNC_ORIGINS.LOCAL,remoteOrganizer:record?.state?.organizerV1,remoteViewing:record?.state?.viewingEvents});if(ok){closeModal();renderSyncCard()}}catch(err){alert('Синхронизация: '+err.message)}};
   if(hasCloud)$('#cloudChooseDownload').onclick=()=>{if(!confirm('Заменить локальный кэш облачной копией? Перед заменой будет создан снимок для отката.'))return;try{applyCloudRecord(record);closeModal()}catch(err){alert('Синхронизация: '+err.message)}};
 }
 async function openFirstCloudSync(){
@@ -2729,6 +2738,8 @@ function mergeWatchlistState(current,incoming){
   out.identities=mergeIdentities(current.identities,incoming.identities);
   out.playbackProgress=mergePlaybackProgress(current.playbackProgress,incoming.playbackProgress);
   out.b17Marks=b17Merge(current.b17Marks,incoming.b17Marks);
+  const history=b21MergeViewingEvents(undefined,b21ViewingEvents(current),b21ViewingEvents(incoming),[]);
+  if(history)out.viewingEvents=history;
   const owner=organizerOwner();
   delete out.organizerAccounts;delete out.organizerV1;
   const local=normalizeOrganizer(current.organizerAccounts?.[owner]||current.organizerV1,owner);
@@ -2762,7 +2773,9 @@ function applyBackupImport(mode){
     savePreImportSnapshot();
     const before=backupCounts(state),source=backupCounts(backup.state);
     const incoming=cloneJSON(backup.state);delete incoming.organizerAccounts;
-    state=attachOrganizerSnapshot(mode==='replace'?normalizeWatchlistStateShape(incoming):mergeWatchlistState(state,incoming));
+    const replacement=mode==='replace'?normalizeWatchlistStateShape(incoming):mergeWatchlistState(state,incoming);
+    b21PreserveViewingDeletions(replacement,state);
+    state=attachOrganizerSnapshot(replacement);
     ensureIdentityState();ensureBatchState();
     logTmdbEvent('data_import',null,{mode,exportedAt:backup.exportedAt});
     saveState({origin:SYNC_ORIGINS.IMPORT,reason:`backup-${mode}`});
@@ -4019,6 +4032,8 @@ function b17MakeMark(it,s,e,watched,source,episodeTitle='',now=Date.now()){
   if(prev?.watched===watched)return false;
   const record={id,type:it.type==='S'?'S':'M',season:s,episode:e,watched,at:Math.max(now,(prev?.at||0)+1),title:String(it.title||'').slice(0,500),episodeTitle:String(episodeTitle||'').slice(0,300),source};
   const valid=b17Normalize({[key]:record});if(!valid[key])return false;
+  if(watched&&source==='manual')b21AddViewing({...valid[key],id:organizerItemKey(it).slice('library:'.length)});
+  else if(!state.viewingEvents){const legacy=b21ViewingEvents(state);if(Object.keys(legacy).length)state.viewingEvents=legacy}
   if(!state.b17Marks)state.b17Marks={};state.b17Marks[key]=valid[key];return true;
 }
 function b17TargetItem(target){return (target.libraryId&&byId(target.libraryId))||(target.tmdbId!=null&&findTmdbLibraryItem(target.mediaType,target.tmdbId))||null}
@@ -4030,9 +4045,55 @@ function b17EpisodeWatched(it,s,e){
 }
 function b17RecordCompletion(target){
   const it=b17TargetItem(target);if(!it)return false;
-  if(target.kind==='episode'&&it.type==='S')return b17MakeMark(it,Number(target.seasonNumber),Number(target.episodeNumber),true,'player',target.episodeTitle);
-  if(target.kind==='movie'&&it.type==='M'){const changed=b17MakeMark(it,0,0,true,'player');if(!isWatched(it))state.watched=[...state.watched,idFor(it)];return changed}return false;
+  const episode=target.kind==='episode'&&it.type==='S',movie=target.kind==='movie'&&it.type==='M';
+  if(!episode&&!movie)return false;
+  const season=episode?Number(target.seasonNumber):0,number=episode?Number(target.episodeNumber):0;
+  b21AddViewing({id:organizerItemKey(it).slice('library:'.length),type:it.type,season,episode:number,at:Date.now(),watched:true,title:it.title,episodeTitle:target.episodeTitle,source:'player'});
+  const changed=b17MakeMark(it,season,number,true,'player',target.episodeTitle);
+  if(movie&&!isWatched(it))state.watched=[...state.watched,idFor(it)];
+  return changed;
 }
+function b21ViewingEvents(value){
+  const rows={};
+  if(!isPlainObject(value?.viewingEvents)){
+    for(const row of b17JournalRows(value?.b17Marks)){
+      if(!validOrganizerKey('library:'+row.id))continue;
+      rows['legacy:'+b17Key(row.id,row.season,row.episode)]={...row};
+    }
+    return rows;
+  }
+  for(const [id,row] of Object.entries(value.viewingEvents)){
+    if(!/^event-[a-z0-9-]{8,64}$/.test(id)&&!id.startsWith('legacy:view:'))continue;
+    if(!organizerText(id,800)||!isPlainObject(row))continue;
+    if(row.deleted===true){rows[id]={deleted:true};continue}
+    if(!validOrganizerKey('library:'+row.id))continue;
+    const record=b17Normalize({[b17Key(row.id,row.season,row.episode)]:{...row,watched:true}});
+    const normalized=Object.values(record)[0];
+    if(normalized)rows[id]=normalized;
+  }
+  return rows;
+}
+function b21MergeViewingEvents(base,local,cloud,conflicts){
+  const normalize=events=>b21ViewingEvents({viewingEvents:events});
+  const merged=mergeOrganizerRows(normalize(base),normalize(local),normalize(cloud),['viewingEvents'],conflicts);
+  return Object.keys(merged).length?merged:undefined;
+}
+function b21PreserveViewingDeletions(next,previous){
+  const events=b21ViewingEvents(next);
+  for(const [id,row] of Object.entries(b21ViewingEvents(previous)))if(row.deleted)events[id]={deleted:true};
+  if(Object.keys(events).length)next.viewingEvents=events;
+  return next;
+}
+function b21AddViewing(row){
+  const events=b21ViewingEvents(state);
+  // Treat repeated player completion signals within one minute as a single event.
+  if(Object.values(events).some(entry=>!entry.deleted&&entry.id===row.id&&entry.season===row.season&&
+    entry.episode===row.episode&&Math.abs(entry.at-row.at)<60000))return false;
+  const id='event-'+(globalThis.crypto?.randomUUID?.()||b19NewId().slice(2));
+  state.viewingEvents=b21ViewingEvents({viewingEvents:{...events,[id]:row}});
+  return Object.hasOwn(state.viewingEvents,id);
+}
+function b21ViewingItem(row){return byId(row.id)||b20Item('library:'+row.id)}
 function b17DateKey(ms){const d=new Date(ms);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 function b17MonthDays(year,month){const offset=(new Date(year,month,1).getDay()+6)%7,days=new Date(year,month+1,0).getDate();return [...Array(offset).fill(null),...Array.from({length:days},(_,i)=>i+1)]}
 function b17JournalRows(marks){return Object.values(b17Normalize(marks)).filter(r=>r.watched).sort((a,b)=>b.at-a.at||a.id.localeCompare(b.id))}
@@ -4058,10 +4119,29 @@ function b17OpenEpisodes(it,s,count){
   const ref=tmdbReferenceFor(it);if(!ref||navigator.onLine===false)return;
   getTmdbSeasonDetailsCached(ref.id,s).then(details=>{if(request!==b17EpisodeRequest||!host.isConnected||$('#modalBg').classList.contains('hidden'))return;for(const e of details.episodes||[])if(Number.isSafeInteger(Number(e.episode_number))&&Number(e.episode_number)>0&&Number(e.episode_number)<=100000)entries.set(Number(e.episode_number),String(e.name||''));const active=document.activeElement?.dataset.b17Episode;draw();if(active)host.querySelector(`[data-b17-episode="${Number(active)}"]`)?.focus()}).catch(()=>{});
 }
-function b17OpenJournal(){const today=new Date();let year=today.getFullYear(),month=today.getMonth(),day=null,page=0;openModal(`<h2>История просмотров</h2><p class="b16-muted">Последняя датированная отметка фильма, сериала или серии. Старые отметки без даты не включены; повторные просмотры пока не учитываются отдельно.</p><div id="b17Journal"></div>`);const host=$('#b17Journal');
-  const draw=(focus='')=>{if(!host.isConnected)return;const rows=b17JournalRows(state.b17Marks),prefix=`${year}-${String(month+1).padStart(2,'0')}`,monthly=rows.filter(r=>b17DateKey(r.at).startsWith(prefix)),stats=b17Stats(monthly),counts={};for(const r of monthly){const k=b17DateKey(r.at);counts[k]=(counts[k]||0)+1}const filtered=day?monthly.filter(r=>b17DateKey(r.at)===day):monthly,pages=Math.max(1,Math.ceil(filtered.length/20));page=Math.min(page,pages-1);
-    host.innerHTML=`<div class="b17-month"><button type="button" class="small-btn" id="b17MonthPrev" aria-label="Предыдущий месяц">←</button><b>${esc(new Date(year,month,1).toLocaleDateString('ru-RU',{year:'numeric',month:'long'}))}</b><button type="button" class="small-btn" id="b17MonthNext" aria-label="Следующий месяц">→</button></div><div class="b17-calendar">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<span>${d}</span>`).join('')}${b17MonthDays(year,month).map(d=>{if(d===null)return '<span></span>';const k=prefix+'-'+String(d).padStart(2,'0'),n=counts[k]||0;return `<button type="button" class="small-btn ${n?'b17-has':''}" data-b17-day="${k}" aria-pressed="${day===k}" aria-label="${d}: ${n} отметок">${d}${n?`<small>${n}</small>`:''}</button>`}).join('')}</div><p>За месяц: ${stats.films} фильмов · ${stats.episodes} серий · ${stats.shows} отметок целых сериалов</p><button type="button" class="small-btn" id="b17AllDays">Весь месяц</button><div class="b17-stack">${filtered.slice(page*20,page*20+20).map((r,i)=>`<div class="b17-record"><b>${esc(r.title||'Без названия')}${r.episode?' · '+esc(episodeCode(r.season,r.episode)):''}</b><small>${esc(new Date(r.at).toLocaleString('ru-RU'))} · ${r.source==='player'?'Плеер':'Вручную'}${r.episodeTitle?' · '+esc(r.episodeTitle):''}</small><button type="button" class="small-btn" data-b17-open="${i}" ${byId(r.id)?'':'disabled'}>Карточка</button></div>`).join('')||'<p class="b16-muted">Нет датированных отметок за выбранный период.</p>'}</div><div class="b16-actions"><button type="button" class="small-btn" id="b17JournalPrev" ${page===0?'disabled':''}>←</button><span>${page+1}/${pages}</span><button type="button" class="small-btn" id="b17JournalNext" ${page===pages-1?'disabled':''}>→</button></div>`;
-    const changeMonth=step=>{const d=new Date(year,month+step,1);year=d.getFullYear();month=d.getMonth();day=null;page=0;draw(step<0?'b17MonthPrev':'b17MonthNext')};$('#b17MonthPrev').onclick=()=>changeMonth(-1);$('#b17MonthNext').onclick=()=>changeMonth(1);$('#b17AllDays').onclick=()=>{day=null;page=0;draw('b17AllDays')};host.querySelectorAll('[data-b17-day]').forEach(b=>{b.id='b17Day'+b.dataset.b17Day;b.onclick=()=>{day=b.dataset.b17Day;page=0;draw(b.id)}});host.querySelectorAll('[data-b17-open]').forEach(b=>b.onclick=()=>{const r=filtered[page*20+Number(b.dataset.b17Open)];if(r&&byId(r.id))openLibraryDetail(r.id,{itemKey:'control:profileJournal',triggerRole:'details'})});$('#b17JournalPrev').onclick=()=>{page--;draw('b17AllDays')};$('#b17JournalNext').onclick=()=>{page++;draw('b17AllDays')};if(focus)document.getElementById(focus)?.focus();};draw();
+function b17OpenJournal(){const today=new Date();let year=today.getFullYear(),month=today.getMonth(),day=null,page=0;openModal(`<h2>История просмотров</h2><p class="b16-muted">Отдельные просмотры фильмов и серий. Исправление даты и удаление события не меняют отметку просмотренности.</p><div id="b17Journal"></div>`);const host=$('#b17Journal');
+  const draw=(focus='')=>{if(!host.isConnected)return;const rows=Object.entries(b21ViewingEvents(state)).filter(([,row])=>!row.deleted).map(([eventId,row])=>({...row,eventId})).sort((a,b)=>b.at-a.at||a.eventId.localeCompare(b.eventId)),prefix=`${year}-${String(month+1).padStart(2,'0')}`,monthly=rows.filter(r=>b17DateKey(r.at).startsWith(prefix)),stats=b17Stats(monthly),counts={};for(const r of monthly){const k=b17DateKey(r.at);counts[k]=(counts[k]||0)+1}const filtered=day?monthly.filter(r=>b17DateKey(r.at)===day):monthly,pages=Math.max(1,Math.ceil(filtered.length/20));page=Math.min(page,pages-1);
+    host.innerHTML=`<div class="b17-month"><button type="button" class="small-btn" id="b17MonthPrev" aria-label="Предыдущий месяц">←</button><b>${esc(new Date(year,month,1).toLocaleDateString('ru-RU',{year:'numeric',month:'long'}))}</b><button type="button" class="small-btn" id="b17MonthNext" aria-label="Следующий месяц">→</button></div><div class="b17-calendar">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<span>${d}</span>`).join('')}${b17MonthDays(year,month).map(d=>{if(d===null)return '<span></span>';const k=prefix+'-'+String(d).padStart(2,'0'),n=counts[k]||0;return `<button type="button" class="small-btn ${n?'b17-has':''}" data-b17-day="${k}" aria-pressed="${day===k}" aria-label="${d}: ${n} отметок">${d}${n?`<small>${n}</small>`:''}</button>`}).join('')}</div><p>За месяц: ${stats.films} фильмов · ${stats.episodes} серий · ${stats.shows} отметок целых сериалов</p><button type="button" class="small-btn" id="b17AllDays">Весь месяц</button><div class="b17-stack">${filtered.slice(page*20,page*20+20).map((r,i)=>`<div class="b17-record"><b>${esc(r.title||'Без названия')}${r.episode?' · '+esc(episodeCode(r.season,r.episode)):''}</b><small>${esc(new Date(r.at).toLocaleString('ru-RU'))} · ${r.source==='player'?'Плеер':'Вручную'}${r.episodeTitle?' · '+esc(r.episodeTitle):''}</small><button type="button" class="small-btn" data-b17-open="${i}" ${b21ViewingItem(r)?'':'disabled'}>Карточка</button><button type="button" class="small-btn" data-viewing-edit="${i}">Изменить дату</button><button type="button" class="small-btn" data-viewing-delete="${i}">Удалить событие</button></div>`).join('')||'<p class="b16-muted">Нет датированных отметок за выбранный период.</p>'}</div><div class="b16-actions"><button type="button" class="small-btn" id="b17JournalPrev" ${page===0?'disabled':''}>←</button><span>${page+1}/${pages}</span><button type="button" class="small-btn" id="b17JournalNext" ${page===pages-1?'disabled':''}>→</button></div>`;
+    const changeMonth=step=>{const d=new Date(year,month+step,1);year=d.getFullYear();month=d.getMonth();day=null;page=0;draw(step<0?'b17MonthPrev':'b17MonthNext')};$('#b17MonthPrev').onclick=()=>changeMonth(-1);$('#b17MonthNext').onclick=()=>changeMonth(1);$('#b17AllDays').onclick=()=>{day=null;page=0;draw('b17AllDays')};host.querySelectorAll('[data-b17-day]').forEach(b=>{b.id='b17Day'+b.dataset.b17Day;b.onclick=()=>{day=b.dataset.b17Day;page=0;draw(b.id)}});host.querySelectorAll('[data-b17-open]').forEach(b=>b.onclick=()=>{const r=filtered[page*20+Number(b.dataset.b17Open)];const item=r&&b21ViewingItem(r);if(item)openLibraryDetail(idFor(item),{itemKey:'control:profileJournal',triggerRole:'details'})});const owner=organizerOwner();
+    const change=(index,date)=>{
+      if(owner!==organizerOwner())return;
+      const row=filtered[page*20+index],events=b21ViewingEvents(state);
+      if(!row||!events[row.eventId]||events[row.eventId].deleted)return;
+      events[row.eventId]=date===null?{deleted:true}:{...events[row.eventId],at:date};
+      state.viewingEvents=events;saveState({reason:'viewing-event-edit'});draw('b17AllDays');
+    };
+    host.querySelectorAll('[data-viewing-edit]').forEach(button=>button.onclick=()=>{
+      const index=Number(button.dataset.viewingEdit),row=filtered[page*20+index];
+      const input=prompt('Дата просмотра (ГГГГ-ММ-ДД)',b17DateKey(row.at));
+      if(input===null)return;
+      const parsed=new Date(input+'T12:00:00');
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(input)||!Number.isFinite(+parsed)||b17DateKey(+parsed)!==input||!b17Normalize({[b17Key(row.id,row.season,row.episode)]:{...row,at:+parsed}})[b17Key(row.id,row.season,row.episode)]){alert('Введите корректную дату просмотра.');return}
+      change(index,+parsed);
+    });
+    host.querySelectorAll('[data-viewing-delete]').forEach(button=>button.onclick=()=>{
+      if(confirm('Удалить только это событие из истории?'))change(Number(button.dataset.viewingDelete),null);
+    });
+    $('#b17JournalPrev').onclick=()=>{page--;draw('b17AllDays')};$('#b17JournalNext').onclick=()=>{page++;draw('b17AllDays')};if(focus)document.getElementById(focus)?.focus();};draw();
 }
 $('#profileJournal').onclick=b17OpenJournal;
 
@@ -4563,7 +4643,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-organizer-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-viewing-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

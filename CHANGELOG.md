@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 21 Viewing Events
+
+- Add rewatch events, date correction and deletion to the calendar without changing watched flags or progress.
+
 ## Beta 21 Organizer
 
 - Sync signed-in collections, memberships, queue order and recommendation exclusions through the existing CAS operation.

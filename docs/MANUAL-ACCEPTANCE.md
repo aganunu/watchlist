@@ -9,4 +9,6 @@ Prior user reports on Opera GX, iPhone PWA and Xiaomi Android TV are retained as
 3. On installed iPhone staging PWA, update in place with saved synthetic data. Verify online and offline launch, library, session, progress, and the manual update control.
 4. On two test devices, round-trip ratings, notes, latest episode marks and progress. Verify CAS with concurrent changes and account isolation. Verify collections and queue through their own backups. Repeat the cross-device test if their future cloud migration lands.
 
+- On the Viewing Events build, replay one film and one episode, edit a date, remove an incorrect event and check the calendar and two-device sync without changing the watched flag.
+
 Perform production rollout only after the separate release approval described in [the RC guide](BETA15-RELEASE-CANDIDATE.md).

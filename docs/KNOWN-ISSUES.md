@@ -5,6 +5,6 @@ The Organizer tombstones protect upgraded clients using CAS and stable record ID
 - A physical Xiaomi TV previously scrolled the page behind the home shelf editor. The integrated modal freezes its backdrop, keeps focus inside, and exposes pagination and explicit scroll actions. Repeat only that changed route during physical acceptance.
 - The earlier manifest HTTP 401 belonged to the private preview host. The two GitHub Pages paths serve different manifests. The managed runtime still needs a real-device update test.
 - The built-in keyboard, themes and PWA behaviors have prior physical staging reports. Those reports do not verify the integrated build.
-- Complete rewatch logs remain future work.
+- Viewing-event retention and cross-device duplicate detection remain open. The staged implementation suppresses repeated local completion signals for one target within a minute.
 - The next-episode view uses known seasons and counts. Actual release date and playable source must be checked separately.
 - Use trusted certificates and exact origins for Companion. Android TV trust stores, browser Local Network Access and native codecs can restrict use.
