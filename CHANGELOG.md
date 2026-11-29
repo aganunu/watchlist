@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 21 Layout
+
+- Personalize Home poster sizes and library row spacing with local device preferences.
+
 ## Beta 21 Viewing Events
 
 - Add rewatch events, date correction and deletion to the calendar without changing watched flags or progress.

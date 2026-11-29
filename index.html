@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta21-viewing-1">
+<meta name="watchlist-build" content="beta21-layout-1">
 <title>Кино-менеджер v6 Beta 15</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -242,6 +242,10 @@ html.tvx-frozen body>main,html.tvx-frozen body>.desktop-side,html.tvx-frozen bod
 /* Beta 19 Organizer */
 .b19-stack{display:grid;gap:8px;margin:12px 0}.b19-full{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;white-space:normal;overflow-wrap:anywhere}.b19-full small{color:var(--muted);flex-shrink:0}.b19-line{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;overflow-wrap:anywhere}.b19-line>.b19-full{flex:1;min-width:0}.b19-meter{height:6px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:8px}.b19-meter span{display:block;height:100%;background:var(--gold2)}.b19-local{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}.b19-local[hidden]{display:none!important}.b19-local h3{margin:0 0 8px}.b19-extra-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.b19-extra-actions button{min-height:44px}.b19-full:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}
 .b20-stack{display:grid;gap:10px}.b20-row{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:7px}.b20-row small{color:var(--muted)}.b20-ratings{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:12px 0}.b20-ratings button[aria-pressed=true]{border-color:var(--gold2);color:var(--gold2);background:rgba(223,165,47,.15)}.b20-ratings button{min-height:44px}
+[data-poster-size="small"] #view-home .carousel {grid-auto-columns:clamp(112px,28vw,178px)}
+[data-poster-size="large"] #view-home .carousel {grid-auto-columns:clamp(176px,48vw,295px)}
+[data-list-density="compact"] #view-list .list-grid {gap:6px}
+[data-list-density="comfortable"] #view-list .list-grid {gap:16px}
 </style>
 
 </head>
@@ -3246,6 +3250,9 @@ function openTechPanel(options={}){
   markProfileRouteSection('settings',{route:options.route!==false});
   const hasToken=!!localStorage.getItem(TOKEN_KEY);
   openModal(`<h2>⚙️ Настройки и TMDB</h2><label>Оформление <select id="rc5Theme"><option value="dark">Тёмное</option><option value="warm">Тёплое</option></select></label><label>Клавиатура поиска <select id="rc7KeyboardMode"><option value="auto">Автоматически (TV — встроенная)</option><option value="builtin">Встроенная Watchlist</option><option value="native">Системная / физическая</option></select></label>
+    <label>Постеры на главной <select id="watchlistPosterSize"><option value="small">Маленькие</option><option value="normal">Обычные</option><option value="large">Крупные</option></select></label>
+    <label>Расстояние между строками списка <select id="watchlistListDensity"><option value="compact">Компактно</option><option value="normal">Обычно</option><option value="comfortable">Просторно</option></select></label>
+    <p id="watchlistLayoutStatus" role="status"></p>
     <button type="button" class="setting-row tvfix-setting" id="b16HomeSettings"><span style="font-size:26px" aria-hidden="true">⌂</span><span><b>Главный экран</b><small>Порядок и видимость полок</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
     <button type="button" class="setting-row tvfix-setting" id="tmdbTokenManage"><span style="font-size:26px" aria-hidden="true">🔑</span><span><b>TMDB Token</b><small>${hasToken?'Сохранён на этом устройстве':'Не найден'}</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
     <button type="button" class="setting-row tvfix-setting" id="tmdbCacheManage"><span style="font-size:26px" aria-hidden="true">✨</span><span><b>TMDB-кэш</b><small>${Object.keys(state.tmdbMeta||{}).length} карточек</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
@@ -3254,6 +3261,17 @@ function openTechPanel(options={}){
     <p style="color:var(--muted)">Технические параметры спрятаны сюда, чтобы не перегружать основной интерфейс.</p>`);
   $('#rc5Theme').value=rc5Theme();$('#rc5Theme').onchange=e=>rc5ApplyTheme(e.target.value,true);
   $('#rc7KeyboardMode').value=rc7Mode();$('#rc7KeyboardMode').onchange=e=>rc7SetMode(e.target.value);
+  const layout=deviceLayout();
+  for(const [id,field] of [['watchlistPosterSize','posterSize'],['watchlistListDensity','listDensity']]){
+    const input=document.getElementById(id);
+    input.value=layout[field];
+    input.onchange=()=>{
+      const next={...deviceLayout(),[field]:input.value},saved=b16Save(DEVICE_LAYOUT_KEY,next);
+      if(saved)applyDeviceLayout(next);
+      else input.value=deviceLayout()[field];
+      $('#watchlistLayoutStatus').textContent=saved?'':'Не удалось сохранить настройку устройства.';
+    };
+  }
   $('#b16HomeSettings').onclick=()=>b16OpenHomeSettings();
   $('#tmdbTokenManage').onclick=openTokenManager;
   $('#tmdbCacheManage').onclick=openCacheManager;
@@ -3913,6 +3931,19 @@ function rc5InstallKeyboardButtons(){
 const RC5_THEME_KEY='watchlist_theme';
 function rc5Theme(){try{return localStorage.getItem(RC5_THEME_KEY)==='warm'?'warm':'dark'}catch(_){return 'dark'}}
 function rc5ApplyTheme(value,save=false){const theme=value==='warm'?'warm':'dark';document.documentElement.dataset.rc5Theme=theme;if(save)try{localStorage.setItem(RC5_THEME_KEY,theme)}catch(_){} }
+const DEVICE_LAYOUT_KEY='watchlist_visual_layout';
+function normalizeDeviceLayout(raw){
+  return {
+    posterSize:['small','normal','large'].includes(raw?.posterSize)?raw.posterSize:'normal',
+    listDensity:['compact','normal','comfortable'].includes(raw?.listDensity)?raw.listDensity:'normal',
+  };
+}
+function deviceLayout(){return normalizeDeviceLayout(b16Load(DEVICE_LAYOUT_KEY,null))}
+function applyDeviceLayout(layout){
+  document.documentElement.dataset.posterSize=layout.posterSize;
+  document.documentElement.dataset.listDensity=layout.listDensity;
+}
+applyDeviceLayout(deviceLayout());
 rc5ApplyTheme(rc5Theme());rc5InstallKeyboardButtons();rc7Layout();
 document.addEventListener('click',rc7ActivateSearch,true);
 new MutationObserver(()=>{if(rc5Keyboard&&!rc5Keyboard.input.isConnected)rc5CloseKeyboard();rc5InstallKeyboardButtons();rc7Layout()}).observe(document.body,{childList:true,subtree:true});
@@ -4333,7 +4364,7 @@ function b18OpenLibraryFilters(){
 function b18SetupLibrary(){const b=$('#b18LibraryFilters'),clear=$('#b18ClearFilters');b.onclick=b18OpenLibraryFilters;clear.onclick=()=>{b18LibraryFilter={...B18_FILTER_DEFAULT};applyFilters();focusTvElement(b)};b18FilterBadge()}
 function devicePreferencesBackup(){
   return {format:'watchlist-device-preferences',version:1,theme:rc5Theme(),keyboard:rc7Mode(),
-    shelves:b16NormalizeShelves(b16ShelfPrefs),presets:b18FilterPresets()};
+    shelves:b16NormalizeShelves(b16ShelfPrefs),presets:b18FilterPresets(),layout:deviceLayout()};
 }
 function restoreDevicePreferences(raw){
   if(typeof raw!=='string'||raw.length>32768)throw new Error('Файл настроек слишком большой.');
@@ -4347,6 +4378,8 @@ function restoreDevicePreferences(raw){
   const shelves=b16NormalizeShelves(data.shelves),presets=data.presets.map(item=>item&&b18FilterNormalize(item));
   const pending=[[RC5_THEME_KEY,data.theme],[RC7_KEYBOARD_KEY,data.keyboard],
     [B16_SHELF_KEY,JSON.stringify(shelves)],[B18_FILTER_KEY,JSON.stringify(presets)]];
+  const layout=data.layout===undefined?deviceLayout():normalizeDeviceLayout(data.layout);
+  if(data.layout!==undefined)pending.push([DEVICE_LAYOUT_KEY,JSON.stringify(layout)]);
   const previous=pending.map(([key])=>[key,localStorage.getItem(key)]),written=[];
   try{
     for(const [key,value] of pending){localStorage.setItem(key,value);written.push(key)}
@@ -4356,10 +4389,10 @@ function restoreDevicePreferences(raw){
     }
     throw new Error('Не удалось сохранить настройки устройства.');
   }
-  b16ShelfPrefs=shelves;rc5ApplyTheme(data.theme);rc5InstallKeyboardButtons();rc7Layout();renderCarousels();
+  b16ShelfPrefs=shelves;applyDeviceLayout(layout);rc5ApplyTheme(data.theme);rc5InstallKeyboardButtons();rc7Layout();renderCarousels();
 }
 function openDevicePreferencesBackup(){
-  openSubModal('Копия настроек устройства',`<p>Тема, клавиатура, полки и пресеты фильтров.</p>
+  openSubModal('Копия настроек устройства',`<p>Тема, клавиатура, полки, пресеты фильтров и размеры карточек.</p>
     <button type="button" class="small-btn" id="exportDevicePrefs">Экспорт JSON</button>
     <label>Импорт JSON<input type="file" id="importDevicePrefs" accept=".json,application/json"></label>
     <p id="devicePrefsStatus" role="status"></p>`,()=>openDataPanel({route:false}));
@@ -4643,7 +4676,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-viewing-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-layout-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

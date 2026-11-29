@@ -1,5 +1,9 @@
 # Feature inventory
 
+## Beta 21 Layout
+
+Settings include Home poster size and library row spacing. The values are device-local and transfer only through the explicit device preferences export.
+
 ## Beta 21 Viewing Events
 
 The stacked Viewing Events branch adds separate dated viewings, rewatch counts and event-specific date correction/deletion.

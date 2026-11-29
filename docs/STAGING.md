@@ -1,5 +1,7 @@
 # Staging build and isolation
 
+The Layout branch produces candidate marker `beta21-staging-layout-1` and does not require the proposed Discovery Edge operation.
+
 The Viewing Events branch has a separate candidate marker `beta21-staging-viewing-1`. Upgrade checks must preserve existing history and Organizer records.
 
 The Organizer branch builds candidate marker `beta21-staging-organizer-1`. Publishing remains gated on CI and synthetic-account hosted checks. Verify an upgrade from `beta20-staging-integration-1` without clearing keys, including a pre-existing local Organizer and the offline shell.
