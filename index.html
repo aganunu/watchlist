@@ -1062,27 +1062,68 @@ function bindDetailTriggers(root=document){
 function applyFilters(){const query=norm(libraryQuery.trim());filtered=items.filter(it=>{if(query&&!searchableText(it).includes(query))return false;if(typeFilter!=='all'&&it.type!==typeFilter)return false;if(stateFilter==='watched'&&!isWatched(it))return false;if(stateFilter==='unwatched'&&isWatched(it))return false;if(stateFilter==='favorite'&&!isFav(it))return false;return true});filtered.sort((a,b)=>sortMode==='title'?titleCompare(a,b):sortMode==='year'?(b.year||0)-(a.year||0):ratingCompare(a,b));renderLimit=30;renderList()}
 function cardHTML(it){const p=posterOf(it),r=ratingOf(it),id=esc(idFor(it));return `<article class="media-card" data-id="${id}"><button type="button" class="poster detail-trigger detail-poster" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}" style="${p?`background-image:url('${esc(p)}')`:''}">${isWatched(it)?'<span class="poster-watched-badge" aria-hidden="true">✓</span>':''}<span class="poster-title">${esc(it.title)}</span></button><div class="card-info"><b><button type="button" class="detail-trigger detail-title" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}">${esc(it.title)}</button></b>${identityFor(it).original_title&&norm(identityFor(it).original_title)!==norm(it.title)?`<span class="original-line">${esc(identityFor(it).original_title)}</span>`:''}<span>${esc(it.year||'—')} · ${it.type==='M'?'Фильм':'Сериал'}</span><span class="r">${r!=null?'★ '+Number(r).toFixed(1):'★ —'}</span></div></article>`}
 function playbackTargetFromProgressEntry(entry){
-  const library=entry.libraryId?byId(entry.libraryId):null;
+  const libraryId=entry.libraryId||(entry.identityKey.startsWith('library:')?entry.identityKey.slice(8):'');
+  const library=(libraryId?byId(libraryId):null)||(entry.tmdbId!=null?findTmdbLibraryItem(entry.mediaType,entry.tmdbId):null);
   return {kind:entry.kind,identityKey:entry.identityKey,mediaType:entry.mediaType,title:library?.title||entry.title||'Без названия',year:library?.year||entry.year||'',poster:posterOf(library||{})||entry.poster||'',libraryId:library?idFor(library):entry.libraryId||undefined,tmdbId:entry.tmdbId??undefined,seasonNumber:entry.seasonNumber,episodeNumber:entry.episodeNumber,episodeTitle:entry.episodeTitle||''};
 }
 function continuePlaybackEntries(){
   const progress=normalizePlaybackProgress(state);
-  return Object.entries(progress).filter(([,entry])=>isPlaybackProgressResumable(entry)&&(entry.tmdbId!=null||entry.libraryId&&byId(entry.libraryId))).sort((a,b)=>b[1].updatedAt-a[1].updatedAt);
+  return Object.entries(progress).filter(([,entry])=>isPlaybackProgressResumable(entry)&&(entry.tmdbId!=null||byId(entry.libraryId||entry.identityKey.slice(8)))).sort((a,b)=>b[1].updatedAt-a[1].updatedAt);
+}
+function homeLibraryIdentity(item){
+  const ref=tmdbReferenceFor(item);
+  return ref&&Number.isSafeInteger(Number(ref.id))&&Number(ref.id)>0
+    ? `tmdb:${item.type==='S'?'tv':'movie'}:${Number(ref.id)}`
+    : `library:${idFor(item)}`;
+}
+function homeProgressIdentity(entry){
+  const libraryId=entry.libraryId||(entry.identityKey.startsWith('library:')?entry.identityKey.slice(8):'');
+  const item=libraryId?byId(libraryId):null;
+  if(entry.tmdbId!=null)return `tmdb:${entry.mediaType}:${Number(entry.tmdbId)}`;
+  return item?homeLibraryIdentity(item):entry.identityKey;
+}
+function composeHomeShelves(){
+  const displayed=new Set();
+  const take=(entries,identity,limit)=>{
+    const selected=[];
+    for(const entry of entries){
+      const key=identity(entry);
+      if(displayed.has(key))continue;
+      displayed.add(key);selected.push(entry);
+      if(selected.length===limit)break;
+    }
+    return selected;
+  };
+  const progress=take(continuePlaybackEntries(),([,entry])=>homeProgressIdentity(entry),PLAYBACK_PROGRESS_LIMIT);
+  const favorites=take(items.filter(isFav),homeLibraryIdentity,12);
+  const top=take(items.filter(item=>ratingOf(item)!=null).sort(ratingCompare),homeLibraryIdentity,12);
+  return {progress,favorites,top};
 }
 function continueProgressCard(key,entry,index){
   const target=playbackTargetFromProgressEntry(entry),percent=Math.max(0,Math.min(100,entry.currentTime/entry.duration*100)),remaining=Math.max(0,entry.duration-entry.currentTime),controlId=`continueProgress${index}`,episode=target.kind==='episode'?playbackTargetLabel(target):'';
   return `<article class="media-card continue-card" data-progress-key="${esc(key)}"><button type="button" class="poster detail-poster continue-open" id="${controlId}" aria-label="Продолжить: ${esc(target.title)}${episode?' · '+esc(episode):''}" style="${target.poster?`background-image:url('${esc(target.poster)}')`:''}"><span class="poster-title">${esc(target.title)}</span></button><div class="card-info"><b><button type="button" class="detail-title continue-open" aria-label="Продолжить: ${esc(target.title)}">${esc(target.title)}</button></b>${episode?`<span class="continue-episode">${esc(episode)}</span>`:''}<div class="continue-progress" role="progressbar" aria-label="Просмотрено ${Math.round(percent)}%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}"><span style="width:${percent.toFixed(2)}%"></span></div><span class="continue-time">${esc(playbackClock(entry.currentTime))} из ${esc(playbackClock(entry.duration))} · осталось ${esc(playbackClock(remaining))}</span><button type="button" class="small-btn continue-reset">Сбросить прогресс</button></div></article>`;
 }
 function openContinuePlayback(key,trigger){
-  const entry=normalizePlaybackProgress(state)[key];if(!entry)return;const target=playbackTargetFromProgressEntry(entry),focusId=trigger?.id||'';
-  pendingPlayerOrigin={sourceView:'home',scrollY:window.scrollY,focusId};
-  openPlaybackSourceSetup(target,{backFn:()=>{closeModal();requestAnimationFrame(()=>focusId&&$('#'+focusId)?.focus({preventScroll:true}))}});
+  const entry=normalizePlaybackProgress(state)[key];if(!entry)return;const target=playbackTargetFromProgressEntry(entry);
+  pendingPlayerOrigin={sourceView:'home',scrollY:window.scrollY,progressKey:key,fromPoster:trigger?.classList.contains('poster')};
+  openPlaybackSourceSetup(target,{backFn:()=>{closeModal();requestAnimationFrame(()=>focusContinuePlayback(key,trigger?.classList.contains('poster')))}});
+}
+function focusContinuePlayback(key,fromPoster){
+  const card=$$('#continueCarousel .continue-card').find(node=>node.dataset.progressKey===key);
+  (card?.querySelector(fromPoster?'.poster':'.detail-title')||$('#continueCarousel .continue-open')||$('#homeSearch'))?.focus({preventScroll:true});
 }
 function resetPlaybackProgress(key,focusIndex=0){
-  clearPlayerTargetProgress(key,'playback-reset');requestAnimationFrame(()=>($(`#continueProgress${focusIndex}`)||$('[data-carousel-nav="continueCarousel"][data-dir="1"]'))?.focus({preventScroll:true}));
+  clearPlayerTargetProgress(key,'playback-reset');
+  requestAnimationFrame(()=>($(`#continueProgress${focusIndex}`)||$('#homeSearch'))?.focus({preventScroll:true}));
 }
 function renderContinueWatching(){
-  const section=$('#continueSection'),carousel=$('#continueCarousel');if(!section||!carousel)return;const entries=continuePlaybackEntries();section.classList.toggle('hidden',!entries.length);carousel.innerHTML=entries.map(([key,entry],index)=>continueProgressCard(key,entry,index)).join('');
+  const section=$('#continueSection'),carousel=$('#continueCarousel');if(!section||!carousel)return;
+  const {progress:entries,favorites,top}=composeHomeShelves();
+  renderHomeLibraryShelf($('#favoritesCarousel'),favorites,'Пока нет других карточек для этой полки. Все избранные доступны в списке.');
+  renderHomeLibraryShelf($('#topCarousel'),top,'Других карточек с рейтингом пока нет.');
+  const left=carousel.scrollLeft;
+  section.classList.toggle('hidden',!entries.length);carousel.innerHTML=entries.map(([key,entry],index)=>continueProgressCard(key,entry,index)).join('');
+  carousel.scrollLeft=left;
   const keyboardActivate=button=>button.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();button.click()}};
   carousel.querySelectorAll('.continue-open').forEach(button=>{button.onclick=()=>openContinuePlayback(button.closest('.continue-card').dataset.progressKey,button);keyboardActivate(button)});carousel.querySelectorAll('.continue-reset').forEach((button,index)=>{button.onclick=()=>resetPlaybackProgress(button.closest('.continue-card').dataset.progressKey,Math.min(index,Math.max(0,entries.length-2)));keyboardActivate(button)});bindCarouselNavigation(carousel);
 }
@@ -1108,8 +1149,17 @@ function bindCarouselNavigation(carousel){
   updateCarouselNavigation(carousel);
 }
 function resetCarouselPositions(){$$('.carousel').forEach(carousel=>{carousel.scrollLeft=0;updateCarouselNavigation(carousel)})}
-function renderCarousels(){const fav=items.filter(isFav).slice(0,12),top=[...items].filter(x=>ratingOf(x)!=null).sort(ratingCompare).slice(0,12);renderContinueWatching();$('#favoritesCarousel').innerHTML=fav.length?fav.map(cardHTML).join(''):'<div class="empty">Пока пусто — добавляйте понравившееся через ⋯ → «В избранное» ⭐</div>';
-  $('#favoritesCarousel').classList.toggle('favorites-empty',!fav.length);$('#topCarousel').innerHTML=top.map(cardHTML).join('');bindDetailTriggers($('#favoritesCarousel'));bindDetailTriggers($('#topCarousel'));bindCarouselNavigation($('#favoritesCarousel'));bindCarouselNavigation($('#topCarousel'));resetCarouselPositions()}
+const homeShelfMarkup=new WeakMap();
+function renderHomeLibraryShelf(carousel,entries,emptyText){
+  const markup=entries.length?entries.map(cardHTML).join(''):`<div class="empty">${emptyText}</div>`;
+  if(homeShelfMarkup.get(carousel)===markup)return;
+  homeShelfMarkup.set(carousel,markup);
+  const left=carousel.scrollLeft;
+  carousel.classList.toggle('favorites-empty',!entries.length);carousel.innerHTML=markup;
+  carousel.scrollLeft=left;
+  bindDetailTriggers(carousel);bindCarouselNavigation(carousel);
+}
+function renderCarousels(){renderContinueWatching();resetCarouselPositions()}
 function renderList(){const show=filtered.slice(0,renderLimit),box=$('#list');$('#resultCount').textContent=`Найдено: ${filtered.length}`;box.innerHTML=show.length?show.map(rowHTML).join(''):'<div class="empty">Ничего не найдено</div>';$('#sentinel').textContent=renderLimit<filtered.length?'Показать ещё':'';highlightLibrarySearch(box,libraryQuery);bindRowsIn(box)}
 function bindRows(){}
 function updateStats(){const watched=items.filter(isWatched).length,fav=items.filter(isFav).length,rs=items.map(ratingOf).filter(x=>x!=null);$('#heroCount').textContent=`${items.length} позиций в вашем списке`;$('#favNum').textContent=fav;$('#avgNum').textContent=rs.length?(rs.reduce((a,b)=>a+b,0)/rs.length).toFixed(1):'—';$('#watchedNum').textContent=watched;$('#watchedSub').textContent=`из ${items.length}`;$('#status').textContent=`TMDB: ${Object.keys(state.tmdbMeta||{}).length} карточек в локальном кэше · токен ${localStorage.getItem(TOKEN_KEY)?'сохранён':'не задан'}`}
@@ -1378,21 +1428,17 @@ function applyAppRoute({initial=false}={}){
 let appRouteApplyScheduled=false;
 function scheduleAppRouteApply(){if(!appRouteReady||appRouteApplyScheduled)return;appRouteApplyScheduled=true;queueMicrotask(()=>{appRouteApplyScheduled=false;applyAppRoute()})}
 /** @typedef {{kind:'movie'|'episode',identityKey:string,mediaType:'movie'|'tv',title:string,year:string|number,poster?:string,libraryId?:string,tmdbId?:string|number,seasonNumber?:number,episodeNumber?:number,episodeTitle?:string}} PlaybackTarget */
-/** @typedef {{kind:'direct'|'hls'|'user-url'|'local-file'|'home-engine'|'provider',url?:string,format?:string,file?:File,providerId?:string}} PlaybackSourceRef */
-/** @typedef {{kind:'direct'|'hls'|'local-file',src:string,type?:string,cleanup?:Function}} ResolvedPlaybackSource */
+/** @typedef {{kind:'direct'|'hls'|'user-url'|'local-file'|'home-engine'|'provider',url?:string,format?:string,file?:File,sourceId?:number}} PlaybackSourceRef */
+/** @typedef {{kind:'direct'|'hls',src:string,type:string}|{kind:'local-file',file:File}} ResolvedPlaybackSource */
 function playbackSafeUrl(value){
   let parsed;try{parsed=new URL(String(value||'').trim())}catch(_){throw new Error('Введите корректный URL видео.')}
   if(parsed.protocol!=='http:'&&parsed.protocol!=='https:')throw new Error('Разрешены только HTTP/HTTPS-ссылки.');
+  if(parsed.username||parsed.password)throw new Error('Ссылки с логином или паролем не поддерживаются.');
   return parsed.toString();
 }
 function playbackDirectType(url,format='auto'){
   if(format==='mp4')return 'video/mp4';if(format==='webm')return 'video/webm';
   const path=new URL(url).pathname.toLowerCase();if(path.endsWith('.webm'))return 'video/webm';return 'video/mp4';
-}
-function localPlaybackType(file){
-  const declared=String(file?.type||'').trim().toLowerCase();if(declared.startsWith('video/'))return declared;
-  const ext=String(file?.name||'').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1]||'';
-  return ({mov:'video/quicktime',qt:'video/quicktime',mp4:'video/mp4',m4v:'video/x-m4v',webm:'video/webm',ogv:'video/ogg',ogg:'video/ogg',mkv:'video/x-matroska',avi:'video/x-msvideo',mpeg:'video/mpeg',mpg:'video/mpeg',ts:'video/mp2t',m2ts:'video/mp2t','3gp':'video/3gpp'})[ext]||'';
 }
 function isAutoplayRestriction(error){return error?.name==='NotAllowedError'||/autoplay|user (gesture|interaction)|not allowed.*play|play.*not allowed/i.test(error?.message||'')}
 function setNativeLocalStatus(session,message=''){if(!session?.status)return;session.status.textContent=message;session.status.classList.toggle('hidden',!message)}
@@ -1594,16 +1640,52 @@ function startNativeLocalFile(file,request){
   listen(video,'click',()=>setNativeLocalControlsVisible(session,controls.classList.contains('controls-hidden'),{schedule:true}));listen(controls,'click',event=>{event.stopPropagation();if(event.detail>0&&event.target.closest('button'))requestAnimationFrame(()=>video.focus({preventScroll:true}))});listen(controls,'focusin',()=>setNativeLocalControlsVisible(session,true));listen(controls,'focusout',()=>scheduleNativeLocalControls(session));listen(document,'fullscreenchange',()=>{if(session===nativeLocalFileSession){updateNativeLocalControls(session);setNativeLocalControlsVisible(session,true,{schedule:true})}});
   startPlaybackProgressSession(activePlaybackTarget,video,request);video.src=objectUrl;video.load();updateNativeLocalControls(session);requestAnimationFrame(()=>{if(request===playerRequestToken&&session===nativeLocalFileSession)session.playButton.focus({preventScroll:true})});
 }
+class PlaybackSourceUnavailable extends Error {}
+const playbackSourceFormats=new Set(['auto','hls','mp4','webm']);
+let homeEngineSources=new Map(),homeEngineSourceSequence=0;
+function importHomeEngineCatalogue(raw){
+  if(typeof raw!=='string'||raw.length>262144)throw new Error('Каталог слишком большой.');
+  const data=JSON.parse(raw);
+  if(!data||data.version!==1||!Array.isArray(data.sources)||data.sources.length>500)throw new Error('Неверная версия или размер каталога.');
+  const catalogue=new Map(),seen=new Set();
+  for(const row of data.sources){
+    const key=row?.targetKey,format=row?.format??'auto';
+    if(typeof key!=='string'||key.length>1000||!(/^(?:movie|episode)\|.+$/.test(key))||typeof row.url!=='string'||row.url.length>8192||!playbackSourceFormats.has(format)){
+      throw new Error('Некорректная запись каталога.');
+    }
+    const expiresAt=row.expiresAt==null?null:Date.parse(row.expiresAt);
+    if(row.expiresAt!=null&&(typeof row.expiresAt!=='string'||!Number.isFinite(expiresAt)))throw new Error('Неверный срок действия источника.');
+    const url=playbackSafeUrl(row.url),signature=JSON.stringify([key,url,format]);
+    if(seen.has(signature))continue;
+    seen.add(signature);
+    catalogue.set(++homeEngineSourceSequence,{key,url,format,expiresAt});
+  }
+  homeEngineSources=catalogue;
+  return catalogue.size;
+}
+function homeEngineAvailability(source){
+  if(source.expiresAt!=null&&source.expiresAt<=Date.now())return 'Срок действия ссылки истёк. Загрузите обновлённый каталог.';
+  if(location.protocol==='https:'&&source.url.startsWith('http:'))return 'Для этой страницы нужен HTTPS-источник.';
+  return '';
+}
 const playbackSourceResolvers=new Map([
   ['direct',async ref=>{const src=playbackSafeUrl(ref.url);return {kind:'direct',src,type:playbackDirectType(src,ref.format)}}],
   ['hls',async ref=>({kind:'hls',src:playbackSafeUrl(ref.url),type:'application/vnd.apple.mpegurl'})],
   ['user-url',async ref=>{const src=playbackSafeUrl(ref.url),path=new URL(src).pathname.toLowerCase(),kind=ref.format==='hls'||ref.format!=='mp4'&&ref.format!=='webm'&&path.endsWith('.m3u8')?'hls':'direct';return playbackSourceResolvers.get(kind)(Object.assign({},ref,{kind,url:src}))}],
-  ['local-file',async ref=>{const file=ref.file;if(!(file instanceof Blob))throw new Error('Выберите видеофайл.');const src=URL.createObjectURL(file),type=localPlaybackType(file);return {kind:'local-file',src,type,cleanup:()=>URL.revokeObjectURL(src)}}],
-  ['home-engine',async()=>{throw new Error('Home Engine будет подключён на следующем этапе.')}],
-  ['provider',async()=>{throw new Error('Интеграция с провайдером пока недоступна.')}]
+  ['local-file',async ref=>{
+    if(!(ref.file instanceof File))throw new PlaybackSourceUnavailable('Выберите видеофайл.');
+    return {kind:'local-file',file:ref.file};
+  }],
+  ['home-engine',async(ref,target)=>{
+    const entry=homeEngineSources.get(ref.sourceId);
+    if(!entry||entry.key!==playbackProgressKey(target))throw new PlaybackSourceUnavailable('Источник больше недоступен. Выберите другой или загрузите каталог заново.');
+    const unavailable=homeEngineAvailability(entry);
+    if(unavailable)throw new PlaybackSourceUnavailable(unavailable);
+    return playbackSourceResolvers.get('user-url')(entry);
+  }]
 ]);
 async function resolvePlaybackSource(ref,target){
-  const resolver=playbackSourceResolvers.get(ref?.kind);if(!resolver)throw new Error('Неизвестный тип источника.');
+  const resolver=playbackSourceResolvers.get(ref?.kind);if(!resolver)throw new PlaybackSourceUnavailable('Этот тип источника сейчас недоступен.');
   return resolver(ref,target);
 }
 function waitForVidstack(){
@@ -1706,11 +1788,49 @@ function playbackSeasonsForDetail(model){
   const source=matching?.seasons||addDetailsCache.get(tmdbDetailsCacheKey('tv',model.tmdbId))?.seasons||model.libraryItem?.seasons||[];
   return source.filter(x=>Number.isSafeInteger(Number(x.season_number))&&Number(x.season_number)>0).sort((a,b)=>Number(a.season_number)-Number(b.season_number));
 }
+function bindHomeEngineChooser(target,backFn){
+  const host=$('#homeEngineChooser'),file=$('#homeEngineFile'),select=$('#homeEngineSource'),open=$('#homeEngineOpen');
+  const status=$('#homeEngineStatus'),key=playbackProgressKey(target);
+  const render=()=>{
+    const entries=[...homeEngineSources].filter(([,source])=>source.key===key);
+    select.replaceChildren();
+    let available=false;
+    entries.forEach(([id,source],index)=>{
+      const reason=homeEngineAvailability(source),label=source.format==='auto'?'Авто':source.format.toUpperCase();
+      const option=new Option(`Источник ${index+1} · ${label}${reason?' · '+reason:''}`,String(id));
+      option.disabled=!!reason;select.add(option);
+      if(!available&&!reason){select.value=String(id);available=true}
+    });
+    select.hidden=!entries.length;open.disabled=!available;
+    $('#homeEngineClear').hidden=!homeEngineSources.size;
+    status.textContent=available?'Выберите источник для этой позиции.':entries.length?'Источники для этой позиции недоступны. Проверьте срок действия и HTTPS.':'Для этой позиции нет источников в каталоге.';
+  };
+  let loadRequest=0;
+  file.onchange=async()=>{
+    const request=++loadRequest,selected=file.files?.[0];file.value='';
+    if(!selected)return;
+    try{
+      if(selected.size>262144)throw new Error();
+      const raw=await selected.text();
+      if(request!==loadRequest||!host.isConnected||$('#modalBg').classList.contains('hidden'))return;
+      importHomeEngineCatalogue(raw);render();
+    }catch(_){
+      if(request===loadRequest&&host.isConnected)status.textContent='Каталог не загружен. Нужен корректный JSON версии 1 до 256 КБ; прежние источники сохранены.';
+    }
+  };
+  $('#homeEngineClear').onclick=()=>{loadRequest++;homeEngineSources=new Map();render();file.focus()};
+  open.onclick=()=>choosePlaybackPosition(target,{kind:'home-engine',sourceId:Number(select.value)},backFn);
+  render();
+}
 function openPlaybackSourceSetup(target,{backFn=closeModal}={}){
   const targetLine=target.kind==='episode'?`${target.title} · ${playbackTargetLabel(target)}`:target.title;
   const key=playbackProgressKey(target),draft=playbackSourceDrafts.get(key);
   openSubModal('Выберите источник',`<p class="watch-query" id="playbackSetupTarget"><b>${esc(targetLine)}</b></p><div class="playback-source-form"><fieldset><legend>Ссылка</legend><label>Адрес видео<input type="url" id="playbackUrl" inputmode="url" autocomplete="off" placeholder="https://…/video.mp4"></label><label>Формат<select id="playbackFormat"><option value="auto">Определить автоматически</option><option value="hls">HLS (.m3u8)</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><button type="button" class="small-btn gold" id="playbackOpenUrl">Открыть</button></fieldset><fieldset><legend>Локальный файл</legend><label>Выберите видео<input type="file" id="playbackFile" accept="video/*,.mov,.qt"></label><button type="button" class="small-btn" id="playbackOpenFile">Открыть файл</button></fieldset>${playbackProgressForTarget(target)?'<button type="button" class="small-btn" id="playerResetProgress">Сбросить прогресс</button>':''}<div class="warning-box hidden" id="playbackSetupError" role="alert"></div></div>`,backFn);
   const input=$('#playbackUrl'),format=$('#playbackFormat');
+  const engine=document.createElement('fieldset');engine.id='homeEngineChooser';
+  engine.innerHTML=`<legend>Домашний каталог</legend><label>Импортировать JSON на время вкладки<input type="file" id="homeEngineFile" accept=".json,application/json"></label><small>Ключ позиции: <code style="overflow-wrap:anywhere">${esc(key)}</code></small><p id="homeEngineStatus" role="status"></p><select id="homeEngineSource" aria-label="Источник из домашнего каталога"></select><button type="button" class="small-btn" id="homeEngineOpen">Открыть источник</button><button type="button" class="small-btn" id="homeEngineClear">Очистить каталог</button>`;
+  $('#playbackSetupError').before(engine);
+  bindHomeEngineChooser(target,backFn);
   input.value=draft?.url||'';format.value=draft?.format||'auto';
   const remember=()=>{if(key)playbackSourceDrafts.set(key,{url:input.value,format:format.value})};
   input.oninput=remember;format.onchange=remember;
@@ -1772,6 +1892,7 @@ async function openPlayerSeasonEpisodes(model,seasonNumber,returnFocusId=''){
 function openPlaybackForDetail(model){capturePlayerOrigin();if(model.mediaType==='tv')openPlayerEpisodeSelector(model);else openPlaybackSourceSetup(playbackTargetFromDetail(model))}
 function renderPlayerState(title,message,actions=''){$('#playerStage').innerHTML=`<div class="player-state"><h1>${esc(title)}</h1><p>${esc(message)}</p>${actions?`<div class="player-state-actions">${actions}</div>`:''}</div>`}
 function playerSourceLabel(ref,source){
+  if(ref.kind==='home-engine')return source?'Домашний каталог · '+playerSourceLabel({kind:'user-url'},source):'Домашний каталог';
   if(ref.kind==='local-file')return 'Локальный файл';
   if(ref.kind==='hls'||ref.format==='hls'||source?.kind==='hls')return 'HLS';
   const type=source?.type||'';
@@ -1806,12 +1927,13 @@ async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosi
   };
   showLoading();renderPlayerContentPanel(target,request);preparePlayerEpisodeNavigation(target,attempt);
   try{
-    if(sourceRef?.kind==='local-file'){startNativeLocalFile(sourceRef.file,request);addLoadingOverlay();return}
-    const source=await resolvePlaybackSource(sourceRef,target);if(request!==playerRequestToken){source.cleanup?.();return}
+    const source=await resolvePlaybackSource(sourceRef,target);
+    if(request!==playerRequestToken)return;
+    if(source.kind==='local-file'){startNativeLocalFile(source.file,request);addLoadingOverlay();return}
     showLoading(source);
     const host=document.createElement('div');host.className='player-media-host';
     const created=await playerBackend.create(host,target,{onError:error=>handlePlayerBackendError(request,error)});
-    if(request!==playerRequestToken||!created){source.cleanup?.();return}
+    if(request!==playerRequestToken||!created)return;
     const player=playerBackend.player;
     $('#playerStage').replaceChildren(host);
     startPlaybackProgressSession(target,player,request);
@@ -1819,7 +1941,7 @@ async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosi
     addLoadingOverlay();
     requestAnimationFrame(()=>{if(request===playerRequestToken&&playerBackend.player===player&&$('#modalBg').classList.contains('hidden'))player.focus({preventScroll:true})});
   }catch(err){
-    const message=err?.message==='Компоненты плеера не загрузились. Проверьте соединение и повторите.'?err.message:'Источник недоступен. Проверьте адрес, CORS и поддержку формата.';
+    const message=err instanceof PlaybackSourceUnavailable||err?.message==='Компоненты плеера не загрузились. Проверьте соединение и повторите.'?err.message:'Источник недоступен. Проверьте адрес, CORS и поддержку формата.';
     handlePlayerBackendError(request,new Error(message));
   }
 }
@@ -1843,7 +1965,7 @@ function abandonPlayerView(){playerRequestToken++;playerEpisodeRequest++;destroy
 function backFromPlayer(){
   if(currentView!=='player')return;const snapshot=playerNavState;playerRequestToken++;destroyActivePlayerMedia();playerRemoteController.deactivate();activePlaybackTarget=null;activePlaybackSourceRef=null;playerAttempt=null;playerNavState=null;pendingPlayerOrigin=null;
   if(!snapshot){showView('home',{restore:true,scrollTop:false,playerBack:true});return}
-  if(snapshot.sourceView==='home'){showView('home',{restore:true,scrollTop:false,playerBack:true});requestAnimationFrame(()=>{window.scrollTo({top:snapshot.scrollY,behavior:'auto'});const focus=snapshot.focusId&&$('#'+snapshot.focusId)||$('#continueCarousel .continue-open');focus?.focus({preventScroll:true})});return}
+  if(snapshot.sourceView==='home'){showView('home',{restore:true,scrollTop:false,playerBack:true});requestAnimationFrame(()=>{window.scrollTo({top:snapshot.scrollY,behavior:'auto'});focusContinuePlayback(snapshot.progressKey,snapshot.fromPoster)});return}
   showView('detail',{restore:true,scrollTop:false,playerBack:true});requestAnimationFrame(()=>{window.scrollTo({top:snapshot.scrollY,behavior:'auto'});const focus=snapshot.focusId&&$('#'+snapshot.focusId)||$('#detailBack');focus?.focus({preventScroll:true})});
 }
 function activePlayerElement(){return nativeLocalFileSession?.video||playerBackend.player}
