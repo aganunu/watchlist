@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 21 TMDB Discovery
+
+- Add paged Popular and Weekly Trends lists for movies and series, backed by authenticated, rate-limited Edge requests.
+
 ## Beta 21 Viewing Events
 
 - Add rewatch events, date correction and deletion to the calendar without changing watched flags or progress.

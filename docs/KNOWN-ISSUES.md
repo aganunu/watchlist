@@ -1,5 +1,7 @@
 # Known issues and release gates
 
+The TMDB Discovery Edge quota is per isolate. It does not provide a global project-wide cap and resets when the isolate restarts.
+
 The Organizer tombstones protect upgraded clients using CAS and stable record IDs. A pre-upgrade client explicitly replacing the entire snapshot can still remove an unknown field. The app keeps tombstones and does not garbage-collect them without a safe retention policy. Title/year edits and duplicate consolidation still need a general identity alias model.
 
 - A physical Xiaomi TV previously scrolled the page behind the home shelf editor. The integrated modal freezes its backdrop, keeps focus inside, and exposes pagination and explicit scroll actions. Repeat only that changed route during physical acceptance.

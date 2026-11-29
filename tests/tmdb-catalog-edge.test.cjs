@@ -1,0 +1,64 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {stripTypeScriptTypes} = require('node:module');
+const path = require('node:path');
+const {test} = require('node:test');
+const {runInNewContext} = require('node:vm');
+
+const source=stripTypeScriptTypes(fs.readFileSync(path.join(__dirname,'../supabase/functions/tmdb/index.ts'),'utf8'));
+const input={operation:'catalog/list',media:'tv',list:'trending',page:2};
+
+function startEdge(){
+  let handler,now=60_000;
+  const upstream=[];
+  const env={SUPABASE_URL:'https://auth.example.test',TMDB_READ_ACCESS_TOKEN:'fixture-server-token'};
+  runInNewContext(source,{
+    Deno:{env:{get:key=>env[key]},serve:callback=>{handler=callback}},
+    Date:{now:()=>now},Request,Response,URLSearchParams,
+    fetch:async(url,options)=>{
+      if(url===env.SUPABASE_URL+'/auth/v1/user'){
+        const token=options.headers.Authorization;
+        return token.startsWith('Bearer user-')?Response.json({id:token.slice(7)}):new Response(null,{status:401});
+      }
+      upstream.push(url);
+      return Response.json({results:[],total_pages:1});
+    },
+  });
+  const request=(body,token='user-a')=>handler(new Request('https://edge.example.test',{
+    method:'POST',headers:token?{Authorization:'Bearer '+token,apikey:'fixture-public'}:{},body:JSON.stringify(body),
+  }));
+  return {upstream,request,advance:()=>{now+=60_000}};
+}
+
+test('catalog Edge checks user and accepts only known bounded catalog parameters',async()=>{
+  const edge=startEdge();
+  assert.equal((await edge.request(input,null)).status,401);
+  assert.equal((await edge.request(input,'bad')).status,401);
+  for(const body of [{...input,page:0},{...input,page:11},{...input,page:1.5},{...input,page:'2'},
+    {...input,media:'person'},{...input,list:'daily'},{...input,url:'https://example.test'},{operation:'other'}]){
+    assert.equal((await edge.request(body)).status,400);
+  }
+  assert.deepEqual(edge.upstream,[]);
+  assert.equal((await edge.request(input)).status,200);
+  await edge.request({...input,media:'movie',list:'popular',page:1});
+  await edge.request({operation:'tv/season/details',id:8,season_number:1});
+  assert.deepEqual(edge.upstream,[
+    'https://api.themoviedb.org/3/trending/tv/week?language=ru-RU&page=2',
+    'https://api.themoviedb.org/3/movie/popular?language=ru-RU&page=1',
+    'https://api.themoviedb.org/3/tv/8/season/1?language=ru-RU',
+  ]);
+});
+
+test('catalog Edge budget is per authenticated account with bounded per-isolate traffic',async()=>{
+  const edge=startEdge();
+  for(let i=0;i<20;i++)assert.equal((await edge.request(input)).status,200);
+  const denied=await edge.request(input);
+  assert.equal(denied.status,429);
+  assert.equal(denied.headers.get('retry-after'),'60');
+  assert.equal((await edge.request(input,'user-other')).status,200);
+  for(let i=0;i<279;i++)assert.equal((await edge.request(input,'user-'+i)).status,200);
+  assert.equal((await edge.request(input,'user-last')).status,429);
+  assert.equal(edge.upstream.length,300);
+  edge.advance();
+  assert.equal((await edge.request(input)).status,200);
+});
