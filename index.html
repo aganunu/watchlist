@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta251-cinema-candidate-1">
-<title>Watchlist Beta 25.1</title>
+<meta name="watchlist-build" content="beta252-playback-candidate-1">
+<title>Watchlist Beta 25.2</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -2079,19 +2079,19 @@ async function offerPlayerCompletion(target,request){
   b24ScheduleOnlineNext(prompt,next,attempt,request);
 }
 function destroyNativeLocalFileSession(){
-  const session=nativeLocalFileSession;if(!session||!session.active){nativeLocalFileSession=null;document.body.classList.remove('player-theater-active');return}clearTimeout(session.controlsTimer);session.active=false;session.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){} });try{session.video.pause();session.video.removeAttribute('src');session.video.load()}catch(_){}session.frame.classList.remove('native-local-pseudo-fullscreen');document.body.classList.remove('player-theater-active');session.host.remove();URL.revokeObjectURL(session.objectUrl);nativeLocalFileSession=null;
+  const session=nativeLocalFileSession;if(!session||!session.active){nativeLocalFileSession=null;document.body.classList.remove('player-theater-active');return}clearTimeout(session.controlsTimer);session.active=false;session.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){} });try{session.video.pause();session.video.removeAttribute('src');session.video.load()}catch(_){}session.frame.classList.remove('native-local-pseudo-fullscreen');document.body.classList.remove('player-theater-active');session.host.remove();if(session.objectUrl)URL.revokeObjectURL(session.objectUrl);nativeLocalFileSession=null;
 }
-function destroyActivePlayerMedia(){b251StopLoading();finishPlaybackProgressSession({flush:true});playerBackend.destroy();destroyNativeLocalFileSession()}
-function startNativeLocalFile(file,request){
-  if(!(file instanceof Blob))throw new Error('Выберите видеофайл.');const objectUrl=URL.createObjectURL(file),host=document.createElement('div'),frame=document.createElement('div'),video=document.createElement('video'),controls=document.createElement('div'),status=document.createElement('div'),listeners=[];
-  host.className='player-media-host';frame.className='native-local-frame';video.className='native-local-video';video.controls=false;video.playsInline=true;video.preload='metadata';video.tabIndex=0;video.setAttribute('playsinline','');video.setAttribute('aria-label','Локальное видео');controls.className='native-local-controls';controls.setAttribute('aria-label','Управление плеером');controls.innerHTML='<div class="native-local-transport"><button type="button" class="native-local-control native-local-seek native-local-back" aria-label="Назад на 5 секунд" title="Назад на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 9H4V3"></path><path d="M4 9a12 12 0 1 1-1.2 14"></path><text x="16" y="20">5</text></svg></button><button type="button" class="native-local-control native-local-play" aria-label="Воспроизвести" title="Воспроизвести"><span class="native-local-play-icon" aria-hidden="true"></span></button><button type="button" class="native-local-control native-local-seek native-local-forward" aria-label="Вперёд на 5 секунд" title="Вперёд на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M22 9h6V3"></path><path d="M28 9a12 12 0 1 0 1.2 14"></path><text x="16" y="20">5</text></svg></button></div><div class="native-local-bottom"><div class="native-local-bottom-row"><button type="button" class="native-local-control native-local-mute" aria-label="Выключить звук" title="Выключить звук">🔊</button><input class="native-local-range native-local-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Громкость"><span class="native-local-time-spacer"></span><button type="button" class="native-local-control native-local-fullscreen" aria-label="На весь экран" title="На весь экран">⛶</button></div><div class="native-local-progress-row"><span class="native-local-current">0:00</span><input class="native-local-range native-local-progress" type="range" min="0" max="0" step="0.1" value="0" aria-label="Позиция воспроизведения"><span class="native-local-duration">0:00</span></div></div>';status.className='native-local-status hidden';status.setAttribute('role','status');frame.append(video,controls);host.append(frame,status);$('#playerStage').replaceChildren(host);
+function destroyActivePlayerMedia(){b252StopPrepare();b251StopLoading();finishPlaybackProgressSession({flush:true});playerBackend.destroy();destroyNativeLocalFileSession()}
+function startNativeLocalFile(file,request,remoteSource=null){
+  if(remoteSource?!B252Playback.direct(remoteSource):!(file instanceof Blob))throw new Error('Выберите совместимое видео.');const objectUrl=remoteSource?null:URL.createObjectURL(file),host=document.createElement('div'),frame=document.createElement('div'),video=document.createElement('video'),controls=document.createElement('div'),status=document.createElement('div'),listeners=[];
+  host.className='player-media-host';frame.className='native-local-frame';video.className='native-local-video';video.controls=false;video.playsInline=true;video.preload=remoteSource?'auto':'metadata';video.tabIndex=0;video.setAttribute('playsinline','');video.setAttribute('aria-label',remoteSource?'Видео TorrServer':'Локальное видео');controls.className='native-local-controls';controls.setAttribute('aria-label','Управление плеером');controls.innerHTML='<div class="native-local-transport"><button type="button" class="native-local-control native-local-seek native-local-back" aria-label="Назад на 5 секунд" title="Назад на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 9H4V3"></path><path d="M4 9a12 12 0 1 1-1.2 14"></path><text x="16" y="20">5</text></svg></button><button type="button" class="native-local-control native-local-play" aria-label="Воспроизвести" title="Воспроизвести"><span class="native-local-play-icon" aria-hidden="true"></span></button><button type="button" class="native-local-control native-local-seek native-local-forward" aria-label="Вперёд на 5 секунд" title="Вперёд на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M22 9h6V3"></path><path d="M28 9a12 12 0 1 0 1.2 14"></path><text x="16" y="20">5</text></svg></button></div><div class="native-local-bottom"><div class="native-local-bottom-row"><button type="button" class="native-local-control native-local-mute" aria-label="Выключить звук" title="Выключить звук">🔊</button><input class="native-local-range native-local-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Громкость"><span class="native-local-time-spacer"></span><button type="button" class="native-local-control native-local-fullscreen" aria-label="На весь экран" title="На весь экран">⛶</button></div><div class="native-local-progress-row"><span class="native-local-current">0:00</span><input class="native-local-range native-local-progress" type="range" min="0" max="0" step="0.1" value="0" aria-label="Позиция воспроизведения"><span class="native-local-duration">0:00</span></div></div>';status.className='native-local-status hidden';status.setAttribute('role','status');frame.append(video,controls);host.append(frame,status);$('#playerStage').replaceChildren(host);
   const session={active:true,request,host,frame,video,controls,objectUrl,status,listeners,controlsTimer:0,playButton:controls.querySelector('.native-local-play'),muteButton:controls.querySelector('.native-local-mute'),progress:controls.querySelector('.native-local-progress'),currentTime:controls.querySelector('.native-local-current'),duration:controls.querySelector('.native-local-duration'),volume:controls.querySelector('.native-local-volume'),fullscreenButton:controls.querySelector('.native-local-fullscreen')};nativeLocalFileSession=session;if(isIOSPlaybackDevice()){session.volume.hidden=true;session.volume.disabled=true;frame.classList.add('native-local-ios')}const listen=(target,type,handler)=>{target.addEventListener(type,handler);listeners.push(()=>target.removeEventListener(type,handler))};
   ['loadstart','loadedmetadata','loadeddata','canplay','canplaythrough','playing','pause','stalled','suspend','waiting','emptied'].forEach(type=>listen(video,type,()=>{if(session!==nativeLocalFileSession)return;updateNativeLocalControls(session);if(type==='loadedmetadata'||type==='canplay'||type==='playing')setNativeLocalStatus(session,'');if(type==='playing')scheduleNativeLocalControls(session);if(type==='pause')setNativeLocalControlsVisible(session,true)}));
   ['timeupdate','durationchange','volumechange','ended'].forEach(type=>listen(video,type,()=>{if(session===nativeLocalFileSession)updateNativeLocalControls(session)}));
   listen(video,'error',()=>{if(session!==nativeLocalFileSession)return;const code=video.error?.code;handlePlayerBackendError(request,new Error(code===3?'Браузер не смог декодировать видеофайл.':'Браузер не смог открыть видеофайл. Проверьте файл и поддержку формата.'))});
   session.playButton.onclick=()=>toggleNativeLocalPlayback(session);controls.querySelector('.native-local-back').onclick=()=>seekNativeLocalFile(session,-PLAYER_SEEK_STEP);controls.querySelector('.native-local-forward').onclick=()=>seekNativeLocalFile(session,PLAYER_SEEK_STEP);session.muteButton.onclick=()=>{video.muted=!video.muted;updateNativeLocalControls(session);setNativeLocalControlsVisible(session,true,{schedule:true})};session.progress.oninput=()=>{if(Number.isFinite(video.duration))seekNativeLocalTo(session,Number(session.progress.value)||0)};session.volume.oninput=()=>{try{video.muted=false;video.volume=Math.max(0,Math.min(1,Number(session.volume.value)));updateNativeLocalControls(session)}catch(_){session.volume.disabled=true;setNativeLocalStatus(session,'Громкость регулируется аппаратными кнопками устройства.')}};session.fullscreenButton.onclick=()=>toggleNativeLocalFullscreen(session);
   listen(video,'click',()=>setNativeLocalControlsVisible(session,controls.classList.contains('controls-hidden'),{schedule:true}));listen(controls,'click',event=>{event.stopPropagation();if(event.detail>0&&event.target.closest('button'))requestAnimationFrame(()=>video.focus({preventScroll:true}))});listen(controls,'focusin',()=>setNativeLocalControlsVisible(session,true));listen(controls,'focusout',()=>scheduleNativeLocalControls(session));listen(document,'fullscreenchange',()=>{if(session===nativeLocalFileSession){updateNativeLocalControls(session);setNativeLocalControlsVisible(session,true,{schedule:true})}});
-  startPlaybackProgressSession(activePlaybackTarget,video,request);video.src=objectUrl;video.load();updateNativeLocalControls(session);requestAnimationFrame(()=>{if(request===playerRequestToken&&session===nativeLocalFileSession)session.playButton.focus({preventScroll:true})});
+  startPlaybackProgressSession(activePlaybackTarget,video,request);video.src=remoteSource?playbackSafeUrl(remoteSource.src):objectUrl;video.load();updateNativeLocalControls(session);requestAnimationFrame(()=>{if(request===playerRequestToken&&session===nativeLocalFileSession)session.playButton.focus({preventScroll:true})});
 }
 class PlaybackSourceUnavailable extends Error {}
 const playbackSourceFormats=new Set(['auto','hls','mp4','webm']);
@@ -2744,12 +2744,12 @@ function setPlayerHeader(target,label){
 }
 function capturePlayerOrigin(){if(currentView!=='detail')return;const focus=document.activeElement;pendingPlayerOrigin={sourceView:'detail',scrollY:tvxPageY(),focusId:focus?.id||'detailPlay',descriptor:activeDetailDescriptor?Object.assign({},activeDetailDescriptor):null}}
 function capturePlayerNavigation(){if(playerNavState)return;if(pendingPlayerOrigin){playerNavState=Object.assign({},pendingPlayerOrigin);return}if(currentView==='detail')capturePlayerOrigin();playerNavState=pendingPlayerOrigin?Object.assign({},pendingPlayerOrigin):null}
-async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosition=null){
+async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosition=null,b252Options={}){
   cancelPlayerSourceRefresh();
   capturePlayerNavigation();
   const request=++playerRequestToken;
   destroyActivePlayerMedia();
-  const attempt={request,decision,recoveryPosition,phase:'loading'};
+  const attempt={request,decision,recoveryPosition,phase:'loading',b252Fallback:!!b252Options.fallback};
   playerAttempt=attempt;activePlaybackTarget=target;activePlaybackSourceRef=sourceRef;
   closeModal({route:false});showView('player',{restore:true,scrollTop:false});playerRemoteController.activate();
   const showLoading=source=>{
@@ -2771,6 +2771,23 @@ async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosi
     if(request!==playerRequestToken)return;
     if(source.kind==='local-file'){startNativeLocalFile(source.file,request);addLoadingOverlay();return}
     showLoading(source);
+    if(sourceRef.kind==='torrserver'){
+      attempt.b252Source=source;attempt.b252Engine=B252Playback.pick(b252Mode(),b252Android(),source,b252Options.engine);
+      if(B252Playback.shouldPrepare(decision,recoveryPosition,b252Options)){
+        attempt.b252Stage='preload';addLoadingOverlay();
+        if(!await b252Prepare(sourceRef,request)||request!==playerRequestToken||attempt.phase!=='loading')return;
+        b251StopLoading();
+      }
+      if(request!==playerRequestToken||attempt.phase!=='loading')return;
+      // Validate the source again after asynchronous preparation; reject account/profile changes.
+      await resolvePlaybackSource(sourceRef,target);
+      if(request!==playerRequestToken||attempt.phase!=='loading')return;
+      attempt.b252Stage='attach';
+      if(attempt.b252Engine==='html5'){
+        if(decision.mode==='fresh')attempt.decision={...decision,autoplay:true};
+        startNativeLocalFile(null,request,source);addLoadingOverlay();return;
+      }
+    }
     const host=document.createElement('div');host.className='player-media-host';
     const created=await playerBackend.create(host,target,{onError:error=>handlePlayerBackendError(request,error)});
     if(request!==playerRequestToken||!created)return;
@@ -2787,6 +2804,7 @@ async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosi
 }
 function handlePlayerBackendError(request,error){
   if(request!==playerRequestToken||currentView!=='player'||playerAttempt?.phase==='error')return;
+  if(b252TryFallback(request))return;
   if(playerAttempt){
     playerAttempt.recoveryPosition=playerRecoveryPosition(playerAttempt);
     playerAttempt.phase='error';
@@ -2839,6 +2857,7 @@ function renderPlayerFailure(error){
   $('#playerPickAgain').onclick=()=>{openPlaybackSourceSetup(activePlaybackTarget);if(online)document.querySelector('.b18-source-tabs [data-mode=online]')?.click()};
   if(online){$('#playerPickAgain').textContent='Обновить / выбрать источник';if(activePlaybackSourceRef.expiresAt!=null&&activePlaybackSourceRef.expiresAt<=Date.now()){retry.disabled=true;$('#playerPickAgain').focus()}}
   $('#playerFailureBack').onclick=backFromPlayer;
+  if(activePlaybackSourceRef?.kind==='torrserver')b252ExternalButton($('#playerFailureBack').parentElement,activePlaybackSourceRef);
   requestAnimationFrame(()=>{if(retry.isConnected&&$('#modalBg').classList.contains('hidden'))(retry.disabled?$('#playerPickAgain'):retry)?.focus()});
 }
 function abandonPlayerView(){cancelPlayerSourceRefresh();playerRequestToken++;playerEpisodeRequest++;destroyActivePlayerMedia();playerRemoteController.deactivate();playerNavState=null;pendingPlayerOrigin=null;activePlaybackTarget=null;activePlaybackSourceRef=null;playerAttempt=null;document.body.classList.remove('player-active')}
@@ -3859,7 +3878,7 @@ function openTechPanel(options={}){
 }
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
-  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 25.1</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
+  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 25.2</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
 }
 
 function addedItemFromTmdb(x){
@@ -5187,28 +5206,72 @@ function b251CinemaOverlay(target,ref,request,host){
   const make=(tag,cls,txt)=>{const node=document.createElement(tag);node.className=cls;if(txt!==undefined)node.textContent=txt;return node};
   const art=B251Cinema.poster(target.poster);if(art){const img=make('img','b251-poster');img.alt='';img.referrerPolicy='no-referrer';img.crossOrigin='anonymous';img.onerror=()=>{if(img.hasAttribute('crossorigin')){img.removeAttribute('crossorigin');img.src=art}else img.remove()};img.onload=()=>{try{const canvas=document.createElement('canvas');canvas.width=canvas.height=12;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,12,12);const data=ctx.getImageData(0,0,12,12).data;let best=null,score=-1;for(let i=0;i<data.length;i+=4){const c=[data[i],data[i+1],data[i+2]],hi=Math.max(...c),lo=Math.min(...c),s=(hi-lo)*(hi>90?1:0);if(s>score){best=c;score=s}}if(best&&score>20){const color='rgb('+best.map(n=>Math.round(n*.55+255*.45)).join(',')+')';host.style.setProperty('--b251-accent',color)}}catch(_){}};img.src=art;host.append(img)}
   const content=make('div','b251-content'),kicker=make('small','b251-kicker','WATCHLIST · CINEMA'),title=make('div','b251-title',target.title||'Видео'),fill=make('span','b251-fill',target.title||'Видео');fill.setAttribute('aria-hidden','true');title.append(fill);
-  const sub=make('p','b251-sub',torrent?'Подготовка потока TorrServer…':'Открываю видео…'),bar=make('progress','b251-bar'),pct=make('p','b251-percent','Ожидаю данные'),stats=make('p','b251-stats',''),cancel=make('button','small-btn b251-cancel','Отменить');bar.max=100;bar.setAttribute('aria-label','Начальный буфер');cancel.type='button';cancel.onclick=()=>{if(request===playerRequestToken)backFromPlayer()};content.append(kicker,title,sub,bar,pct,stats,cancel);host.append(content);
+  const sub=make('p','b251-sub',torrent?'Подготовка потока TorrServer…':'Открываю видео…'),bar=make('progress','b251-bar'),pct=make('p','b251-percent','Ожидаю данные'),stats=make('p','b251-stats',''),cancel=make('button','small-btn b251-cancel','Отменить');bar.max=100;bar.setAttribute('aria-label','Начальный буфер');cancel.type='button';cancel.onclick=()=>{if(request===playerRequestToken)backFromPlayer()};content.append(kicker,title,sub,bar,pct,stats,cancel);if(torrent)b252ExternalButton(content,ref);host.append(content);
   const ctl=new AbortController(),job={host,ctl,timer:null,state:B251Cinema.begin(performance.now())};b251Loading=job;
   const alive=()=>b251Loading===job&&!ctl.signal.aborted&&request===playerRequestToken&&playerAttempt?.phase==='loading'&&currentView==='player';
   const mib=n=>n===null?'—':(n/1048576).toFixed(1)+' МиБ';
   async function tick(){if(!alive())return;
-    if(v){try{const rows=await B25Torr.list(v.server,{signal:ctl.signal});if(!alive())return;const t=rows.find(x=>x.hash===v.torrent.hash);const m=B251Cinema.update(job.state,t?.metrics,performance.now());job.state=m.state;
-      if(m.percent===null){bar.removeAttribute('value');fill.style.clipPath='inset(100% 0 0 0)';pct.textContent='Ожидаю данные буфера'}else{bar.value=m.percent;fill.style.clipPath=`inset(${100-m.percent}% 0 0 0)`;pct.textContent=m.percent===100?'Буфер готов · ожидаю плеер':m.percent+'% · начальный буфер'}
+    if(v){try{const rows=await B25Torr.list(v.server,{signal:ctl.signal});if(!alive())return;const t=rows.find(x=>x.hash===v.torrent.hash);const m=B251Cinema.update(job.state,t?.metrics,performance.now());job.state=m.state;const phase=B252Playback.watch(job.state,m.percent,performance.now(),playerAttempt.b252Stage);job.state=phase.state;
+      if(m.percent===null){bar.removeAttribute('value');fill.style.clipPath='inset(100% 0 0 0)';pct.textContent='Ожидаю данные буфера'}else{bar.value=m.percent;fill.style.clipPath=`inset(${100-m.percent}% 0 0 0)`;pct.textContent=m.percent===100?(playerAttempt.b252Stage==='preload'?'Буфер готов · завершаю предзагрузку':'Буфер готов · ожидаю плеер'):m.percent+'% · начальный буфер'}
       stats.textContent=t?[m.preloaded!==null?mib(m.preloaded)+(m.size!==null?' / '+mib(m.size):''):'',m.speed!==null?(m.speed/1048576).toFixed(2)+' МиБ/с':'',t.seeds!==null?'Сиды: '+t.seeds:'',t.peers!==null?'Пиры: '+t.peers:''].filter(Boolean).join(' · '):'';
-      sub.textContent=t?'Подготовка потока TorrServer…':'Ожидаю раздачу на сервере…';
+      sub.textContent=playerAttempt.b252Stage==='preload'?'Предзагрузка TorrServer…':t?(playerAttempt.b252Engine==='html5'?'Подключение HTML5-плеера…':'Подключение Vidstack…'):'Ожидаю раздачу на сервере…';
     }catch(_){if(!alive())return;sub.textContent='Ожидаю статистику TorrServer…';bar.removeAttribute('value');fill.style.clipPath='inset(100% 0 0 0)';pct.textContent='Статистика временно недоступна';stats.textContent=''}
-    if(!alive())return;const reason=B251Cinema.expired(job.state,performance.now());if(reason){handlePlayerBackendError(request,new Error(reason==='idle'?'TorrServer не показал прогресс загрузки за 90 секунд. Проверьте раздачу и повторите.':'Подготовка TorrServer превысила 5 минут. Попробуйте другой источник.'));return}
+    if(!alive())return;const now=performance.now(),reason=B251Cinema.expired(job.state,now),waitingPlayer=B252Playback.watch(job.state,null,now,playerAttempt.b252Stage).reason==='player';
+    if(waitingPlayer||reason==='limit'||reason==='idle'&&playerAttempt.b252Stage!=='preload'){
+      const message=waitingPlayer?'Начальный буфер заполнен, но '+(playerAttempt.b252Engine==='html5'?'HTML5':'Vidstack')+' не подтвердил готовность видео.':reason==='idle'?'Нет подтверждённого прогресса TorrServer за 90 секунд.':'Подготовка потока превысила 5 минут.';
+      handlePlayerBackendError(request,new Error(message));return}
     job.timer=setTimeout(tick,2500);
     }
   }
   if(v)tick();else if(torrent)handlePlayerBackendError(request,new Error('Источник TorrServer изменился. Выберите его заново.'));
 }
 
+'use strict';
+const B252Playback=(()=>{
+  const modes=['auto','vidstack','html5'];
+  const mode=v=>modes.includes(v)?v:'auto';
+  const direct=s=>s?.kind==='direct'&&['video/mp4','video/webm'].includes(s.type);
+  function pick(pref,android,source,forced){if(!direct(source))return 'vidstack';if(forced==='vidstack'||forced==='html5')return forced;return mode(pref)==='auto'?(android?'html5':'vidstack'):mode(pref)}
+  function alternate(pref,source,used,already){return mode(pref)==='auto'&&!already&&direct(source)?(used==='html5'?'vidstack':used==='vidstack'?'html5':null):null}
+  function shouldPrepare(decision,recovery,options){return !options?.skipPreload&&decision?.mode!=='resume'&&!(Number(recovery)>0)}
+  function watch(state,percent,now,stage){const readyAt=percent===100?(state.readyAt??now):percent===null?state.readyAt??null:null;const next={...state,readyAt};const reason=stage==='preload'?null:readyAt!==null&&now-readyAt>=25000?'player':null;return {state:next,reason}}
+  function intent(value){try{const u=new URL(value);if(!['http:','https:'].includes(u.protocol)||!['127.0.0.1','localhost','[::1]'].includes(u.hostname)||u.username||u.password||u.hash||!u.pathname.startsWith('/stream/')||! /^[a-f0-9]{40}$/i.test(u.searchParams.get('link')||'')||!/^\d+$/.test(u.searchParams.get('index')||'')||!u.searchParams.has('play')||u.href.includes(';'))return null;return 'intent://'+u.host+u.pathname+u.search+'#Intent;scheme='+u.protocol.slice(0,-1)+';action=android.intent.action.VIEW;type=video%2F*;end'}catch(_){return null}}
+  return Object.freeze({mode,direct,pick,alternate,shouldPrepare,watch,intent});
+})();
+
+
+// Runtime only. No stream locator is stored in preferences or cloud state.
+const B252_PLAYER_KEY='watchlist_b252_player_mode';
+function b252Mode(){return B252Playback.mode(b16Load(B252_PLAYER_KEY,'auto'))}
+function b252Android(){return /Android/i.test(navigator.userAgent)}
+let b252Preparing=null;
+function b252StopPrepare(){b252Preparing?.abort();b252Preparing=null}
+async function b252Prepare(ref,request){
+  const v=b25Refs.get(ref);if(!v)throw new PlaybackSourceUnavailable('Источник TorrServer изменился.');
+  const ctl=new AbortController();b252Preparing=ctl;
+  try{await B25Torr.preload(v.server,v.rows,v.torrent.hash,v.file.id,{signal:ctl.signal});return !ctl.signal.aborted&&request===playerRequestToken}
+  catch(_){return !ctl.signal.aborted&&request===playerRequestToken} // failure is not readiness; continue to actual media with independent diagnostics
+  finally{if(b252Preparing===ctl)b252Preparing=null}
+}
+function b252ExternalButton(host,ref){
+  const v=b25Refs.get(ref),url=b252Android()&&v&&v.owner===b25Owner()&&v.server===b25Server()?B252Playback.intent(v.source.url):null;if(!url)return;
+  const btn=document.createElement('button');btn.type='button';btn.className='small-btn b252-external';btn.textContent='Открыть в Android-плеере';
+  btn.onclick=()=>{if(ref!==activePlaybackSourceRef||!btn.isConnected||v.owner!==b25Owner()||v.server!==b25Server())return;if(confirm('Открыть во внешнем Android-плеере? Позиция просмотра в Watchlist автоматически не синхронизируется.')){location.href=url}};
+  host.append(btn);
+}
+function b252TryFallback(request){
+  const a=playerAttempt,ref=activePlaybackSourceRef,target=activePlaybackTarget;
+  if(request!==playerRequestToken||a?.phase!=='loading'||ref?.kind!=='torrserver'||!target)return false;
+  const next=B252Playback.alternate(b252Mode(),a.b252Source,a.b252Engine,a.b252Fallback);if(!next)return false;
+  const position=playerRecoveryPosition(a);startPlayer(target,ref,a.decision,position,{engine:next,skipPreload:true,fallback:true});return true;
+}
+
 function b25OpenSettings(backFn=()=>openTechPanel()){
-  openSubModal('TorrServer',`<p class="b16-muted">Каждое устройство настраивается отдельно. Для Android/TV с установленным TorrServe используйте localhost. На iPhone PWA не запускает TorrServer сама. Онлайн-режим не требует сервера.</p><label>Режим<select id="b25Mode"><option value="auto">Автоматический</option><option value="local">Локальный TorrServer</option><option value="home">Домашний сервер</option><option value="remote">Защищённый внешний сервер</option><option value="online">Только онлайн (без TorrServer)</option></select></label><button type="button" class="small-btn" id="b25SaveMode">Сохранить режим</button><p class="b16-muted">Авто проверяет только сохранённые серверы: локальный → домашний → внешний. При сбое доступна вкладка «Онлайн». Не переключает активное видео между серверами.</p><label>Настраиваемый сервер<select id="b25Slot"><option value="local">На этом устройстве</option><option value="home">Домашний</option><option value="remote">Внешний HTTPS</option></select></label><label>Адрес<input type="url" id="b25Address" autocomplete="off" spellcheck="false"></label><label class="b251-consent"><input type="checkbox" id="b25LanConsent"> Это мой доверенный сервер. Для внешнего адреса доступ ограничен приватной VPN/сетью; не открываю TorrServer публично.</label><div class="b25-actions"><button type="button" class="small-btn gold" id="b25Connect">Проверить и подключить</button><button type="button" class="small-btn" id="b25Disconnect">Удалить выбранный сервер</button></div><p id="b25SettingsStatus" role="status"></p><p class="b16-muted">Внешний сервер требует действительного HTTPS и сетевого ограничения доступа. Авторизация API паролем или токеном пока не поддерживается. Не отключайте защиту сервера.</p>`,backFn);
+  openSubModal('TorrServer',`<p class="b16-muted">Каждое устройство настраивается отдельно. Для Android/TV с установленным TorrServe используйте localhost. На iPhone PWA не запускает TorrServer сама. Онлайн-режим не требует сервера.</p><label>Режим<select id="b25Mode"><option value="auto">Автоматический</option><option value="local">Локальный TorrServer</option><option value="home">Домашний сервер</option><option value="remote">Защищённый внешний сервер</option><option value="online">Только онлайн (без TorrServer)</option></select></label><button type="button" class="small-btn" id="b25SaveMode">Сохранить режим</button><p class="b16-muted">Авто проверяет только сохранённые серверы: локальный → домашний → внешний. При сбое доступна вкладка «Онлайн». Не переключает активное видео между серверами.</p><label>Плеер TorrServer<select id="b252PlayerMode"><option value="auto">Авто (Android: HTML5 для MP4/WebM)</option><option value="html5">HTML5 (MP4/WebM)</option><option value="vidstack">Vidstack</option></select></label><p class="b16-muted" id="b252PlayerStatus" role="status">HLS всегда использует совместимый встроенный плеер.</p><label>Настраиваемый сервер<select id="b25Slot"><option value="local">На этом устройстве</option><option value="home">Домашний</option><option value="remote">Внешний HTTPS</option></select></label><label>Адрес<input type="url" id="b25Address" autocomplete="off" spellcheck="false"></label><label class="b251-consent"><input type="checkbox" id="b25LanConsent"> Это мой доверенный сервер. Для внешнего адреса доступ ограничен приватной VPN/сетью; не открываю TorrServer публично.</label><div class="b25-actions"><button type="button" class="small-btn gold" id="b25Connect">Проверить и подключить</button><button type="button" class="small-btn" id="b25Disconnect">Удалить выбранный сервер</button></div><p id="b25SettingsStatus" role="status"></p><p class="b16-muted">Внешний сервер требует действительного HTTPS и сетевого ограничения доступа. Авторизация API паролем или токеном пока не поддерживается. Не отключайте защиту сервера.</p>`,backFn);
   const input=$('#b25Address'),status=$('#b25SettingsStatus'),connect=$('#b25Connect'),disconnect=$('#b25Disconnect'),mode=$('#b25Mode'),slot=$('#b25Slot'),consent=$('#b25LanConsent');const initial=b25Profiles();mode.value=initial.mode;slot.value=initial.mode==='auto'?B25Profiles.slots.find(k=>initial[k])||'local':initial.mode==='online'?'local':initial.mode;
   let ctl=null;const owner=b25Owner(),alive=()=>input.isConnected&&!input.closest('#modalBg')?.classList.contains('hidden')&&b25Owner()===owner;const stop=()=>{ctl?.abort();ctl=null;connect.disabled=false};b25Watch(input,alive,stop);
   function showSlot(){stop();const k=slot.value,p=b25Profiles();input.value=p[k]||(k==='local'?'http://127.0.0.1:8090':'');input.placeholder=k==='remote'?'https://…':k==='home'?'http://192.168.…:8090':'http://127.0.0.1:8090';consent.checked=false;consent.disabled=k==='local';consent.closest('label').hidden=k==='local';status.textContent=p[k]?'Адрес сохранён. Нажмите для проверки.':'Не подключён.'}
+  const playerMode=$('#b252PlayerMode');playerMode.value=b252Mode();playerMode.onchange=()=>{const saved=b16Save(B252_PLAYER_KEY,B252Playback.mode(playerMode.value));if(!saved)playerMode.value=b252Mode();$('#b252PlayerStatus').textContent=saved?'Плеер сохранён на устройстве.':'Не удалось сохранить настройку.'};
   showSlot();slot.onchange=showSlot;mode.onchange=stop;consent.onchange=stop;input.oninput=()=>{stop();consent.checked=false;status.textContent='Адрес изменён. Проверьте подключение.'};
   $('#b25SaveMode').onclick=()=>{stop();if(alive())status.textContent=b25SaveProfiles({...b25Profiles(),mode:mode.value})?'Режим сохранён.':'Не удалось сохранить режим.'};
   disconnect.onclick=()=>{stop();if(alive()){if(b25SaveProfiles({...b25Profiles(),[slot.value]:''})){showSlot();status.textContent='Сервер удалён.'}else status.textContent='Не удалось сохранить настройку.'}};
@@ -5917,7 +5980,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta251-cinema-candidate-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta252-playback-candidate-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

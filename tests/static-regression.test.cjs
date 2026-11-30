@@ -12,7 +12,7 @@ const redirect = read('v6-beta15.html');
 const manifest = JSON.parse(read('manifest.webmanifest'));
 
 test('canonical shell contains the Beta 15 build marker and valid JavaScript', () => {
-  assert.match(html, /name="watchlist-build"\s+content="beta251-cinema-candidate-1"/);
+  assert.match(html, /name="watchlist-build"\s+content="beta252-playback-candidate-1"/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'inline application script is present');
   assert.doesNotThrow(() => new Function(script[1]));
@@ -26,8 +26,8 @@ test('manifest keeps the installed PWA identity', () => {
 });
 
 test('service worker validates the canonical shell before caching it', () => {
-  assert.match(sw, /const CACHE = 'watchlist-beta251-cinema-candidate-1'/);
-  assert.match(sw, /const BUILD_MARKER = 'beta251-cinema-candidate-1'/);
+  assert.match(sw, /const CACHE = 'watchlist-beta252-playback-candidate-1'/);
+  assert.match(sw, /const BUILD_MARKER = 'beta252-playback-candidate-1'/);
   assert.match(sw, /responseHasCurrentBuild\(canonical\)/);
   assert.match(sw, /throw new Error\(`Canonical shell is missing build marker/);
   assert.match(sw, /response\.ok && isCanonical && await responseHasCurrentBuild\(response\)/);
