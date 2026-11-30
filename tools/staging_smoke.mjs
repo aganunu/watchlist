@@ -114,14 +114,14 @@ async function run() {
     async function invitation(pending) {
       const id=randomBytes(32).toString('base64url');
       const path='/rest/v1/watchlist_home_invites?id=eq.'+id;
-      const payload={id,awaiting_sender:pending,iv:randomBytes(12).toString('base64url'),ciphertext:randomBytes(18).toString('base64url')};
+      const payload={id,awaiting_sender:pending,iv:pending?'A'.repeat(16):randomBytes(12).toString('base64url'),ciphertext:pending?'A'.repeat(22):randomBytes(18).toString('base64url')};
       const inserted=await api('/rest/v1/watchlist_home_invites',{method:'POST',token,payload,prefer:'return=representation'});
       need(inserted.status===201,'Staging pairing fixture insert failed.');
       const foreign=await api(path+'&select=id',{token:other.access_token});
       need(foreign.status===200&&foreign.body?.length===0,'Pairing fixture crossed accounts.');
       if(pending){
         const approved=await api(path+'&awaiting_sender=eq.true&select=id',{method:'PATCH',token:device.access_token,
-          payload:{...payload,awaiting_sender:false},prefer:'return=representation'});
+          payload:{awaiting_sender:false,iv:randomBytes(12).toString('base64url'),ciphertext:randomBytes(18).toString('base64url')},prefer:'return=representation'});
         need(approved.status===200&&approved.body?.length===1,'TV pairing fixture approval failed.');
       }
       const consume=()=>api(path+'&awaiting_sender=eq.false&select=id',{method:'DELETE',token,prefer:'return=representation'});
