@@ -1,5 +1,9 @@
 # Feature inventory
 
+## Beta 21+
+
+The candidate supports display-only renaming, confirmed duplicate consolidation, and a separate release calendar for favourite series. It retains viewing history, Organizer, layout, Discovery and the Player.
+
 ## Beta 21 Integration
 
 The same build provides signed-in Organizer sync, rewatch events, external TMDB catalog discovery and local layout preferences. The Companion remains independently released.

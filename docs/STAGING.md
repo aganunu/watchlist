@@ -1,5 +1,13 @@
 # Staging build and isolation
 
+## Beta 21+ hosted smoke
+
+Use two dedicated confirmed accounts named `watchlist-smoke-a@…` and `watchlist-smoke-b@…` exclusively on the staging project. Register them in Staging and confirm each address using the usual email link. Set `WATCHLIST_STAGE_A_EMAIL`, `WATCHLIST_STAGE_A_PASSWORD`, `WATCHLIST_STAGE_B_EMAIL` and `WATCHLIST_STAGE_B_PASSWORD` in a local secret manager or terminal environment. Set the staging publishable key as `WATCHLIST_STAGING_PUBLISHABLE_KEY` and opt in with `WATCHLIST_STAGE_RUN_WRITE=1`. Run `node tools/staging_smoke.mjs`. The script refuses an existing snapshot without the fixture marker, and never prints sessions or payloads.
+
+The script tests Auth and logout, independent sessions and CAS, account isolation, fixture snapshots with organizer/history/aliases, the two pairing storage flows, and authenticated TMDB. Set `WATCHLIST_STAGE_REQUIRE_GUARD=1` only after validating and applying the guard on isolated Staging. The isolated rollback script is `supabase/maintenance/rollback_beta21_snapshot_guard.sql`. Browser UI still uses the separate mock suite.
+
+The combined candidate build marker is `beta21-staging-plus-1`. Keep the Beta 20 production-adjacent staging release until the hosted matrix passes, and retain its build commit as the rollback reference.
+
 ## Beta 21 combined candidate
 
 Build from `codex/beta21-integration` at an explicitly verified SHA. The candidate marker is `beta21-staging-integration-1`. The published Beta 20 source is `c1b43878105144f5b564a8fc6acfa71ec744004f` and the staging Pages rollback commit is `72072be23ed5592378de399ac556c8d4802188e5`.

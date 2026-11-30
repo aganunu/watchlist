@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 21+ integration
+
+- Combine Identity, release discovery and modal focus under one PWA marker. Add editable display titles, a duplicate preview, a series release calendar and terminal CAS rejection handling.
+
 ## Beta 21 Integration
 
 - Combine Organizer, Viewing Events, TMDB Discovery and Layout in one release candidate with a single PWA build marker.

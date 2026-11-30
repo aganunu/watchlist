@@ -217,6 +217,7 @@ async function main() {
         if (pathname === '/rest/v1/rpc/save_watchlist_state') {
           counters.rest += 1;counters.rpc += 1;const body=request.postDataJSON();counters.rpcBodies.push(body);
           if(sync.networkFailure){await route.abort();return;}
+          if(sync.rejectWrite){await json(409,{code:'23514',message:sync.rejectWrite});return;}
           if(sync.forceConflictOnce && counters.rpc===1){if(sync.conflictRecord)cloud.record=JSON.parse(JSON.stringify(sync.conflictRecord));await json(409,{message:'revision_conflict'});return;}
           const currentRevision=cloud.record ? Number(cloud.record.revision)||0 : 0;
           if(Number(body.p_expected_revision)!==currentRevision){await json(409,{message:'revision_conflict'});return;}
@@ -1510,6 +1511,91 @@ async function main() {
         await page.locator('#catalogDiscoveryMedia').selectOption('tv');
         await page.waitForFunction(()=>document.querySelector('#catalogDiscoveryStatus').textContent.includes('Нет новых позиций'));
         assert.equal(await results.locator('button').count(),0);
+      }finally{await app.close()}
+    });
+
+    await run('CAS protection rejection preserves local writes and stops automatic retry',async()=>{
+      const base=JSON.parse(JSON.stringify(SYNC_STATE_FIXTURE)),local=JSON.parse(JSON.stringify(base));
+      local.notes.movie='Pending note';
+      const meta=syncMeta(base,1);meta.dirty=true;
+      const app=await openApp({normalSession:session(USERS.normal),stateRaw:JSON.stringify(local),
+        syncMetaValue:meta,cloudRecord:{state:base,revision:1},sync:{rejectWrite:'watchlist_client_update_required'},autoSync:false});
+      try{
+        await app.page.evaluate(async()=>{window.alert=()=>{};await runCloudSync({manual:true})});
+        assert.equal(app.counters.rpc,1);
+        assert.equal(await app.page.evaluate(()=>cloudRetryTimer),0);
+        assert.equal(await app.page.evaluate(()=>cloudWriteRejectedForActiveUser()),true);
+        await app.page.evaluate(()=>runCloudSync({reason:'retry'}));
+        assert.equal(app.counters.rpc,1);
+        assert.match(await app.page.locator('#syncCard').innerText(),/Обновите приложение/);
+        assert.equal(await app.page.evaluate(()=>JSON.parse(localStorage.getItem(STORAGE_KEY)).notes.movie),'Pending note');
+      }finally{await app.close({expectedConsoleErrors:[/status of 409/]})}
+    });
+
+    await run('library display rename retains route, rating and favorite across reload',async()=>{
+      const app=await openApp({stateRaw:null}),{page}=app;
+      try{
+        const id=await page.evaluate(()=>{
+          const item=items.find(x=>x.type==='M'),id=idFor(item);
+          state.ratings[id]=8;state.pins=[id];saveState();openLibraryDetail(id);
+          return id;
+        });
+        const hash=new URL(page.url()).hash;
+        await page.locator('#libraryDisplayTitle').click();
+        await page.locator('#libraryDisplayName').fill('Новое название');
+        await page.locator('#libraryDisplaySave').click();
+        assert.equal(await page.evaluate(id=>byId(id).title,id),'Новое название');
+        assert.equal(new URL(page.url()).hash,hash);
+        await page.reload();
+        await page.locator('#view-detail.active').waitFor();
+        assert.deepEqual(await page.evaluate(id=>[idFor(byId(id)),byId(id).title,state.ratings[id],state.pins.includes(id)],id),[id,'Новое название',8,true]);
+      }finally{await app.close()}
+    });
+
+    await run('duplicate preview rejects different TMDB titles and retains linked records',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      try{
+        const keys=await page.evaluate(()=>{
+          const target={type:'M',title:'Canonical fixture',year:2024,tmdb_id:711,tmdb_type:'movie'};
+          const source={...target,title:'Duplicate fixture'},different={...target,title:'Different fixture',tmdb_id:712};
+          const id=idFor(target),old=idFor(source),other=idFor(different);
+          state.addedItems.push(target,source,different);
+          state.notes[old]='Synthetic linked note';state.ratings[old]=7;state.pins=[old];
+          rebuild();b20Write({queue:['library:'+old],hidden:[]});openLibraryDetail(id);
+          return {id,old,other};
+        });
+        await page.locator('#libraryDuplicatePreview').click();
+        assert.equal(await page.locator('#duplicateLibrarySource option').count(),1);
+        assert.match(await page.locator('#duplicateLibraryImpact').innerText(),/оценка — есть.*заметка — есть/);
+        await page.locator('#duplicateLibraryApply').click();
+        const result=await page.evaluate(({id,old,other})=>({
+          title:byId(old)?.title,remaining:state.addedItems.length,other:byId(other)?.title,
+          note:state.notes[id],rating:state.ratings[id],pin:state.pins.includes(id),queue:b20Read().queue,
+        }),keys);
+        assert.deepEqual(result,{title:'Canonical fixture',remaining:2,other:'Different fixture',
+          note:'Synthetic linked note',rating:7,pin:true,queue:['library:'+keys.id]});
+      }finally{await app.close()}
+    });
+
+    await run('release calendar uses favorite series dates and remains separate from playback and history',async()=>{
+      const app=await openApp({viewport:{width:390,height:844},normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      try{
+        await page.evaluate(()=>{
+          const show={title:'Synthetic airing',type:'S',year:2024,tmdb_id:807,tmdb_type:'tv'};
+          state.addedItems.push(show);state.pins=[idFor(show)];rebuild();
+          const next=new Date(Date.now()+86400000),last=new Date(Date.now()-86400000);
+          addDetailsCache.set(tmdbDetailsCacheKey('tv',807),{
+            next_episode_to_air:{air_date:b17DateKey(+next),season_number:1,episode_number:2,name:'Tomorrow'},
+            last_episode_to_air:{air_date:b17DateKey(+last),season_number:1,episode_number:1,name:'Yesterday'}
+          });
+        });
+        await page.locator('#seriesReleaseCalendar').click();
+        const result=page.locator('#seriesReleaseResults');
+        await result.getByRole('button',{name:/S01E02.*Tomorrow/}).waitFor();
+        assert.match(await result.innerText(),/Будущие серии[\s\S]*Tomorrow[\s\S]*Вышедшие серии[\s\S]*Yesterday/);
+        assert.equal(await result.getByRole('button',{name:/Смотреть/}).count(),0);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        assert.equal(await page.evaluate(()=>Object.keys(b21ViewingEvents(state)).length),0);
       }finally{await app.close()}
     });
 

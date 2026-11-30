@@ -1,5 +1,7 @@
 # Watchlist project status
 
+Beta 21+ uses one integration branch, `codex/beta21-plus`, with exact ancestry from #36–39. The published Staging remains Beta 20 until the authenticated synthetic-account gate passes.
+
 Beta 21 Integration incorporates the complete Beta 20 stack through #34 and the Layout change from #35. The stack remains separate from production. Both Discovery and Layout are present in the same application.
 
 TMDB Discovery is stacked on Viewing Events. It needs a matching Edge version on the isolated staging backend before hosted acceptance.

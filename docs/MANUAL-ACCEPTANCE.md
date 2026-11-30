@@ -1,5 +1,10 @@
 # Lean physical acceptance
 
+## Beta 21+ acceptance additions
+
+- On iPhone and TV, check calendar focus, date labels and return to the same Home control, plus rename, duplicate preview and offline update.
+- In isolated synthetic Staging accounts, check CAS refusal, release discovery and both QR directions. Companion remains independently releasable.
+
 ## Beta 21 integration additions
 
 1. Update the installed iPhone PWA from Beta 20 with synthetic state. Check the offline shell, a retained queue and two dated viewings.
