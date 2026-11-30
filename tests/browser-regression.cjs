@@ -1647,7 +1647,8 @@ async function main() {
           openLibraryDetail(id);
         });
         await page.locator('.detail-page-backdrop img').waitFor();
-        assert.match(await page.locator('.detail-page-meta').innerText(),/TMDB.*Моя оценка 8\/10.*Продолжается/s);
+        assert.match(await page.locator('.detail-page-meta').innerText(),/TMDB ★ 9\.1.*Моя оценка 8\/10.*Продолжается/s);
+        assert.equal(await page.evaluate(()=>libraryDetailModel(items.find(item=>item.type==='M')).ratingLabel),'Рейтинг каталога');
         assert.match(await page.locator('#detailPlay').innerText(),/Продолжить · S01E02/);
         assert.equal(await page.locator('#detailSimilar').count(),1);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
