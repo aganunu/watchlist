@@ -108,7 +108,7 @@ begin
       return jsonb_build_object('status','busy');
     end if;
     action_name := p_payload->>'command';
-    if action_name in ('play','pause','rewind','forward','previous','next') then
+    if action_name in ('play','pause','stop','rewind','forward','previous','next') then
       result := jsonb_build_object('name',action_name);
     elsif action_name = 'seek' and coalesce(p_payload->>'seconds','') ~ '^[0-9]{1,6}$' then
       seconds := (p_payload->>'seconds')::integer;

@@ -445,6 +445,35 @@ async function main() {
         assert.equal(await page.evaluate(()=>activePlayerElement().tagName),'VIDEO');assert.equal(preloadCount,1);assert.ok(streamCount>=1);
         assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c|watchlist_b252_player_mode/);
         await page.evaluate(()=>backFromPlayer());assert.equal(await page.evaluate(()=>nativeLocalFileSession),null);
+      }finally{await app.close()}
+    });
+
+    await run('native handoff uses the same resume, completed event and owner-safe progress state',async()=>{
+      const app=await playerApp();
+      try{
+        const result=await app.page.evaluate(async()=>{
+          const url='https://media.example.test/video.mp4?signature=fixture';
+          const source={kind:'user-url',url,format:'mp4'},target=window.fixtureEpisode;
+          window.fixtureSeed(target,34);
+          let deliver,payload;
+          window.watchlistNativeOffer=(value,callback)=>{payload=value;deliver=callback;return true};
+          const play=()=>startPlayer(target,source,{mode:'resume',position:34});
+          await play();
+          const offered=payload.positionMs;
+          deliver({ready:true,positionMs:71000,durationMs:120000});
+          const progress=playbackProgressForTarget(target);
+          await play();const old=deliver;
+          ++playerRequestToken;
+          old({ready:true,positionMs:95000,durationMs:120000});
+          const stale=playbackProgressForTarget(target).currentTime;
+          await play();deliver({ready:false});
+          const failed=playbackProgressForTarget(target).currentTime;
+          await play();deliver({ready:true,ended:true,positionMs:120000,durationMs:120000});
+          return {offered,position:progress.currentTime,stale,failed,completed:playbackProgressForTarget(target).completed,private:JSON.stringify(cloudPayload()).includes(url)};
+        });
+        assert.deepEqual(result,{offered:34000,position:71,stale:71,failed:71,completed:true,private:false});
+      }finally{await app.close()}
+    });
 
     await run('phone controls a separate TV browser only after receiver approval, with a selector-only QR',async()=>{
       const {PGlite}=require('@electric-sql/pglite'),db=new PGlite(),user='00000000-0000-4000-a000-000000000001',normalSession=session({...USERS.normal,id:user});
@@ -2329,7 +2358,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});

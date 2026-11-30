@@ -1,0 +1,246 @@
+package io.github.aganunu.watchlistnative;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.UiModeManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceResponse;
+import android.webkit.ServiceWorkerController;
+import android.webkit.ServiceWorkerClient;
+import java.util.Collections;
+import org.json.JSONObject;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
+public final class MainActivity extends Activity {
+    private WebView web;
+    private Button sample,reload;
+    private boolean handoff, tv;
+    private boolean bundled;
+    private int pageGeneration;
+    private int nativeGeneration;
+    private String nativeRequest;
+    private static final int PLAYBACK_REQUEST = 29;
+    private String patch, patchStatus="ожидание веб-части";
+    private static final String TORRENT = "http://127.0.0.1:8090/stream/Big%20Buck%20Bunny.mp4?link=dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&index=2&play";
+    private static final String MP4="https://media.w3.org/2010/05/bunny/trailer.mp4";
+    private static final String HLS="https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        UiModeManager mode=(UiModeManager)getSystemService(Context.UI_MODE_SERVICE);
+        tv=mode!=null&&mode.getCurrentModeType()==Configuration.UI_MODE_TYPE_TELEVISION;
+        if(!tv)tv=getPackageManager().hasSystemFeature("android.software.leanback");
+        bundled = readPatch("native-bundle/index.html") != null;
+        String basePatch=readPatch("beta27-tv.js"), layoutPatch=readPatch("beta28-tv-layout.js");
+        String playbackAdapter=readPatch("watchlist-native-playback.js");
+        patch=basePatch==null||layoutPatch==null?null:(playbackAdapter==null?"":playbackAdapter+";\n")+basePatch+";\n"+layoutPatch;
+        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.rgb(16,21,26));
+        LinearLayout top = new LinearLayout(this); top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this); title.setText("Watchlist 29 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
+        top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        sample = new Button(this);sample.setId(View.generateViewId()); sample.setText("Тест Media3"); sample.setOnClickListener(v -> showTests()); top.addView(sample);
+        reload = new Button(this);reload.setId(View.generateViewId()); reload.setText("Обновить страницу"); reload.setOnClickListener(v -> web.reload()); top.addView(reload);
+        root.addView(top,new LinearLayout.LayoutParams(-1,-2));
+        web = new WebView(this);web.setId(View.generateViewId()); web.setBackgroundColor(Color.rgb(16,21,26));
+        sample.setNextFocusRightId(reload.getId()); reload.setNextFocusLeftId(sample.getId());
+        styleToolbarButton(sample);styleToolbarButton(reload);
+        sample.setNextFocusDownId(web.getId());reload.setNextFocusDownId(web.getId());
+        web.setNextFocusUpId(sample.getId());
+        WebSettings settings = web.getSettings(); settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false); settings.setAllowContentAccess(false); settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false); settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+        web.setWebChromeClient(new WebChromeClient());
+        if(bundled)ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
+            @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return bundledResponse(request);}
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
+                return bundledResponse(request);
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri=request.getUrl(); String url=uri.toString();
+                if (!request.isForMainFrame()) return "intent".equals(uri.getScheme())||"watchlist-native".equals(uri.getScheme());
+                if ("watchlist-native".equals(uri.getScheme())) {
+                    if(!request.isRedirect()&&StreamPolicy.trustedPage(view.getUrl()))handleNativeRoute(uri);
+                    return true;
+                }
+                if (StreamPolicy.trustedPage(url)) return false;
+                if (url.startsWith("intent:")) {
+                    String safe=StreamPolicy.fromIntent(url);
+                    if (safe!=null && StreamPolicy.trustedPage(view.getUrl())) confirmPlayback(safe,"auto",true);
+                    else toast("Этот способ открытия не поддерживается в тестовой сборке.");
+                    return true;
+                }
+                if ("https".equals(uri.getScheme()) && request.hasGesture()) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
+                    catch (Exception e) { toast("Нет приложения для открытия ссылки."); }
+                }
+                return true;
+            }
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
+                pageGeneration++;
+                patchStatus="загрузка веб-части";
+                if (!StreamPolicy.trustedPage(url)) { view.stopLoading(); view.loadUrl(home()); }
+            }
+            @Override public void onPageFinished(WebView view,String url){
+                if(!StreamPolicy.trustedPage(url)||!StreamPolicy.trustedPage(view.getUrl())||patch==null)return;
+                view.evaluateJavascript("document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
+                    patchStatus="\"installed\"".equals(result)||"\"already installed\"".equals(result)?"активны":"не активны: "+result;
+                });
+            }
+        });
+        root.addView(web,new LinearLayout.LayoutParams(-1,0,1)); setContentView(root);
+        if(state!=null){
+            nativeRequest=state.getString("nativeRequest");
+            nativeGeneration=state.getInt("nativeGeneration");
+        }
+        if(state==null || web.restoreState(state)==null) web.loadUrl(home());
+        if(tv)sample.requestFocus();else web.requestFocus();
+    }
+    private String home(){return bundled?StreamPolicy.NATIVE_HOME:StreamPolicy.HOME;}
+    private WebResourceResponse bundledResponse(WebResourceRequest request){
+        if(!bundled)return null;
+        String file=StreamPolicy.bundledAsset(request.getUrl().toString(),request.getMethod());
+        if(file==null)return null;
+        try{
+            String type=file.endsWith(".html")?"text/html":file.endsWith(".png")?"image/png":
+                file.endsWith(".webmanifest")?"application/manifest+json":"application/javascript";
+            return new WebResourceResponse(type,file.endsWith(".png")?null:"UTF-8",200,"OK",
+                Collections.singletonMap("Cache-Control","no-store"),getAssets().open("native-bundle/"+file));
+        }catch(java.io.IOException e){return null;}
+    }
+    private String readPatch(String name){
+        try(InputStream in=getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+            return new String(out.toByteArray(),StandardCharsets.UTF_8);
+        }catch(Exception e){return null;}
+    }
+    private void handleNativeRoute(Uri uri){
+        if(uri.getUserInfo()!=null||uri.getPort()!=-1||uri.getFragment()!=null||!(uri.getPath()==null||uri.getPath().isEmpty()))return;
+        if("media".equals(uri.getHost())&&uri.getQueryParameterNames().size()==1&&uri.getQueryParameters("id").size()==1){
+            String id=uri.getQueryParameter("id");
+            if(id!=null&&id.matches("[0-9a-f]{32}"))requestNativePlayback(id);
+            return;
+        }
+        if("toolbar".equals(uri.getHost())&&uri.getQuery()==null){sample.requestFocus();return;}
+        if("play".equals(uri.getHost())&&uri.getQueryParameterNames().size()==2&&uri.getQueryParameters("url").size()==1&&uri.getQueryParameters("format").size()==1){
+            String safe=StreamPolicy.validatePlayback(uri.getQueryParameter("url"));
+            if(safe==null){toast("Media3: адрес не разрешён. Используйте HTTPS-видео или локальный TorrServer.");return;}
+            confirmPlayback(safe,StreamPolicy.normalizeFormat(uri.getQueryParameter("format")),false);
+        }
+    }
+    private void requestNativePlayback(String id){
+        if(nativeRequest!=null||handoff||isFinishing())return;
+        final int generation=pageGeneration;
+        final String page=web.getUrl();
+        web.evaluateJavascript("window.watchlistNativeTake && window.watchlistNativeTake("+JSONObject.quote(id)+")",value->{
+            if(web==null||nativeRequest!=null||pageGeneration!=generation||!page.equals(web.getUrl())||
+                !StreamPolicy.trustedPage(page)||isFinishing())return;
+            try{
+                if(value==null||value.length()>12000)throw new IllegalArgumentException();
+                JSONObject data=new JSONObject(value);
+                String valid=StreamPolicy.validatePlayback(data.optString("url"));
+                if(valid==null)throw new IllegalArgumentException();
+                long position=data.optLong("positionMs",0);
+                if(position<0||position>604800000L)throw new IllegalArgumentException();
+                String title=data.optString("title"),label=data.optString("label");
+                if(title.length()>350||label.length()>350)throw new IllegalArgumentException();
+                Intent i=new Intent(this,PlayerActivity.class);
+                i.putExtra("stream",valid);i.putExtra("format",StreamPolicy.normalizeFormat(data.optString("format")));
+                i.putExtra("title",title);i.putExtra("label",label);i.putExtra("positionMs",position);i.putExtra("tv",tv);
+                nativeRequest=id;nativeGeneration=generation;
+                startActivityForResult(i,PLAYBACK_REQUEST);
+            }catch(Exception e){nativeRequest=null;replyNativePlayback(id,"{\"fallback\":true}");}
+        });
+    }
+    private void replyNativePlayback(String id,String json){
+        if(web!=null&&StreamPolicy.trustedPage(web.getUrl()))web.evaluateJavascript(
+            "window.watchlistNativeReply && window.watchlistNativeReply("+JSONObject.quote(id)+","+json+")",null);
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent result){
+        super.onActivityResult(requestCode,resultCode,result);
+        if(requestCode!=PLAYBACK_REQUEST||nativeRequest==null)return;
+        String id=nativeRequest;nativeRequest=null;
+        if(nativeGeneration!=pageGeneration)return;
+        try{
+            JSONObject reply=new JSONObject();
+            if(resultCode==RESULT_OK&&result!=null){
+                reply.put("ready",result.getBooleanExtra("ready",false));
+                reply.put("ended",result.getBooleanExtra("ended",false));
+                reply.put("positionMs",result.getLongExtra("positionMs",0));
+                reply.put("durationMs",result.getLongExtra("durationMs",0));
+            }
+            replyNativePlayback(id,reply.toString());
+        }catch(org.json.JSONException e){replyNativePlayback(id,"{}");}
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        if(tv&&event.getAction()==KeyEvent.ACTION_DOWN&&event.getKeyCode()==KeyEvent.KEYCODE_DPAD_DOWN&&(getCurrentFocus()==sample||getCurrentFocus()==reload)){
+            web.requestFocus();if(StreamPolicy.trustedPage(web.getUrl()))web.evaluateJavascript("window.__watchlist27FocusHeader && window.__watchlist27FocusHeader()",null);return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+    private void styleToolbarButton(Button button){
+        StateListDrawable states=new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused},toolbarShape(0xFF394552,0xFFFFDB66));
+        states.addState(new int[]{android.R.attr.state_pressed},toolbarShape(0xFF394552,0xFFFFDB66));
+        states.addState(new int[]{},toolbarShape(0xFF202B36,0xFF607080));
+        button.setBackground(states);button.setTextColor(Color.WHITE);
+        button.setPadding(dp(12),dp(4),dp(12),dp(4));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(dp(4),dp(4),dp(4),dp(4));button.setLayoutParams(lp);
+    }
+    private GradientDrawable toolbarShape(int color,int stroke){GradientDrawable shape=new GradientDrawable();shape.setColor(color);shape.setCornerRadius(dp(6));shape.setStroke(dp(2),stroke);return shape;}
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    private void showTests(){
+        String[] choices={"Встроенный MP4 · без интернета","HTTPS MP4 · Big Buck Bunny","HTTPS HLS · тест потока","TorrServer на телевизоре · Big Buck Bunny","Диагностика сборки"};
+        new AlertDialog.Builder(this).setTitle("Тесты Media3").setItems(choices,(d,w)->{
+            if(w==0)launch(null,"mp4",false,true);
+            else if(w==1)confirmPlayback(MP4,"mp4",false);
+            else if(w==2)confirmPlayback(HLS,"hls",false);
+            else if(w==3)confirmPlayback(TORRENT,"auto",false);
+            else new AlertDialog.Builder(this).setTitle("Watchlist 29 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
+        }).setNegativeButton("Назад",null).show();
+    }
+    private void confirmPlayback(String url,String format,boolean stopWebPlayer){
+        String safe=StreamPolicy.validatePlayback(url);if(safe==null||handoff||isFinishing())return;
+        handoff=true;
+        String host=Uri.parse(safe).getHost();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Нативный плеер Watchlist")
+            .setMessage("Открыть видео через Media3?\nИсточник: "+host+"\nПозиция пока не синхронизируется с сайтом.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Смотреть",(d,w)->launch(safe,format,stopWebPlayer,false)).create();
+        dialog.setOnDismissListener(d->handoff=false);dialog.show();
+    }
+    private void launch(String safe,String format,boolean stopWebPlayer,boolean builtIn){
+        if(stopWebPlayer&&StreamPolicy.trustedPage(web.getUrl()))web.evaluateJavascript("if(typeof backFromPlayer==='function' && typeof currentView!=='undefined' && currentView==='player'){backFromPlayer();}",null);
+        Intent i=new Intent(this,PlayerActivity.class);i.putExtra("stream",safe);i.putExtra("format",format);i.putExtra("builtIn",builtIn);i.putExtra("tv",tv);startActivity(i);
+    }
+    @Override public void onBackPressed(){
+        if(web!=null&&StreamPolicy.trustedPage(web.getUrl()))web.evaluateJavascript("window.__watchlist27Back ? window.__watchlist27Back() : false",result->{if(!"true".equals(result))backDefault();});else backDefault();
+    }
+    private void backDefault(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(web!=null)web.saveState(out);out.putString("nativeRequest",nativeRequest);out.putInt("nativeGeneration",nativeGeneration);}
+    @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
+    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
+    @Override protected void onDestroy(){if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+}

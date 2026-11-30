@@ -1966,6 +1966,9 @@ function persistPlaybackProgress({force=false,ended=false}={}){
   }
   const snapshot=capturePlaybackCheckpoint(session);
   if(!snapshot||!force&&now-session.lastStoredAt<PLAYBACK_SAVE_THROTTLE_MS)return false;
+  return storePlaybackCheckpoint(session,snapshot,{force,ended,now});
+}
+function storePlaybackCheckpoint(session,snapshot,{force=false,ended=false,now=Date.now()}={}){
   const completed=isPlaybackProgressComplete(snapshot.currentTime,snapshot.duration,{ended:ended||session.finished}),key=session.key;
   if(snapshot.currentTime<playbackResumeMinimum(snapshot.duration)&&!completed)return false;
   const previous=normalizePlaybackProgress(state)[key];if(force&&previous&&Math.abs(previous.currentTime-snapshot.currentTime)<.5&&Math.abs(previous.duration-snapshot.duration)<.5&&previous.completed===completed&&now-previous.updatedAt<1200)return false;
@@ -2210,6 +2213,7 @@ async function executeDeviceRemoteCommand(command,session){
   }
   const player=currentView==='player'?activePlayerElement():null;
   if(!player)return;
+  if(command?.name==='stop'){backFromPlayer();return}
   if(command?.name==='play'||command?.name==='pause'){
     if(command.name==='play')await player.play();else player.pause();
   }else if(command?.name==='rewind'||command?.name==='forward'){
@@ -2270,7 +2274,7 @@ function openDeviceRemotePanel(){
       <div id="deviceRemoteQr"></div><code id="deviceRemoteCode" style="overflow-wrap:anywhere"></code>
       <button type="button" class="small-btn" id="deviceRemoteApprove" hidden>Разрешить управление</button>
       <div id="deviceRemoteCommands" hidden>
-        <div class="b16-actions">${[['play','Воспроизвести'],['pause','Пауза'],['rewind','−5 секунд'],['forward','+5 секунд'],['previous','Предыдущая серия'],['next','Следующая серия']].map(([id,label])=>`<button type="button" class="small-btn" data-remote-command="${id}">${label}</button>`).join('')}</div>
+        <div class="b16-actions">${[['play','Воспроизвести'],['pause','Пауза'],['stop','Остановить'],['rewind','−5 секунд'],['forward','+5 секунд'],['previous','Предыдущая серия'],['next','Следующая серия']].map(([id,label])=>`<button type="button" class="small-btn" data-remote-command="${id}">${label}</button>`).join('')}</div>
         <label>Позиция, секунды <input id="deviceRemoteSeconds" type="number" min="0" max="999999" step="1"></label>
         <button type="button" class="small-btn" data-remote-command="seek">Перейти к позиции</button>
       </div>
@@ -2943,6 +2947,27 @@ function setPlayerHeader(target,label){
 }
 function capturePlayerOrigin(){if(currentView!=='detail')return;const focus=document.activeElement;pendingPlayerOrigin={sourceView:'detail',scrollY:tvxPageY(),focusId:focus?.id||'detailPlay',descriptor:activeDetailDescriptor?Object.assign({},activeDetailDescriptor):null}}
 function capturePlayerNavigation(){if(playerNavState)return;if(pendingPlayerOrigin){playerNavState=Object.assign({},pendingPlayerOrigin);return}if(currentView==='detail')capturePlayerOrigin();playerNavState=pendingPlayerOrigin?Object.assign({},pendingPlayerOrigin):null}
+function offerNativePlayback(source,target,attempt,options){
+  if(options.skipNative||typeof window.watchlistNativeOffer!=='function'||!source.src)return false;
+  const owner=organizerOwner(),request=attempt.request,sourceRef=activePlaybackSourceRef;
+  const startAt=attempt.recoveryPosition??(attempt.decision.mode==='resume'?attempt.decision.position:0);
+  const format=source.type==='application/x-mpegurl'||source.kind==='hls'?'hls':source.type==='video/mp4'?'mp4':source.type==='video/webm'?'webm':'auto';
+  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000)},reply=>{
+    if(request!==playerRequestToken||currentView!=='player'||owner!==organizerOwner())return;
+    if(reply.fallback){startPlayer(target,sourceRef,attempt.decision,attempt.recoveryPosition,{...options,skipNative:true,prepared:sourceRef.kind==='torrserver'});return}
+    const key=playbackProgressKey(target);
+    if(reply.ready&&key&&Number.isFinite(reply.positionMs)&&Number.isFinite(reply.durationMs)&&reply.durationMs>0&&reply.positionMs>=0){
+      if(attempt.recoveryPosition==null&&attempt.decision.mode==='restart'&&!attempt.decision.applied){
+        clearPlayerTargetProgress(key,'playback-restart');attempt.decision.applied=true;
+      }
+      const currentTime=Math.min(reply.positionMs,reply.durationMs)/1000,duration=reply.durationMs/1000;
+      storePlaybackCheckpoint({key,target},{currentTime,duration},{force:true,ended:reply.ended===true});
+    }
+    backFromPlayer();
+  });
+  if(result)renderPlayerState('Нативный плеер','Видео открывается в Media3.');
+  return result;
+}
 async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosition=null,b252Options={}){
   cancelPlayerSourceRefresh();
   capturePlayerNavigation();
@@ -2982,11 +3007,13 @@ async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosi
       await resolvePlaybackSource(sourceRef,target);
       if(request!==playerRequestToken||attempt.phase!=='loading')return;
       attempt.b252Stage='attach';
+      if(offerNativePlayback(source,target,attempt,b252Options))return;
       if(attempt.b252Engine==='html5'){
         if(decision.mode==='fresh')attempt.decision={...decision,autoplay:true};
         startNativeLocalFile(null,request,source);addLoadingOverlay();return;
       }
     }
+    if(sourceRef.kind!=='torrserver'&&offerNativePlayback(source,target,attempt,b252Options))return;
     const host=document.createElement('div');host.className='player-media-host';
     const created=await playerBackend.create(host,target,{onError:error=>handlePlayerBackendError(request,error)});
     if(request!==playerRequestToken||!created)return;

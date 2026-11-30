@@ -102,3 +102,31 @@ jobs:
           done
           node --test tests/home-pairing-postgrest.test.cjs
           sql < supabase/maintenance/clear_expired_home_invites.sql
+
+  android-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Compile the Android shell and run policy tests
+        shell: bash
+        run: |
+          sdkmanager 'platforms;android-35'
+          (
+            cd android
+            bash ./gradlew --no-daemon :app:assembleDebug
+          )
+          src=android/app/src/main/java/io/github/aganunu/watchlistnative
+          classes="$(mktemp -d)"
+          javac -encoding UTF-8 -d "$classes" "$src/StreamPolicy.java" "$src/PlayerOverlayPolicy.java" android/tests/StreamPolicyTest.java android/tests/PlayerOverlayPolicyTest.java
+          java -cp "$classes" StreamPolicyTest
+          java -cp "$classes" PlayerOverlayPolicyTest
+          node android/tests/test_tv_patch.cjs
+          python -B -m unittest discover -s android/tests -p test_verify_update.py
