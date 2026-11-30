@@ -9,12 +9,12 @@ const source=stripTypeScriptTypes(fs.readFileSync(path.join(__dirname,'../supaba
 const input={operation:'catalog/list',media:'tv',list:'trending',page:2};
 
 function startEdge(){
-  let handler,now=60_000;
+  let handler,now=Date.UTC(2026,10,30);
   const upstream=[];
   const env={SUPABASE_URL:'https://auth.example.test',TMDB_READ_ACCESS_TOKEN:'fixture-server-token'};
   runInNewContext(source,{
     Deno:{env:{get:key=>env[key]},serve:callback=>{handler=callback}},
-    Date:{now:()=>now},Request,Response,URLSearchParams,
+    Date:class extends Date {static now(){return now}},Request,Response,URLSearchParams,
     fetch:async(url,options)=>{
       if(url===env.SUPABASE_URL+'/auth/v1/user'){
         const token=options.headers.Authorization;
@@ -61,4 +61,26 @@ test('catalog Edge budget is per authenticated account with bounded per-isolate 
   assert.equal(edge.upstream.length,300);
   edge.advance();
   assert.equal((await edge.request(input)).status,200);
+});
+
+test('release windows and filters build fixed TMDB Discover paths',async()=>{
+  const edge=startEdge();
+  const request={...input,list:'upcoming',genre:18,year:2026,min_rating:7};
+  for(const invalid of [{genre:'18|35'},{genre:9999},{year:1899},{year:2026.5},{min_rating:11},{min_rating:'7'},{list:'popular'}]){
+    assert.equal((await edge.request({...request,...invalid})).status,400);
+  }
+  assert.equal((await edge.request(request)).status,200);
+  assert.equal((await edge.request({...request,media:'movie',list:'latest'})).status,200);
+  const [tv,movie]=edge.upstream.map(value=>new URL(value));
+  assert.equal(tv.pathname,'/3/discover/tv');
+  assert.equal(tv.searchParams.get('first_air_date.gte'),'2026-12-01');
+  assert.equal(tv.searchParams.get('first_air_date.lte'),'2027-05-29');
+  assert.equal(tv.searchParams.get('first_air_date_year'),'2026');
+  assert.equal(tv.searchParams.get('with_genres'),'18');
+  assert.equal(tv.searchParams.get('vote_average.gte'),'7');
+  assert.equal(tv.searchParams.get('sort_by'),'first_air_date.asc');
+  assert.equal(movie.pathname,'/3/discover/movie');
+  assert.equal(movie.searchParams.get('primary_release_date.lte'),'2026-11-30');
+  assert.equal(movie.searchParams.get('primary_release_date.gte'),'2026-09-01');
+  assert.equal(movie.searchParams.get('sort_by'),'primary_release_date.desc');
 });

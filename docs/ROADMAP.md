@@ -1,5 +1,7 @@
 # Roadmap
 
+The combined Beta 21+ candidate is the base for further work. The remaining priorities are hosted release assurance, external personalised recommendations and related titles, the full dialog stack, and incremental Companion indexing.
+
 The integrated Beta 21 candidate combines #31–35. Hosted acceptance and a compatible staging Edge version are release gates. Identity aliases and compatibility with older CAS writers are tracked separately from the integration.
 
 Popular and weekly trends form the first TMDB Discovery increment. Upcoming releases, calendar, related titles and recommendations beyond the library remain open.
