@@ -1,5 +1,7 @@
 # Watchlist project status
 
+Beta 30 is stacked on Beta 29 (#43). The Android candidate adds durable playback checkpoints, explicit browser fallback on Media3 error, scoped media transport and temporary APK transfer over a private LAN.
+
 Beta 29 integrates the published Beta 25.2 source (`8c3bf3f`) with the recovered Beta 23 device work and the local Beta 28 Alpha 3 Android source. See [Android Native staging](ANDROID-NATIVE.md) for the build and playback contract.
 
 Beta 22 candidate `codex/beta22-media-experience` is stacked on the exact Beta 21+ HEAD in #40. Companion stays in #41. The candidate combines Discovery, detail styling, the first managed nested flow and source renewal in one release.

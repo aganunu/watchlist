@@ -1,5 +1,10 @@
 # Changelog
 
+## Beta 30 Native Playback candidate
+
+- Durable Media3 checkpoints and a scoped HTTPS or approved loopback media transport.
+- Browser fallback from Media3 errors and temporary single-file APK transfer for Downloader.
+
 ## Beta 29 Native Media candidate
 
 - Imported the local Beta 28 Alpha 3 Android project and pinned the Gradle wrapper.
