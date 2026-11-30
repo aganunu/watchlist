@@ -29,3 +29,7 @@ At large-screen widths the existing responsive layout gets larger navigation tar
 ## Acceptance
 
 Automated Chromium coverage validates 1280×720 and 1920×1080 layouts, carousel traversal and scrolling, cross-section movement, Detail focus restoration, modal focus/trap/Back/restore, protected dialogs, primary navigation, input arrow isolation, hidden/disabled filtering, and horizontal overflow. A physical Android/Google TV or another target remote/browser remains required for final key-code, overscan, focus visibility, and long-session acceptance.
+
+## Beta 21 dialog lifecycle increment
+
+Each modal rendering owns its own scheduled autofocus. Replacing or closing a modal invalidates that callback. Focus restoration first uses the original trigger, then searches its original scope for the same focus descriptor after a rebuild. The existing backdrop, Back, keyboard, scroll-lock and fullscreen contracts continue to apply. This increment is the first step toward a shared overlay stack.
