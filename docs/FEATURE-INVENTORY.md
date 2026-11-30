@@ -3,6 +3,9 @@
 ## Beta 21 TMDB Discovery
 
 Global Search offers independent lists for Popular and Weekly Trends without changing the library search. The matching Edge operation is required.
+## Beta 21 Layout
+
+Settings include Home poster size and library row spacing. The values are device-local and transfer only through the explicit device preferences export.
 
 ## Beta 21 Viewing Events
 

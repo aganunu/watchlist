@@ -1,6 +1,7 @@
 # Staging build and isolation
 
 The Discovery branch produces candidate marker `beta21-staging-discovery-1`. Do not publish it before the matching Edge build and hosted Auth/Discovery checks pass in staging.
+The Layout branch produces candidate marker `beta21-staging-layout-1` and does not require the proposed Discovery Edge operation.
 
 The Viewing Events branch has a separate candidate marker `beta21-staging-viewing-1`. Upgrade checks must preserve existing history and Organizer records.
 

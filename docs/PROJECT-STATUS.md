@@ -1,6 +1,7 @@
 # Watchlist project status
 
 TMDB Discovery is stacked on Viewing Events. It needs a matching Edge version on the isolated staging backend before hosted acceptance.
+The Layout branch is stacked on Viewing Events and can be reviewed independently of the proposed TMDB Edge change.
 
 The Viewing Events branch is stacked on Organizer and tracks dated events separately from watched and progress.
 

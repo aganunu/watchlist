@@ -1,6 +1,7 @@
 # Roadmap
 
 Popular and weekly trends form the first TMDB Discovery increment. Upcoming releases, calendar, related titles and recommendations beyond the library remain open.
+Home card sizing and list spacing are the first independent layout increment. Dialog stack and content-detail refinements remain separate.
 
 Beta 21 implements the cloud Organizer layer. Remaining identity work covers aliases for renamed/merged library entries, followed by independent viewing events, TMDB catalog discovery, incremental TV UI work and the Companion/player follow-ups.
 

@@ -3,6 +3,9 @@
 ## Beta 21 TMDB Discovery
 
 - Add paged Popular and Weekly Trends lists for movies and series, backed by authenticated, rate-limited Edge requests.
+## Beta 21 Layout
+
+- Personalize Home poster sizes and library row spacing with local device preferences.
 
 ## Beta 21 Viewing Events
 
