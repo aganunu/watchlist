@@ -1,7 +1,7 @@
-const CACHE = 'watchlist-beta23-af-candidate-2';
+const CACHE = 'watchlist-beta24-online-candidate-5';
 const CACHE_PREFIX = 'watchlist-';
-const BUILD_MARKER = 'beta23-af-candidate-2';
-const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta23-af-candidate-2["'])[^>]*>/i;
+const BUILD_MARKER = 'beta24-online-candidate-5';
+const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta24-online-candidate-5["'])[^>]*>/i;
 const ROOT_URL = new URL('./', self.location.href).href;
 const INDEX_URL = new URL('./index.html', self.location.href).href;
 const ROOT_PATH = new URL(ROOT_URL).pathname;
@@ -17,6 +17,41 @@ const BASE_URLS = new Set([
   'https://raw.githubusercontent.com/aganunu/watchlist/60a72abc567dd3b95c4cbd21d5b960a78e2b6c5f/index.html',
   'https://cdn.jsdelivr.net/gh/aganunu/watchlist@60a72abc567dd3b95c4cbd21d5b960a78e2b6c5f/index.html',
 ]);
+
+// Beta 24 artwork: only public TMDB raster images, not arbitrary cross-origin URLs.
+const B24_ART_CACHE = CACHE_PREFIX+'artwork-v1';
+const B24_ART_LIMIT = 48, B24_ART_BYTES = 1024*1024;
+function b24ArtworkRequest(request){
+  if(request.method!=='GET'||request.destination!=='image')return false;
+  const u=new URL(request.url);
+  return u.origin==='https://image.tmdb.org'&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/t\/p\/(?:w92|w154|w185|w342|w500|w780|w1280)\/[A-Za-z0-9_-]{1,100}\.(?:jpg|jpeg|png|webp)$/i.test(u.pathname);
+}
+async function b24ArtworkBody(response){
+  const type=(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+  if(!response.ok||/\b(?:no-store|private)\b/i.test(response.headers.get('cache-control')||'')||!['image/jpeg','image/png','image/webp'].includes(type)||!response.body||Number(response.headers.get('content-length'))>B24_ART_BYTES)return null;
+  const reader=response.body.getReader(),chunks=[];let total=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>B24_ART_BYTES){await reader.cancel();return null}chunks.push(value)}
+    if(!total)return null;return new Response(new Blob(chunks,{type}),{headers:{'Content-Type':type}});
+  }finally{reader.releaseLock()}
+}
+let b24ArtWrite=Promise.resolve();
+async function b24RememberArt(request,response){
+  // Serialize writes so simultaneous artwork loads cannot exceed the bound.
+  const job=b24ArtWrite.catch(()=>{}).then(async()=>{const cache=await caches.open(B24_ART_CACHE);await cache.put(request.url,response);const keys=await cache.keys();for(const key of keys.slice(0,Math.max(0,keys.length-B24_ART_LIMIT)))await cache.delete(key)});
+  b24ArtWrite=job;return job;
+}
+async function b24ServeArtwork(request){
+  // Cache only verified readable bytes. Opaque responses are never stored.
+  try{if((await caches.keys()).includes(B24_ART_CACHE)){const hit=await (await caches.open(B24_ART_CACHE)).match(request.url);if(hit)return hit}}catch(_){}
+  try{
+    const response=await fetch(request.url,{mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(6000)});
+    if(response.ok){let verified=null;try{verified=await b24ArtworkBody(response.clone())}catch(_){}if(verified)try{await b24RememberArt(request,verified)}catch(_){}return response}
+    return response;
+  }catch(_){
+    // CORS may not be enabled. Preserve ordinary image behavior, do not cache it.
+    return fetch(request);
+  }
+}
 
 async function fetchFresh(url) {
   const response = await fetch(new Request(url, {cache: 'reload'}));
@@ -55,7 +90,7 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+      .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE && key !== B24_ART_CACHE)
       .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
@@ -94,6 +129,11 @@ self.addEventListener('fetch', event => {
       }
       return response;
     })());
+    return;
+  }
+
+  if (b24ArtworkRequest(request)) {
+    event.respondWith(b24ServeArtwork(request));
     return;
   }
 
