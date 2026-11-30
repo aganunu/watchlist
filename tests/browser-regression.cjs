@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta21-plus-1';
+const BUILD_MARKER = 'beta22-media-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -1577,6 +1577,124 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('external Discovery uses positive local signals and excludes known, hidden and duplicate candidates',async()=>{
+      const app=await openApp({viewport:{width:390,height:844},normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      const calls=[];
+      try{
+        await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
+          const req=route.request().postDataJSON();calls.push(req);
+          const drama={id:710,title:'Recommended drama',genre_ids:[18],release_date:'2022-02-01',vote_average:7};
+          const rows=[drama,{...drama,id:700,title:'Known'},{...drama,id:711,title:'Hidden'},
+            {...drama,id:712,adult:true,title:'Adult content'},
+            {...drama,id:714,title:'Unrelated',genre_ids:[35],release_date:'1980-05-01'}];
+          await route.fulfill({json:{results:rows,total_pages:2}});
+        });
+        await page.evaluate(()=>{
+          const item={type:'M',title:'Favorite synthetic title',year:2020,tmdb_id:700,tmdb_type:'movie',genres:['Драма'],runtime:112};
+          state.addedItems.push(item);state.ratings[idFor(item)]=9;state.pins=[idFor(item)];
+          rebuild();b20Write({queue:[],hidden:['tmdb:movie:711']});
+        });
+        await page.locator('#personalDiscovery').click();
+        await page.getByRole('button',{name:/Recommended drama/}).waitFor();
+        assert.equal(await page.getByRole('button',{name:/Recommended drama/}).count(),1);
+        const rows=page.locator('#externalDiscoveryRows');
+        assert.doesNotMatch(await rows.innerText(),/Known|Hidden|Adult content/);
+        assert.match(await rows.getByRole('button').first().innerText(),/Recommended drama.*\n.*Драма/);
+        assert.ok(calls.some(call=>call.operation==='catalog/related'&&call.id===700&&call.relation==='recommendations'));
+        assert.ok(calls.some(call=>call.operation==='catalog/theme'&&call.genre===18));
+        assert.doesNotMatch(JSON.stringify(calls),/Favorite synthetic title|ratings|history|watched|notes/);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }finally{await app.close()}
+    });
+
+    await run('external Discovery empty profile offers themes and recovers from a failed request',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      let requests=0;
+      try{
+        await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
+          requests++;
+          const req=route.request().postDataJSON();assert.equal(req.operation,'catalog/theme');
+          if(requests===1)await route.fulfill({status:503,json:{message:'fixture'}});
+          else await route.fulfill({json:{results:[{id:800,title:'Light fixture'}],total_pages:1}});
+        });
+        await page.locator('#personalDiscovery').click();
+        assert.equal(await page.locator('#externalDiscoveryMode option[value="personal"]').count(),0);
+        await page.locator('#externalDiscoveryRetry').click();
+        await page.getByRole('button',{name:/Light fixture/}).waitFor();
+        assert.equal(requests,2);
+      }finally{await app.close({expectedConsoleErrors:[/status of 503/]})}
+    });
+
+    await run('detail media hero separates ratings and exposes a resumable episode at TV width',async()=>{
+      const app=await openApp({viewport:{width:1920,height:1080}}),{page}=app;
+      try{
+        await page.route('https://image.tmdb.org/**',route=>route.fulfill({status:204,body:''}));
+        await page.evaluate(()=>{
+          const item=items.find(item=>item.type==='S'),id=idFor(item);
+          state.identities[id]={tmdb_id:8,tmdb_type:'tv'};
+          state.ratings[id]=8;
+          const details={id:8,name:item.title,media_type:'tv',status:'Returning Series',vote_average:9.1,backdrop_path:'/fixture.jpg',seasons:[]};
+          addDetailsCache.set(tmdbDetailsCacheKey('tv',8),details);
+          const target=playbackTargetFromDetail(libraryDetailModel(item,details),{seasonNumber:1,episodeNumber:2});
+          state.playbackProgress[playbackProgressKey(target)]=playbackProgressEntry(target,50,120);
+          openLibraryDetail(id);
+        });
+        await page.locator('.detail-page-backdrop img').waitFor();
+        assert.match(await page.locator('.detail-page-meta').innerText(),/TMDB.*Моя оценка 8\/10.*Продолжается/s);
+        assert.match(await page.locator('#detailPlay').innerText(),/Продолжить · S01E02/);
+        assert.equal(await page.locator('#detailSimilar').count(),1);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }finally{await app.close()}
+    });
+
+    await run('nested Tonight dialog closes top frame and keeps parent layout and focus',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.evaluate(()=>{
+          const item=items.find(item=>item.type==='S');
+          item.seasons=[{season_number:1,episode_count:3}];
+          state.identities[idFor(item)]={tmdb_id:8,tmdb_type:'tv'};
+          openSeriesTonightSelector(item);
+        });
+        await page.locator('#tonightSeason1').focus();
+        await page.keyboard.press('Enter');
+        await page.getByRole('button',{name:/S01E01/}).waitFor();
+        assert.equal(await page.evaluate(()=>modalFrames.length),1);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(()=>document.activeElement?.id==='tonightSeason1');
+        assert.equal(await page.evaluate(()=>[modalFrames.length,document.querySelector('main').inert].join()),'0,true');
+        await page.locator('#tonightSeason1').click();
+        await page.getByRole('button',{name:/S01E01/}).click();
+        await page.locator('#modalBg').waitFor({state:'hidden'});
+        assert.equal(await page.evaluate(()=>state.tonightSelection.episodeNumber),1);
+        assert.equal(await page.evaluate(()=>document.querySelector('main').inert),false);
+      }finally{await app.close()}
+    });
+
+    await run('expired paired Home Engine retries the same refreshed version and restores the position',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.route('https://catalog.example.test/catalogue.json',async route=>{
+          const payload=await page.evaluate(()=>({version:1,sources:[{targetKey:playbackProgressKey(fixtureTarget),url:'https://media.example.test/stable.mp4?rev=2',format:'mp4',expiresAt:new Date(fixtureNow+60000).toISOString()}]}));
+          await route.fulfill({json:payload});
+        });
+        await page.evaluate(()=>{
+          window.fixtureNow=Date.now();Date.now=()=>fixtureNow;
+          homeEnginePairedUrl='https://catalog.example.test/catalogue.json';
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:playbackProgressKey(fixtureTarget),
+            url:'https://media.example.test/stable.mp4?rev=1',format:'mp4',expiresAt:new Date(fixtureNow+10000).toISOString()}]}));
+          openPlaybackSourceSetup(fixtureTarget);
+        });
+        await page.locator('#homeEngineOpen').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+        await page.evaluate(()=>{fixtureSignal('can-play');fixtureSignal('playing');fixtureSignal('timeupdate',45);fixtureNow+=11000;fixtureSignal('error')});
+        await page.locator('#playerRetry').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('rev=2'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),45);
+      }finally{await app.close()}
+    });
+
     await run('release calendar uses favorite series dates and remains separate from playback and history',async()=>{
       const app=await openApp({viewport:{width:390,height:844},normalSession:session(USERS.normal),autoSync:false}),{page}=app;
       try{
@@ -1955,7 +2073,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-plus-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta22-media-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
