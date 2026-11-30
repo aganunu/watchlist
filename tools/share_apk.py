@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 from pathlib import Path
 import re
+import socket
 import threading
 from time import monotonic
 
@@ -66,12 +67,18 @@ def handler_for(contents):
 
 
 class TransferServer(ThreadingHTTPServer):
+    allow_reuse_address = False
     daemon_threads = True
     block_on_close = False
 
     def __init__(self, address, handler):
         self.slots = threading.BoundedSemaphore(8)
         super().__init__(address,handler)
+
+    def server_bind(self):
+        if hasattr(socket,"SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        super().server_bind()
 
     def process_request(self, request, address):
         if self.slots.acquire(blocking=False):

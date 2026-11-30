@@ -8,7 +8,7 @@ import threading
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
-from share_apk import allowed_bind, apk_bytes, handler_for
+from share_apk import TransferServer, allowed_bind, apk_bytes, handler_for
 
 
 class ShareApkTests(unittest.TestCase):
@@ -27,6 +27,11 @@ class ShareApkTests(unittest.TestCase):
             path.write_bytes(b"tampered")
             with self.assertRaises(ValueError):
                 apk_bytes(path,digest)
+
+    def test_cannot_share_an_occupied_address(self):
+        with TransferServer(("127.0.0.1",0),handler_for(b"synthetic")) as server:
+            with self.assertRaises(OSError):
+                TransferServer(server.server_address,handler_for(b"other"))
 
     def test_only_exact_route(self):
         with HTTPServer(("127.0.0.1",0),handler_for(b"synthetic")) as server:
