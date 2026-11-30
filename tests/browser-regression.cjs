@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta25-torrent-candidate-6';
+const BUILD_MARKER = 'beta251-cinema-candidate-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -367,7 +367,8 @@ async function main() {
           const src=await page.evaluate(()=>activePlayerElement().fixtureSource);const u=new URL(src.src);
           assert.equal(src.type,'video/mp4');assert.equal(u.origin,'http://127.0.0.1:8090');assert.equal(u.searchParams.get('link'),b25FixtureHash);assert.equal(u.searchParams.get('index'),'2');
           assert.match(await page.locator('#playerSubtitle').innerText(),/TorrServer/);
-          assert.equal(calls.filter(c=>c.path==='/torrents').length,1);
+          assert.ok(calls.filter(c=>c.path==='/torrents').length>=1);
+          assert.ok(calls.filter(c=>c.path==='/torrents').every(c=>JSON.parse(c.body).action==='list'));
           assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([activePlaybackSourceRef,cloudPayload(),makeFullBackup(false),Object.values(localStorage),Object.values(sessionStorage)])),/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c/);
           assert.equal(await page.evaluate(async()=>{try{await resolvePlaybackSource(activePlaybackSourceRef,fixtureEpisode);return false}catch(e){return e instanceof PlaybackSourceUnavailable}}),true);
         }finally{await app.close()}
@@ -383,6 +384,30 @@ async function main() {
         await chooseUrl(page,'https://media.example.test/online.mp4');await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/mp4');
         assert.equal(calls.length,0);
       }finally{await app.close()}
+    });
+
+    await run('Beta 25.1 torrent waits for real buffer, shows primary action and stops polling on ready',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        const calls=await b25Mock(page);
+        Object.assign(b25FixtureRows[0],{preloaded_bytes:20,preload_size:100,loaded_size:20,download_speed:1048576});
+        await page.evaluate(()=>{
+          b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
+          window.b251Target={...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny',year:2008};
+          fixtureSeed(b251Target,34);openPlaybackSourceSetup(b251Target);
+        });
+        await page.locator('.b25-quick').waitFor();
+        assert.equal(await page.locator('.b251-advanced').evaluate(e=>e.open),false);
+        assert.equal(await page.locator('.b25-quick').evaluate(e=>e.compareDocumentPosition(document.querySelector('.b25-matches'))&Node.DOCUMENT_POSITION_FOLLOWING),4);
+        await page.locator('.b25-quick').click();await page.locator('#playerResume').click();
+        await page.getByText('20% · начальный буфер',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>playerBackend.loadTimer),0);
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        await page.locator('.b251-cinema').waitFor({state:'detached'});
+        assert.equal(await page.evaluate(()=>b251Loading),null);
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+        const count=calls.length;await page.waitForTimeout(2800);assert.equal(calls.length,count);
+      }finally{for(const k of ['preloaded_bytes','preload_size','loaded_size','download_speed'])delete b25FixtureRows[0][k];await app.close()}
     });
 
     await run('app boots with the Beta 15 marker and no JavaScript errors', async () => {
@@ -2192,7 +2217,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});
@@ -2238,7 +2263,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta25-torrent-candidate-6']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta251-cinema-candidate-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

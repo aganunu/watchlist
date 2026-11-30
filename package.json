@@ -3,12 +3,13 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "test": "node --test tests/static-regression.test.cjs tests/home-pairing-policy.test.cjs tests/tmdb-catalog-edge.test.cjs tests/cas-compatibility.test.cjs tests/staging-smoke.test.cjs tests/beta24-online.test.cjs tests/beta24-artwork.test.cjs tests/beta24-diagnostics.test.cjs tests/beta25/torr-core.test.cjs tests/beta25/torr-catalog.test.cjs tests/beta25/torr-tracks.test.cjs tests/beta25/torr-profiles.test.cjs && python -m unittest tests/test_local_server.py && node tests/browser-regression.cjs",
+    "test": "node --test tests/static-regression.test.cjs tests/home-pairing-policy.test.cjs tests/tmdb-catalog-edge.test.cjs tests/cas-compatibility.test.cjs tests/staging-smoke.test.cjs tests/beta24-online.test.cjs tests/beta24-artwork.test.cjs tests/beta24-diagnostics.test.cjs tests/beta25/torr-core.test.cjs tests/beta25/torr-catalog.test.cjs tests/beta25/torr-tracks.test.cjs tests/beta25/torr-profiles.test.cjs tests/beta251/cinema-core.test.cjs && python -m unittest tests/test_local_server.py && node tests/browser-regression.cjs",
     "test:static": "node --test tests/static-regression.test.cjs && python -m unittest tests/test_local_server.py",
     "test:browser": "node tests/browser-regression.cjs",
     "test:staging": "node tools/staging_smoke.mjs",
     "test:online": "node --test tests/beta24-online.test.cjs tests/beta24-artwork.test.cjs tests/beta24-diagnostics.test.cjs",
-    "test:torrserver": "node --test tests/beta25/torr-core.test.cjs tests/beta25/torr-catalog.test.cjs tests/beta25/torr-tracks.test.cjs tests/beta25/torr-profiles.test.cjs"
+    "test:torrserver": "node --test tests/beta25/torr-core.test.cjs tests/beta25/torr-catalog.test.cjs tests/beta25/torr-tracks.test.cjs tests/beta25/torr-profiles.test.cjs",
+    "test:cinema": "node --test tests/beta251/cinema-core.test.cjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",

@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta25-torrent-candidate-6">
-<title>Кино-менеджер v6 Beta 15</title>
+<meta name="watchlist-build" content="beta251-cinema-candidate-1">
+<title>Watchlist Beta 25.1</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -289,6 +289,16 @@ html.tvx-frozen body>main,html.tvx-frozen body>.desktop-side,html.tvx-frozen bod
 
 /* Beta 25 TorrServer */
 .b25-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.b25-actions button,.b25-add-panel button,.b25-open-add{min-height:44px;max-width:100%;white-space:normal}.b25-rows{display:grid;gap:8px;margin:10px 0}.b25-status{overflow-wrap:anywhere}.b25-add-panel{margin:12px 0}.b25-add-panel summary{min-height:44px;cursor:pointer}.b25-add-panel input,.b25-filter{box-sizing:border-box;max-width:100%}.b25-actions button:focus-visible,.b25-add-panel summary:focus-visible,.b25-add-panel button:focus-visible,.b25-open-add:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}.b25-open-add[hidden],.b25-quick[hidden]{display:none!important}.b25-catalog{display:grid;gap:8px;margin:12px 0}.b25-catalog-controls{display:flex;flex-wrap:wrap;gap:8px}.b25-catalog-controls label{flex:1;min-width:120px}.b25-matches{display:grid;gap:8px}.b25-match{display:grid;gap:6px;border:1px solid var(--line,#444);border-radius:10px;padding:10px;overflow-wrap:anywhere;min-width:0}.b25-match small,.b25-stats{color:var(--muted,#999)}.b25-catalog button,.b25-catalog summary{min-height:44px;white-space:normal}.b25-track-panel{border:1px solid var(--line,#444);border-radius:10px;padding:10px;margin:8px 0;overflow-wrap:anywhere}.b25-track-panel button{min-height:44px}.b25-catalog input,.b25-catalog select{max-width:100%;box-sizing:border-box}
+
+/* Beta 25.1: opaque, inexpensive modal composition and cinema loading */
+.modal-bg{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:rgba(0,0,0,.82)}
+.b251-tv .modal,.b251-tv .modal-bg,.b251-tv .modal *{scroll-behavior:auto!important;transition:none!important;animation:none!important}
+.b251-tv .nav{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.b251-consent{display:flex;align-items:flex-start;gap:10px;margin:10px 0}.b251-consent[hidden]{display:none!important}.modal .b251-consent input{width:24px;height:24px;min-width:24px;margin:0;padding:0;accent-color:var(--gold2)}
+.b251-advanced{margin:8px 0}.b251-advanced summary{cursor:pointer;min-height:44px;padding:12px 0}.b251-advanced .b25-actions{margin-top:4px}.b25-catalog{margin:6px 0}.b25-catalog h3{margin:4px 0}.b25-quick{width:100%}.b25-match{padding:10px}.b251-tv .b25-match{gap:4px}.b251-tv .b25-match button{min-height:48px}
+.player-opening.b251-cinema{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:18px;background:#0b1118;color:#fff;z-index:5;pointer-events:auto;text-align:center;border-radius:inherit}
+.b251-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.22;pointer-events:none}.b251-content{position:relative;max-width:740px;width:94%;padding:12px;box-sizing:border-box}.b251-kicker{letter-spacing:.25em;color:#d9bd79}.b251-title{position:relative;font-size:clamp(28px,6vw,76px);font-weight:900;line-height:1.04;overflow-wrap:anywhere;color:#c5c6c9; margin:14px 0}.b251-fill{position:absolute;inset:0;color:var(--b251-accent,#eac16e);clip-path:inset(100% 0 0 0);transition:clip-path .4s linear}.b251-bar{width:80%;height:8px;accent-color:var(--b251-accent,#eac16e)}.b251-sub,.b251-percent,.b251-stats{margin:8px 0;overflow-wrap:anywhere}.b251-stats{font-size:clamp(12px,2vw,17px);color:#e2e2e2}.b251-cancel{min-height:44px}.b251-tv .b251-fill{transition:none}
+@media(prefers-reduced-motion:reduce){.b251-fill{transition:none}}
 
 </style>
 
@@ -1986,7 +1996,7 @@ function startPlaybackProgressSession(target,media,request){
   const ready=()=>{
     if(request!==playerRequestToken)return;
     session.ready=true;
-    if(attempt?.phase==='loading'){attempt.phase='ready';$('#playerStage .player-opening')?.remove()}
+    if(attempt?.phase==='loading'){attempt.phase='ready';b251StopLoading();$('#playerStage .player-opening')?.remove()}
     applyPlaybackResume(session);
   };
   ['canplay','can-play'].forEach(type=>listen(type,ready));
@@ -2071,7 +2081,7 @@ async function offerPlayerCompletion(target,request){
 function destroyNativeLocalFileSession(){
   const session=nativeLocalFileSession;if(!session||!session.active){nativeLocalFileSession=null;document.body.classList.remove('player-theater-active');return}clearTimeout(session.controlsTimer);session.active=false;session.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){} });try{session.video.pause();session.video.removeAttribute('src');session.video.load()}catch(_){}session.frame.classList.remove('native-local-pseudo-fullscreen');document.body.classList.remove('player-theater-active');session.host.remove();URL.revokeObjectURL(session.objectUrl);nativeLocalFileSession=null;
 }
-function destroyActivePlayerMedia(){finishPlaybackProgressSession({flush:true});playerBackend.destroy();destroyNativeLocalFileSession()}
+function destroyActivePlayerMedia(){b251StopLoading();finishPlaybackProgressSession({flush:true});playerBackend.destroy();destroyNativeLocalFileSession()}
 function startNativeLocalFile(file,request){
   if(!(file instanceof Blob))throw new Error('Выберите видеофайл.');const objectUrl=URL.createObjectURL(file),host=document.createElement('div'),frame=document.createElement('div'),video=document.createElement('video'),controls=document.createElement('div'),status=document.createElement('div'),listeners=[];
   host.className='player-media-host';frame.className='native-local-frame';video.className='native-local-video';video.controls=false;video.playsInline=true;video.preload='metadata';video.tabIndex=0;video.setAttribute('playsinline','');video.setAttribute('aria-label','Локальное видео');controls.className='native-local-controls';controls.setAttribute('aria-label','Управление плеером');controls.innerHTML='<div class="native-local-transport"><button type="button" class="native-local-control native-local-seek native-local-back" aria-label="Назад на 5 секунд" title="Назад на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 9H4V3"></path><path d="M4 9a12 12 0 1 1-1.2 14"></path><text x="16" y="20">5</text></svg></button><button type="button" class="native-local-control native-local-play" aria-label="Воспроизвести" title="Воспроизвести"><span class="native-local-play-icon" aria-hidden="true"></span></button><button type="button" class="native-local-control native-local-seek native-local-forward" aria-label="Вперёд на 5 секунд" title="Вперёд на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M22 9h6V3"></path><path d="M28 9a12 12 0 1 0 1.2 14"></path><text x="16" y="20">5</text></svg></button></div><div class="native-local-bottom"><div class="native-local-bottom-row"><button type="button" class="native-local-control native-local-mute" aria-label="Выключить звук" title="Выключить звук">🔊</button><input class="native-local-range native-local-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Громкость"><span class="native-local-time-spacer"></span><button type="button" class="native-local-control native-local-fullscreen" aria-label="На весь экран" title="На весь экран">⛶</button></div><div class="native-local-progress-row"><span class="native-local-current">0:00</span><input class="native-local-range native-local-progress" type="range" min="0" max="0" step="0.1" value="0" aria-label="Позиция воспроизведения"><span class="native-local-duration">0:00</span></div></div>';status.className='native-local-status hidden';status.setAttribute('role','status');frame.append(video,controls);host.append(frame,status);$('#playerStage').replaceChildren(host);
@@ -2497,7 +2507,7 @@ class VidstackMediaBackend{
     this.listen(player,'can-play',ready);this.listen(player,'loaded-metadata',ready);this.listen(player,'playing',ready);
     host.replaceChildren(player);this.player=player;return true;
   }
-  attach(source){if(!this.player)throw new Error('Плеер не готов.');this.source=source;clearTimeout(this.loadTimer);this.loadTimer=setTimeout(()=>this.onError?.(new Error('Источник не ответил вовремя. Проверьте URL и CORS.')),15000);this.player.src=source.type?{src:source.src,type:source.type}:source.src}
+  attach(source,{torrent=false}={}){if(!this.player)throw new Error('Плеер не готов.');this.source=source;clearTimeout(this.loadTimer);this.loadTimer=torrent?0:setTimeout(()=>this.onError?.(new Error('Источник не ответил вовремя. Проверьте URL и CORS.')),15000);this.player.src=source.type?{src:source.src,type:source.type}:source.src}
   destroy(){
     this.lifecycle++;clearTimeout(this.loadTimer);this.loadTimer=0;this.layoutObserver?.disconnect();this.layoutObserver=null;const player=this.player;this.player=null;this.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){}});
     if(player){try{player.pause?.()}catch(_){}try{player.src=null}catch(_){}player.remove()}
@@ -2753,6 +2763,7 @@ async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosi
     status.className='player-opening';status.setAttribute('role','status');
     status.textContent=`Открываю ${target.title} · ${$('#playerSubtitle').textContent}`;
     $('#playerStage').append(status);
+    if(sourceRef.kind!=='local-file')b251CinemaOverlay(target,sourceRef,request,status);
   };
   showLoading();renderPlayerContentPanel(target,request);preparePlayerEpisodeNavigation(target,attempt);
   try{
@@ -2766,7 +2777,7 @@ async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosi
     const player=playerBackend.player;
     $('#playerStage').replaceChildren(host);
     startPlaybackProgressSession(target,player,request);
-    playerBackend.attach(source);
+    playerBackend.attach(source,{torrent:sourceRef.kind==='torrserver'});
     addLoadingOverlay();
     requestAnimationFrame(()=>{if(request===playerRequestToken&&playerBackend.player===player&&$('#modalBg').classList.contains('hidden'))player.focus({preventScroll:true})});
   }catch(err){
@@ -3848,7 +3859,7 @@ function openTechPanel(options={}){
 }
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
-  openModal(`<h2>ℹ️ О приложении</h2><p>Кино-менеджер v6 Beta 20</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
+  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 25.1</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
 }
 
 function addedItemFromTmdb(x){
@@ -4806,6 +4817,7 @@ function tvfixModalOpen(){const bg=document.getElementById('modalBg');return !!b
 function tvfixSetModalLock(open){
   if(open)tvxFreeze(true);
   document.documentElement.classList.toggle('tvfix-modal-lock',!!open);
+  document.documentElement.classList.toggle('b251-tv',rc7IsTV(navigator.userAgent,navigator.maxTouchPoints||0));
   if(!open)tvxFreeze(false);
   const modal=document.getElementById('modal');if(!modal)return;
   if(open){modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-label',modal.querySelector('h2')?.textContent||'Окно');}
@@ -5147,11 +5159,56 @@ function b25Ref(target,server,rows,torrent,file,gst,audio=null){
 }
 function b25Resolve(ref,target){const v=b25Refs.get(ref);if(!v||v.key!==playbackProgressKey(target)||v.server!==b25Server()||v.owner!==b25Owner())throw new PlaybackSourceUnavailable('Подключение TorrServer изменилось. Выберите источник заново.');return playbackSourceResolvers.get('user-url')(v.source)}
 function b25Watch(root,alive,stop){const modal=root.closest('#modalBg');let inactive=false;const o=new MutationObserver(()=>{if(!root.isConnected||modal?.classList.contains('hidden')){o.disconnect();stop();return}if(!alive()){if(!inactive){inactive=true;stop()}}else inactive=false});o.observe(document.body,{childList:true,subtree:true});if(modal)o.observe(modal,{attributes:true,attributeFilter:['class']});return o}
+'use strict';
+// Deadline policy: no fabricated percentages; monotonic clock, bounded wait.
+const B251Cinema=(()=>{
+  const IDLE=90000, LIMIT=300000;
+  const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
+  function begin(now){return {start:now,last:now,loaded:null,preloaded:null,seen:false}}
+  function update(state,metrics,now){
+    const loaded=num(metrics?.loaded_size),preloaded=num(metrics?.preloaded_bytes),size=num(metrics?.preload_size),speed=num(metrics?.download_speed);
+    const advanced=(loaded!==null&&(state.loaded===null?loaded>0:loaded>state.loaded))||(preloaded!==null&&(state.preloaded===null?preloaded>0:preloaded>state.preloaded));
+    const max=(a,b)=>a===null?b:b===null?a:Math.max(a,b);
+    const next={...state,last:advanced?now:state.last,loaded:max(state.loaded,loaded),preloaded:max(state.preloaded,preloaded),seen:state.seen||!!metrics};
+    return {state:next,percent:size>0&&preloaded!==null?Math.min(100,Math.floor(100*preloaded/size)):null,preloaded,size,speed};
+  }
+  function expired(state,now){return now-state.start>=LIMIT?'limit':now-state.last>=IDLE?'idle':null}
+  function poster(value){try{const u=new URL(value);return u.protocol==='https:'&&u.hostname==='image.tmdb.org'&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/t\/p\/(?:w\d+|original)\/[a-zA-Z0-9_.-]+\.(?:jpg|jpeg|png|webp)$/i.test(u.pathname)?u.href:''}catch(_){return ''}}
+  return Object.freeze({begin,update,expired,poster,IDLE,LIMIT});
+})();
+
+
+// Runtime only: never store torrent addresses or progress diagnostics.
+let b251Loading=null;
+function b251StopLoading(){const job=b251Loading;b251Loading=null;if(!job)return;clearTimeout(job.timer);job.ctl.abort();job.host.remove()}
+function b251CinemaOverlay(target,ref,request,host){
+  const torrent=ref.kind==='torrserver',v=torrent?b25Refs.get(ref):null;
+  b251StopLoading();host.classList.add('b251-cinema');host.replaceChildren();
+  const make=(tag,cls,txt)=>{const node=document.createElement(tag);node.className=cls;if(txt!==undefined)node.textContent=txt;return node};
+  const art=B251Cinema.poster(target.poster);if(art){const img=make('img','b251-poster');img.alt='';img.referrerPolicy='no-referrer';img.crossOrigin='anonymous';img.onerror=()=>{if(img.hasAttribute('crossorigin')){img.removeAttribute('crossorigin');img.src=art}else img.remove()};img.onload=()=>{try{const canvas=document.createElement('canvas');canvas.width=canvas.height=12;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,12,12);const data=ctx.getImageData(0,0,12,12).data;let best=null,score=-1;for(let i=0;i<data.length;i+=4){const c=[data[i],data[i+1],data[i+2]],hi=Math.max(...c),lo=Math.min(...c),s=(hi-lo)*(hi>90?1:0);if(s>score){best=c;score=s}}if(best&&score>20){const color='rgb('+best.map(n=>Math.round(n*.55+255*.45)).join(',')+')';host.style.setProperty('--b251-accent',color)}}catch(_){}};img.src=art;host.append(img)}
+  const content=make('div','b251-content'),kicker=make('small','b251-kicker','WATCHLIST · CINEMA'),title=make('div','b251-title',target.title||'Видео'),fill=make('span','b251-fill',target.title||'Видео');fill.setAttribute('aria-hidden','true');title.append(fill);
+  const sub=make('p','b251-sub',torrent?'Подготовка потока TorrServer…':'Открываю видео…'),bar=make('progress','b251-bar'),pct=make('p','b251-percent','Ожидаю данные'),stats=make('p','b251-stats',''),cancel=make('button','small-btn b251-cancel','Отменить');bar.max=100;bar.setAttribute('aria-label','Начальный буфер');cancel.type='button';cancel.onclick=()=>{if(request===playerRequestToken)backFromPlayer()};content.append(kicker,title,sub,bar,pct,stats,cancel);host.append(content);
+  const ctl=new AbortController(),job={host,ctl,timer:null,state:B251Cinema.begin(performance.now())};b251Loading=job;
+  const alive=()=>b251Loading===job&&!ctl.signal.aborted&&request===playerRequestToken&&playerAttempt?.phase==='loading'&&currentView==='player';
+  const mib=n=>n===null?'—':(n/1048576).toFixed(1)+' МиБ';
+  async function tick(){if(!alive())return;
+    if(v){try{const rows=await B25Torr.list(v.server,{signal:ctl.signal});if(!alive())return;const t=rows.find(x=>x.hash===v.torrent.hash);const m=B251Cinema.update(job.state,t?.metrics,performance.now());job.state=m.state;
+      if(m.percent===null){bar.removeAttribute('value');fill.style.clipPath='inset(100% 0 0 0)';pct.textContent='Ожидаю данные буфера'}else{bar.value=m.percent;fill.style.clipPath=`inset(${100-m.percent}% 0 0 0)`;pct.textContent=m.percent===100?'Буфер готов · ожидаю плеер':m.percent+'% · начальный буфер'}
+      stats.textContent=t?[m.preloaded!==null?mib(m.preloaded)+(m.size!==null?' / '+mib(m.size):''):'',m.speed!==null?(m.speed/1048576).toFixed(2)+' МиБ/с':'',t.seeds!==null?'Сиды: '+t.seeds:'',t.peers!==null?'Пиры: '+t.peers:''].filter(Boolean).join(' · '):'';
+      sub.textContent=t?'Подготовка потока TorrServer…':'Ожидаю раздачу на сервере…';
+    }catch(_){if(!alive())return;sub.textContent='Ожидаю статистику TorrServer…';bar.removeAttribute('value');fill.style.clipPath='inset(100% 0 0 0)';pct.textContent='Статистика временно недоступна';stats.textContent=''}
+    if(!alive())return;const reason=B251Cinema.expired(job.state,performance.now());if(reason){handlePlayerBackendError(request,new Error(reason==='idle'?'TorrServer не показал прогресс загрузки за 90 секунд. Проверьте раздачу и повторите.':'Подготовка TorrServer превысила 5 минут. Попробуйте другой источник.'));return}
+    job.timer=setTimeout(tick,2500);
+    }
+  }
+  if(v)tick();else if(torrent)handlePlayerBackendError(request,new Error('Источник TorrServer изменился. Выберите его заново.'));
+}
+
 function b25OpenSettings(backFn=()=>openTechPanel()){
-  openSubModal('TorrServer',`<p class="b16-muted">Каждое устройство настраивается отдельно. Для Android/TV с установленным TorrServe используйте localhost. На iPhone PWA не запускает TorrServer сама. Онлайн-режим не требует сервера.</p><label>Режим<select id="b25Mode"><option value="auto">Автоматический</option><option value="local">Локальный TorrServer</option><option value="home">Домашний сервер</option><option value="remote">Защищённый внешний сервер</option><option value="online">Только онлайн (без TorrServer)</option></select></label><button type="button" class="small-btn" id="b25SaveMode">Сохранить режим</button><p class="b16-muted">Авто проверяет только сохранённые серверы: локальный → домашний → внешний. При сбое доступна вкладка «Онлайн». Не переключает активное видео между серверами.</p><label>Настраиваемый сервер<select id="b25Slot"><option value="local">На этом устройстве</option><option value="home">Домашний</option><option value="remote">Внешний HTTPS</option></select></label><label>Адрес<input type="url" id="b25Address" autocomplete="off" spellcheck="false"></label><label><input type="checkbox" id="b25LanConsent"> Это мой доверенный сервер. Для внешнего адреса доступ ограничен приватной VPN/сетью; не открываю TorrServer публично.</label><div class="b25-actions"><button type="button" class="small-btn gold" id="b25Connect">Проверить и подключить</button><button type="button" class="small-btn" id="b25Disconnect">Удалить выбранный сервер</button></div><p id="b25SettingsStatus" role="status"></p><p class="b16-muted">Внешний сервер требует действительного HTTPS и сетевого ограничения доступа. Авторизация API паролем или токеном пока не поддерживается. Не отключайте защиту сервера.</p>`,backFn);
+  openSubModal('TorrServer',`<p class="b16-muted">Каждое устройство настраивается отдельно. Для Android/TV с установленным TorrServe используйте localhost. На iPhone PWA не запускает TorrServer сама. Онлайн-режим не требует сервера.</p><label>Режим<select id="b25Mode"><option value="auto">Автоматический</option><option value="local">Локальный TorrServer</option><option value="home">Домашний сервер</option><option value="remote">Защищённый внешний сервер</option><option value="online">Только онлайн (без TorrServer)</option></select></label><button type="button" class="small-btn" id="b25SaveMode">Сохранить режим</button><p class="b16-muted">Авто проверяет только сохранённые серверы: локальный → домашний → внешний. При сбое доступна вкладка «Онлайн». Не переключает активное видео между серверами.</p><label>Настраиваемый сервер<select id="b25Slot"><option value="local">На этом устройстве</option><option value="home">Домашний</option><option value="remote">Внешний HTTPS</option></select></label><label>Адрес<input type="url" id="b25Address" autocomplete="off" spellcheck="false"></label><label class="b251-consent"><input type="checkbox" id="b25LanConsent"> Это мой доверенный сервер. Для внешнего адреса доступ ограничен приватной VPN/сетью; не открываю TorrServer публично.</label><div class="b25-actions"><button type="button" class="small-btn gold" id="b25Connect">Проверить и подключить</button><button type="button" class="small-btn" id="b25Disconnect">Удалить выбранный сервер</button></div><p id="b25SettingsStatus" role="status"></p><p class="b16-muted">Внешний сервер требует действительного HTTPS и сетевого ограничения доступа. Авторизация API паролем или токеном пока не поддерживается. Не отключайте защиту сервера.</p>`,backFn);
   const input=$('#b25Address'),status=$('#b25SettingsStatus'),connect=$('#b25Connect'),disconnect=$('#b25Disconnect'),mode=$('#b25Mode'),slot=$('#b25Slot'),consent=$('#b25LanConsent');const initial=b25Profiles();mode.value=initial.mode;slot.value=initial.mode==='auto'?B25Profiles.slots.find(k=>initial[k])||'local':initial.mode==='online'?'local':initial.mode;
   let ctl=null;const owner=b25Owner(),alive=()=>input.isConnected&&!input.closest('#modalBg')?.classList.contains('hidden')&&b25Owner()===owner;const stop=()=>{ctl?.abort();ctl=null;connect.disabled=false};b25Watch(input,alive,stop);
-  function showSlot(){stop();const k=slot.value,p=b25Profiles();input.value=p[k]||(k==='local'?'http://127.0.0.1:8090':'');input.placeholder=k==='remote'?'https://…':k==='home'?'http://192.168.…:8090':'http://127.0.0.1:8090';consent.checked=false;consent.disabled=k==='local';status.textContent=p[k]?'Адрес сохранён. Нажмите для проверки.':'Не подключён.'}
+  function showSlot(){stop();const k=slot.value,p=b25Profiles();input.value=p[k]||(k==='local'?'http://127.0.0.1:8090':'');input.placeholder=k==='remote'?'https://…':k==='home'?'http://192.168.…:8090':'http://127.0.0.1:8090';consent.checked=false;consent.disabled=k==='local';consent.closest('label').hidden=k==='local';status.textContent=p[k]?'Адрес сохранён. Нажмите для проверки.':'Не подключён.'}
   showSlot();slot.onchange=showSlot;mode.onchange=stop;consent.onchange=stop;input.oninput=()=>{stop();consent.checked=false;status.textContent='Адрес изменён. Проверьте подключение.'};
   $('#b25SaveMode').onclick=()=>{stop();if(alive())status.textContent=b25SaveProfiles({...b25Profiles(),mode:mode.value})?'Режим сохранён.':'Не удалось сохранить режим.'};
   disconnect.onclick=()=>{stop();if(alive()){if(b25SaveProfiles({...b25Profiles(),[slot.value]:''})){showSlot();status.textContent='Сервер удалён.'}else status.textContent='Не удалось сохранить настройку.'}};
@@ -5177,7 +5234,15 @@ let b25CatalogMemory=null;
 function b25CatalogEntries(){return b25CatalogMemory?.owner===b25Owner()?b25CatalogMemory.rows:[]}
 function b25MountCatalog(target,pane,{snapshot,select,add,refresh,preload,cancelPoll}){
   const host=document.createElement('section');host.className='b25-catalog';host.innerHTML=`<h3>Раздачи для этого фильма / серии</h3><div class="b25-catalog-controls"><label>Качество<select class="b25-quality"><option value="any">Любое</option><option>360</option><option>480</option><option>720</option><option>1080</option><option>1440</option><option>2160</option></select></label><label>Сортировка<select class="b25-sort"><option value="ready">Готовые первыми</option><option value="quality">Качество</option><option value="size">Размер</option><option value="seeds">Подключённые сиды</option></select></label></div><div class="b25-matches"></div><button type="button" class="small-btn gold b25-quick" hidden>Смотреть найденный вариант</button><details><summary>Подключить каталог раздач</summary><p class="b16-muted">JSON с разрешённым контентом и точными TMDB ID. Содержимое хранится только до закрытия вкладки. HTTPS-каталог загружается по вашему нажатию без аккаунта и истории.</p><label>JSON-файл<input type="file" class="b25-catalog-file" accept=".json,application/json"></label><label>HTTPS JSON<input type="url" class="b25-catalog-url" autocomplete="off" placeholder="https://…/catalog.json"></label><div class="b25-actions"><button type="button" class="small-btn b25-catalog-load">Загрузить каталог</button><button type="button" class="small-btn b25-catalog-clear">Очистить импорт</button></div><p class="b25-catalog-status" role="status"></p></details><div class="b25-actions"><button type="button" class="small-btn b25-stats-toggle" aria-pressed="false">Обновлять статистику</button></div><div class="b25-stats" role="status"></div>`;
-  pane.querySelector('.b25-status').after(host);const q=s=>host.querySelector(s),root=q('.b25-matches'),quick=q('.b25-quick'),status=q('.b25-catalog-status'),stats=q('.b25-stats'),toggle=q('.b25-stats-toggle'),owner=b25Owner();let req=null,timer=null,polling=false;
+  pane.querySelector('.b25-status').after(host);const q=s=>pane.querySelector(s),root=q('.b25-matches'),quick=q('.b25-quick'),status=q('.b25-catalog-status'),stats=q('.b25-stats'),toggle=q('.b25-stats-toggle'),owner=b25Owner();let req=null,timer=null,polling=false;
+  const advanced=document.createElement('details');advanced.className='b251-advanced';const summary=document.createElement('summary');summary.textContent='Дополнительные параметры и локальные раздачи';advanced.append(summary);pane.append(advanced);
+  for(const node of [...pane.children])if(node!==host&&node!==advanced&&node!==pane.querySelector('legend')&&node!==pane.querySelector('.b25-status'))advanced.append(node);
+  // Keep the main matching cards and quick play visible; tuck quality and catalog controls away.
+  const controls=q('.b25-catalog-controls'),settings=document.createElement('details'),settingsSummary=document.createElement('summary');settingsSummary.textContent='Качество и сортировка';settings.append(settingsSummary,controls);root.after(settings);root.before(quick);
+  // Keep catalog connection and monitoring available without cluttering the first screen.
+  for(const node of [...host.children])if(node.matches('details,.b25-actions,.b25-stats')&&node!==settings)advanced.append(node);
+  // Settings remain reachable before opening advanced controls on an unconfigured device.
+  const settingsButton=pane.querySelector('.b25-settings'),refreshButton=pane.querySelector('.b25-refresh');if(settingsButton)advanced.before(settingsButton);if(refreshButton)advanced.before(refreshButton);
   const alive=()=>host.isConnected&&!pane.hidden&&!pane.closest('#modalBg')?.classList.contains('hidden')&&b25Owner()===owner;
   function stop(){cancelPoll();req?.abort();req=null;clearTimeout(timer);timer=null;polling=false;toggle.setAttribute('aria-pressed','false');toggle.textContent='Обновлять статистику'}
   b25Watch(host,alive,stop);
@@ -5852,7 +5917,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta25-torrent-candidate-6',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta251-cinema-candidate-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>
