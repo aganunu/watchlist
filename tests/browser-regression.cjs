@@ -926,6 +926,8 @@ async function main() {
       await page.keyboard.press('ArrowLeft');assert.equal(await page.locator('video').evaluate(video=>video.currentTime),0);
       assert.equal(await page.evaluate(()=>playbackProgressSession.checkpoint.currentTime),0);
       await page.keyboard.press('f');await page.locator('.native-local-pseudo-fullscreen').waitFor();
+      // This Companion branch still tests the RC shell, which reserves a short fullscreen Back guard.
+      await page.waitForFunction(()=>performance.now()-playerFullscreenExitedAt>=350);
       await page.keyboard.press('Escape');await page.locator('.native-local-pseudo-fullscreen').waitFor({state:'detached'});
       await page.locator('#playerChangeSource').focus();await page.keyboard.press('Enter');
       await page.locator('#playbackUrl').waitFor();await page.keyboard.press('Escape');
