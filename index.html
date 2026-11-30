@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta21-identity-1">
+<meta name="watchlist-build" content="beta21-plus-1">
 <title>Кино-менеджер v6 Beta 15</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -307,7 +307,7 @@ html.tvx-frozen body>main,html.tvx-frozen body>.desktop-side,html.tvx-frozen bod
 <section class="view" id="view-search">
   <h1 class="page-title">Поиск</h1><div class="page-sub">Глобальный каталог фильмов и сериалов TMDB.</div>
   <form class="search-wrap" id="globalSearchForm"><input id="search" placeholder="Найти фильм или сериал…" autocomplete="off"><button type="submit" class="filter-open">⌕ Найти</button></form>
-  <div class="b16-toolbar"><button type="button" class="small-btn" id="catalogDiscovery">Популярное и тренды TMDB</button></div>
+  <div class="b16-toolbar"><button type="button" class="small-btn" id="catalogDiscovery">Подборки TMDB</button></div>
   <div class="b16-history" id="b16GlobalHistory" hidden></div>
   <div class="filter-panel" id="searchFilters">
     <button class="chip active" data-search-type="all">Все</button><button class="chip" data-search-type="M">Фильмы</button><button class="chip" data-search-type="S">Сериалы</button><button class="chip" id="clearSearch">Очистить</button>
@@ -2687,11 +2687,11 @@ async function tmdbEdgeRequest(body,{signal=null}={}){
 let catalogDiscoveryRequest=null;
 const catalogDiscoveryCache=new Map();
 const catalogDiscoveryLimit=10;
-async function catalogDiscoveryList(media,list,page,signal){
-  const key=[media,list,page].join(':');
+async function catalogDiscoveryList(media,list,page,filters,signal){
+  const key=JSON.stringify([media,list,page,filters]);
   const cached=catalogDiscoveryCache.get(key);
   if(cached&&cached.expires>Date.now())return cached.data;
-  const result=await tmdbEdgeRequest({operation:'catalog/list',media,list,page},{signal});
+  const result=await tmdbEdgeRequest({operation:'catalog/list',media,list,page,...filters},{signal});
   if(!result||!Array.isArray(result.results))throw Error('catalog-unavailable');
   if(!signal.aborted){
     if(catalogDiscoveryCache.size>=24)catalogDiscoveryCache.delete(catalogDiscoveryCache.keys().next().value);
@@ -2702,12 +2702,16 @@ async function catalogDiscoveryList(media,list,page,signal){
 function openCatalogDiscovery(){
   const owner=organizerOwner();
   if(!owner||loadCloudRecoverySession()){
-    openModal('<h2>Популярное и тренды TMDB</h2><p>Войдите в аккаунт для доступа к подборкам каталога.</p>');
+    openModal('<h2>Подборки TMDB</h2><p>Войдите в аккаунт для доступа к подборкам каталога.</p>');
     return;
   }
-  openModal(`<h2>Популярное и тренды TMDB</h2><div class="b16-actions">
+  openModal(`<h2>Подборки TMDB</h2><div class="b16-actions">
     <label>Тип <select class="chip" id="catalogDiscoveryMedia"><option value="movie">Фильмы</option><option value="tv">Сериалы</option></select></label>
-    <label>Подборка <select class="chip" id="catalogDiscoveryList"><option value="popular">Популярное</option><option value="trending">Тренды недели</option></select></label>
+    <label>Подборка <select class="chip" id="catalogDiscoveryList"><option value="popular">Популярное</option><option value="trending">Тренды недели</option><option value="latest">Новинки</option><option value="upcoming">Предстоящие премьеры</option></select></label>
+    </div><div class="b16-actions hidden" id="catalogReleaseFilters">
+    <label>Жанр <select class="chip" id="catalogGenre"><option value="">Любой</option><option value="18">Драма</option><option value="35">Комедия</option><option value="80">Криминал</option><option value="99">Документальный</option><option value="9648">Детектив</option></select></label>
+    <label>Год <select class="chip" id="catalogYear"><option value="">Любой</option></select></label>
+    <label>Рейтинг TMDB от <select class="chip" id="catalogRating"><option value="">Любой</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option></select></label>
     </div><p class="b16-muted">Показываются позиции вне вашей библиотеки. Подборки TMDB не подтверждают доступность видео.</p>
     <p id="catalogDiscoveryStatus" role="status"></p><div class="b19-stack" id="catalogDiscoveryResults"></div>
     <div class="b16-actions"><button type="button" class="small-btn" id="catalogDiscoveryPrevious">Предыдущая</button>
@@ -2715,15 +2719,21 @@ function openCatalogDiscovery(){
     <button type="button" class="small-btn" id="catalogDiscoveryRetry" hidden>Повторить</button></div>`);
   const host=$('#catalogDiscoveryResults'),status=$('#catalogDiscoveryStatus'),media=$('#catalogDiscoveryMedia'),list=$('#catalogDiscoveryList');
   const prev=$('#catalogDiscoveryPrevious'),next=$('#catalogDiscoveryNext'),retry=$('#catalogDiscoveryRetry');
+  const releaseFilters=$('#catalogReleaseFilters'),genre=$('#catalogGenre'),year=$('#catalogYear'),rating=$('#catalogRating');
+  const nowYear=new Date().getUTCFullYear();
+  for(const value of [nowYear-1,nowYear,nowYear+1])year.add(new Option(String(value),String(value)));
   let page=1;
   const draw=async()=>{
     catalogDiscoveryRequest?.abort();
     const request=new AbortController();catalogDiscoveryRequest=request;
-    const kind=media.value,collection=list.value;
+    const kind=media.value,collection=list.value,releases=collection==='latest'||collection==='upcoming';
+    releaseFilters.classList.toggle("hidden",!releases);
+    const filters={};
+    if(releases)for(const [field,control] of [['genre',genre],['year',year],['min_rating',rating]])if(control.value)filters[field]=Number(control.value);
     const isCurrent=()=>host.isConnected&&!request.signal.aborted&&catalogDiscoveryRequest===request&&owner===organizerOwner()&&!loadCloudRecoverySession();
     status.textContent='Загрузка…';host.replaceChildren();retry.hidden=true;prev.disabled=next.disabled=true;
     try{
-      const response=await catalogDiscoveryList(kind,collection,page,request.signal);
+      const response=await catalogDiscoveryList(kind,collection,page,filters,request.signal);
       if(!isCurrent())return;
       const hidden=new Set(b20Read().hidden),seen=new Set();
       for(const result of response.results.slice(0,20)){
@@ -2732,8 +2742,10 @@ function openCatalogDiscovery(){
           findTmdbLibraryItem(kind,id)||hidden.has(lookup)||hidden.has(organizerResolveKey(lookup)))continue;
         seen.add(id);
         const button=document.createElement('button');button.type='button';button.className='small-btn';
-        const year=String(result.release_date||result.first_air_date||'').match(/^([0-9]{4})-/)?.[1];
-        button.textContent=title.slice(0,200)+(year?' · '+year:'');
+        const date=String(result.release_date||result.first_air_date||'').match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)?.[0];
+        const suffix=date?(releases?date.split('-').reverse().join('.'):date.slice(0,4)):'';
+        const releaseLabel=collection==='upcoming'?' · Дата премьеры по TMDB':'';
+        button.textContent=title.slice(0,200)+(suffix?' · '+suffix:'')+releaseLabel;
         button.onclick=()=>{if(isCurrent())openTmdbDetail(kind,id,{itemKey:'control:catalogDiscovery',triggerRole:'details'})};
         host.append(button);
       }
@@ -2748,7 +2760,7 @@ function openCatalogDiscovery(){
     if(isCurrent())prev.disabled=page<=1;
   };
   const reset=()=>{page=1;draw()};
-  media.onchange=list.onchange=reset;
+  media.onchange=list.onchange=genre.onchange=year.onchange=rating.onchange=reset;
   prev.onclick=()=>{page--;draw()};next.onclick=()=>{page++;draw()};retry.onclick=draw;
   draw();
 }
@@ -4844,7 +4856,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-identity-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-plus-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

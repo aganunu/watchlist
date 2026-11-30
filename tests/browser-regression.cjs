@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta21-identity-1';
+const BUILD_MARKER = 'beta21-plus-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -1531,6 +1531,31 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('Discovery release filters reset paging and label premieres as TMDB dates',async()=>{
+      const app=await openApp({pathName:'/#search',viewport:{width:390,height:844},normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      const calls=[];
+      try{
+        await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
+          const req=route.request().postDataJSON();calls.push(req);
+          const fixture={id:630,title:'Synthetic premiere',release_date:'2026-12-18'};
+          await route.fulfill({json:{total_pages:2,results:[fixture]}});
+        });
+        await page.locator('#catalogDiscovery').click();
+        await page.locator('#catalogDiscoveryList').selectOption('upcoming');
+        await page.getByRole('button',{name:/Synthetic premiere .*Дата премьеры по TMDB/}).waitFor();
+        await page.locator('#catalogDiscoveryNext').click();
+        await page.waitForFunction(()=>document.querySelector('#catalogDiscoveryStatus').textContent==='Страница 2');
+        await page.locator('#catalogGenre').selectOption('18');
+        await page.waitForFunction(()=>document.querySelector('#catalogDiscoveryStatus').textContent==='Страница 1');
+        await page.locator('#catalogRating').selectOption('7');
+        await page.waitForFunction(()=>document.querySelector('#catalogDiscoveryStatus').textContent==='Страница 1');
+        assert.deepEqual(calls.at(-1),{operation:'catalog/list',media:'movie',list:'upcoming',page:1,genre:18,min_rating:7});
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        await page.locator('#catalogDiscoveryList').selectOption('popular');
+        assert.equal(await page.locator('#catalogReleaseFilters').isVisible(),false);
+      }finally{await app.close()}
+    });
+
     await run('Organizer migrates legacy rows, preserves library identity, and exports only the active account',async()=>{
       const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
       try{
@@ -1821,7 +1846,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-identity-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-plus-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
