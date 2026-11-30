@@ -1,5 +1,11 @@
 # Lean physical acceptance
 
+## Beta 22 acceptance additions
+
+- On iPhone and TV, verify the detail artwork and resume CTA in both orientations, then navigate Discovery cards and return focus.
+- On physical TV, verify nested season Back, scroll and both keyboard modes.
+- With trusted Companion HTTPS, expire a source and confirm Retry keeps the position for the unchanged version. Confirm a replaced file requires explicit version selection.
+
 ## Beta 21+ acceptance additions
 
 - On iPhone and TV, check calendar focus, date labels and return to the same Home control, plus rename, duplicate preview and offline update.

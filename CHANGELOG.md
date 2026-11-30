@@ -1,5 +1,11 @@
 # Changelog
 
+## Beta 22 Media experience
+
+- Add on-demand external Discovery and related titles with local ranking.
+- Refresh detail artwork, ratings and episode resume.
+- Restore stacked Tonight dialogs and refresh signed Home Engine source URLs without switching media versions.
+
 ## Beta 21+ integration
 
 - Combine Identity, release discovery and modal focus under one PWA marker. Add editable display titles, a duplicate preview, a series release calendar and terminal CAS rejection handling.

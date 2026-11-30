@@ -1,5 +1,7 @@
 # Known issues and release gates
 
+Beta 22 personalised recommendations require useful local signals and TMDB access. The Edge budget is per isolate. The nested controller currently manages the Tonight series/season flow. JQuery or external modal code was not imported. Jellyfin credentials and playback integrations remain outside this build.
+
 The release calendar uses the existing TMDB next/last episode fields for up to 24 favourites and therefore omits series without dates or an identity. Unknown or contradictory duplicate IDs require correction first. Hosted SQL compatibility still needs verification before applying the guard.
 
 Hosted authenticated acceptance requires dedicated synthetic accounts. The merged feature set is available for automated acceptance. The public staging site is still on Beta 20.

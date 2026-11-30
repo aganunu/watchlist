@@ -10,6 +10,12 @@ type CatalogRequest = {
 }
 
 const RELEASE_GENRES = new Set([18, 35, 80, 99, 9648])
+const THEME_GENRES = {
+  movie: new Set([12, 16, 18, 27, 28, 35, 80, 99, 878, 9648, 10751]),
+  tv: new Set([16, 18, 35, 80, 99, 9648, 10751, 10759, 10765]),
+}
+type RelatedRequest = { operation: "catalog/related"; media: "movie" | "tv"; relation: "similar" | "recommendations"; id: number; page: number }
+type ThemeRequest = { operation: "catalog/theme"; media: "movie" | "tv"; genre: number; page: number; max_minutes?: number }
 
 const CATALOG_WINDOW_MS = 60_000
 const CATALOG_MAX_PER_ACCOUNT = 20
@@ -34,6 +40,8 @@ function spendCatalogBudget(userId: string) {
 
 type TmdbRequest =
   | CatalogRequest
+  | RelatedRequest
+  | ThemeRequest
   | { operation: "search/multi"; query: string }
   | { operation: "movie/details"; id: number }
   | { operation: "tv/details"; id: number }
@@ -66,6 +74,16 @@ async function authenticatedUser(request: Request) {
 }
 
 function tmdbPath(payload: TmdbRequest) {
+  if (payload.operation === "catalog/related") {
+    const params = new URLSearchParams({ language: "ru-RU", page: String(payload.page) })
+    return `/3/${payload.media}/${payload.id}/${payload.relation}?${params}`
+  }
+  if (payload.operation === "catalog/theme") {
+    const params = new URLSearchParams({ language: "ru-RU", page: String(payload.page),
+      with_genres: String(payload.genre), sort_by: "popularity.desc", include_adult: "false" })
+    if (payload.max_minutes) params.set("with_runtime.lte", String(payload.max_minutes))
+    return `/3/discover/${payload.media}?${params}`
+  }
   if (payload.operation === "catalog/list") {
     const params = new URLSearchParams({ language: "ru-RU", page: String(payload.page) })
     if (payload.list === "popular") return `/3/${payload.media}/popular?${params}`
@@ -100,6 +118,22 @@ function tmdbPath(payload: TmdbRequest) {
 function parseRequest(value: unknown): TmdbRequest | null {
   if (!value || typeof value !== "object") return null
   const payload = value as Record<string, unknown>
+  if ((payload.operation === "catalog/related" || payload.operation === "catalog/theme") &&
+      (payload.media === "movie" || payload.media === "tv") &&
+      typeof payload.page === "number" && Number.isInteger(payload.page) && payload.page >= 1 && payload.page <= 5) {
+    const {operation,media,page,id,relation,genre,max_minutes}=payload
+    if(operation==="catalog/related" && typeof id==="number" && Number.isSafeInteger(id) && id>0 &&
+       (relation==="similar" || relation==="recommendations") &&
+       Object.keys(payload).every(key=>["operation","media","page","id","relation"].includes(key))) {
+      return {operation,media,page,id,relation}
+    }
+    if(operation==="catalog/theme" && typeof genre==="number" && THEME_GENRES[media].has(genre) &&
+       (max_minutes===undefined || (media==="movie" && typeof max_minutes==="number" && [90,120,150].includes(max_minutes))) &&
+       Object.keys(payload).every(key=>["operation","media","page","genre","max_minutes"].includes(key))) {
+      return {operation,media,page,genre,max_minutes}
+    }
+    return null
+  }
   if (payload.operation === "catalog/list" && (payload.media === "movie" || payload.media === "tv") &&
       (payload.list === "popular" || payload.list === "trending" || payload.list === "latest" || payload.list === "upcoming") &&
       typeof payload.page === "number" && Number.isInteger(payload.page) && payload.page >= 1 && payload.page <= 10) {
@@ -143,7 +177,7 @@ Deno.serve(async (request) => {
     const path = payload && tmdbPath(payload)
     if (!payload || !path) return jsonResponse({ error: "Unsupported TMDB operation" }, 400)
 
-    if (payload.operation === "catalog/list" && !spendCatalogBudget(userId)) {
+    if (payload.operation.startsWith("catalog/") && !spendCatalogBudget(userId)) {
       return jsonResponse({ error: "Catalog rate limit" }, 429, { "Retry-After": "60" })
     }
 
@@ -155,6 +189,7 @@ Deno.serve(async (request) => {
 
     const upstream = await fetch(`https://api.themoviedb.org${path}`, {
       headers: { Authorization: `Bearer ${tmdbToken}`, accept: "application/json" },
+      signal: payload.operation.startsWith("catalog/") ? globalThis.AbortSignal?.timeout(10_000) : undefined,
     })
     if (!upstream.ok) {
       console.error("TMDB request failed", upstream.status)

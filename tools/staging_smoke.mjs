@@ -137,6 +137,14 @@ async function run() {
     const detail=await api('/functions/v1/tmdb',{method:'POST',token,payload:{operation:'tv/details',id:1399}});
     need(detail.status===200&&detail.body?.id===1399,'Hosted authenticated details failed.');
     passed('authenticated TMDB details, discovery and premieres');
+    for(const request of [
+      {operation:'catalog/related',media:'tv',relation:'similar',id:1399,page:1},
+      {operation:'catalog/theme',media:'movie',genre:35,page:1,max_minutes:120},
+    ]){
+      const result=await api('/functions/v1/tmdb',{method:'POST',token,payload:request});
+      need(result.status===200&&Array.isArray(result.body?.results),'Hosted personal Discovery '+request.operation+' failed (HTTP '+result.status+').');
+    }
+    passed('authenticated related and thematic discovery');
     const logout=await api('/auth/v1/logout?scope=local',{method:'POST',token});
     need([200,204].includes(logout.status),'Staging fixture logout failed.');
     const loggedOut=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',payload:{refresh_token:refreshed.body.refresh_token}});

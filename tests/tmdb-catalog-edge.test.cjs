@@ -84,3 +84,23 @@ test('release windows and filters build fixed TMDB Discover paths',async()=>{
   assert.equal(movie.searchParams.get('primary_release_date.gte'),'2026-09-01');
   assert.equal(movie.searchParams.get('sort_by'),'primary_release_date.desc');
 });
+
+test('related and thematic discovery validate a bounded allowlist before reaching TMDB',async()=>{
+  const edge=startEdge();
+  const related={operation:'catalog/related',media:'tv',relation:'similar',id:8,page:2};
+  const theme={operation:'catalog/theme',media:'movie',genre:35,page:1,max_minutes:120};
+  for(const invalid of [{...related,id:-1},{...related,page:6},{...related,relation:'https://example.test'},
+    {...related,history:[]},{...theme,genre:10765},{...theme,media:'tv'},{...theme,max_minutes:120.2}]){
+    assert.equal((await edge.request(invalid)).status,400);
+  }
+  assert.equal((await edge.request(related,null)).status,401);
+  assert.deepEqual(edge.upstream,[]);
+  assert.equal((await edge.request(related)).status,200);
+  assert.equal((await edge.request(theme)).status,200);
+  const [first,second]=edge.upstream.map(value=>new URL(value));
+  assert.equal(first.pathname,'/3/tv/8/similar');
+  assert.equal(first.searchParams.get('page'),'2');
+  assert.equal(second.pathname,'/3/discover/movie');
+  assert.equal(second.searchParams.get('with_genres'),'35');
+  assert.equal(second.searchParams.get('with_runtime.lte'),'120');
+});
