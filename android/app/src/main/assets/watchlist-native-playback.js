@@ -13,6 +13,9 @@
     location.href = 'watchlist-native://media?id=' + id;
     return true;
   };
+  window.watchlistNativeRequestJournal = () => {
+    if (window.watchlistNativeJournalOwner?.() && !pending) location.href = "watchlist-native://journal";
+  };
   window.watchlistNativeTake = id => {
     if (!pending || pending.id !== id || !pending.payload) return null;
     clearTimeout(pending.timer);

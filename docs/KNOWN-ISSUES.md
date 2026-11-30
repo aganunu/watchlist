@@ -1,5 +1,7 @@
 # Known issues and release gates
 
+Beta 30 Media3 requires same-origin HLS resources and rejects redirects. Media3 errors can fall back explicitly to the browser player. Hosted Auth and device-RPC acceptance are still pending. The LAN APK helper starts only on demand.
+
 Beta 29 browser control requires the scoped remote RPC in staging. The Android bridge reports a checkpoint on Activity return. Process-death recovery, hosted cloud checks and Android TV physical acceptance remain separate gates.
 
 Beta 22 personalised recommendations require useful local signals and TMDB access. The Edge budget is per isolate. The nested controller currently manages the Tonight series/season flow. JQuery or external modal code was not imported. Jellyfin credentials and playback integrations remain outside this build.

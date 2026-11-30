@@ -1,5 +1,7 @@
 # Android Native staging
 
+Beta 30 adds a bounded app-private journal with a five-second write cadence during playback plus flushes on pause, seek, background and completion. Records survive process death and WebView reload and are acknowledged only after the canonical state accepts them or already contains a newer position. The queue holds up to 48 sessions for seven days. Local and signed-in profiles are handled independently. Media URLs and authentication material are excluded.
+
 Beta 29 imports the local Beta 28 Alpha 3 application. It retains the Android TV rail, WebView keyboard, Media3 1.5.1, the staging origin and the package `io.github.aganunu.watchlistnative.staging`. Version code 29001 follows 28003. The Gradle 8.9 wrapper pins the distribution checksum and runs with JDK 17 or 21 and Android SDK Platform 35. Keep your existing signing configuration, as Android requires the same signer for an in-place update.
 
 ## Build and install
@@ -17,9 +19,11 @@ The canonical page resolves the selected source and resume position. Android rec
 
 Media3 reports readiness, duration, position and completion back to the originating request. The page checks its request and account before passing the checkpoint to its existing progress, viewing-event and CAS logic. Play/Pause, ±5-second seek, Retry and track selection use Media3 controls. On TV the system Back key exits playback and the normal UI keeps the existing rule for hiding the overlay Back button.
 
-The current checkpoint is retained during Activity recreation and Retry. Durable checkpoint delivery after killing the app before the result returns is pending. Phone control targets browser playback in this candidate. Android background remote control, a persistent device registry, authenticated staging SQL acceptance and an in-app APK updater need separate verification before release.
+The current checkpoint is retained during Activity recreation and Retry. Beta 30 can recover the last durable checkpoint after process termination. Up to one checkpoint interval can be lost while playing under ordinary conditions. Phone control targets browser playback in this candidate. Android background remote control, a persistent device registry, authenticated staging SQL acceptance and an in-app APK updater need separate verification before release.
 
 
 `python android/verify_update.py <sdk-build-tools-dir> <trusted-installed.apk> <candidate.apk>` validates the installed signer, package, strictly increasing version and verified candidate SHA-256 before sharing. This is a local update gate.
 
 An isolated API 37 emulator accepted a signed in-place update from Alpha 3 and retained an app-private test marker. Synthetic local MP4 and HLS advanced from 34 and 45 seconds in Media3. Their checkpoints survived a WebView reload.
+
+For Downloader, verify the APK against the currently installed build using the update verifier below. Then run `python tools/share_apk.py <verified.apk> <sha256> --bind <PC-LAN-IPv4>` and open the printed URL on the TV. The helper defaults to TCP port 8888 and stops after 15 minutes or Ctrl+C. It serves one file and leaves firewall settings intact. Confirm the update in Android Package Installer.

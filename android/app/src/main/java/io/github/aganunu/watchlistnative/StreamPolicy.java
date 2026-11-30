@@ -56,6 +56,24 @@ public final class StreamPolicy {
             return u.toASCIIString();
         }catch(Exception e){return null;}
     }
+    public static boolean mediaRequestAllowed(String source,String request) {
+        if(validatePlayback(source)==null||request==null||request.length()>8192||
+           request.indexOf('\\')>=0||request.codePoints().anyMatch(Character::isISOControl))return false;
+        try{
+            URI origin=URI.create(source), destination=URI.create(request);
+            if(destination.getHost()==null||destination.getRawUserInfo()!=null||destination.getRawFragment()!=null||
+               !origin.getScheme().equalsIgnoreCase(destination.getScheme())||
+               !origin.getHost().equalsIgnoreCase(destination.getHost())||port(origin)!=port(destination))return false;
+            if(!"http".equalsIgnoreCase(origin.getScheme()))return true;
+            if(source.equals(request))return true;
+            String path=destination.getRawPath();
+            return path!=null&&path.matches("/stream/(?:[a-zA-Z0-9_~-]+/)*[a-zA-Z0-9_~.-]+")&&
+                !path.endsWith("/.")&&!path.endsWith("/..");
+        }catch(IllegalArgumentException invalid){return false;}
+    }
+    private static int port(URI uri){
+        return uri.getPort()!=-1?uri.getPort():"https".equalsIgnoreCase(uri.getScheme())?443:80;
+    }
     public static String normalizeFormat(String value) {
         return "hls".equals(value)||"mp4".equals(value)||"webm".equals(value)?value:"auto";
     }

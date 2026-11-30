@@ -23,7 +23,6 @@ import androidx.media3.datasource.RawResourceDataSource;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
@@ -33,19 +32,24 @@ public final class PlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
     private TextView status;
-    private Button retry, back;
+    private Button retry, back, webFallback;
     private LinearLayout top;
     private boolean controllerVisible;
     private String stream, format;
     private boolean builtIn, tv;
     private long position, lastDuration;
-    private boolean ready, ended;
+    private boolean ready, ended, deliberate, journaled;
+    private long lastJournalWrite;
+    private PlaybackJournal playbackJournal;
+    private org.json.JSONObject journalTarget;
+    private String journalSession;
     private String mediaTitle, mediaLabel;
     private boolean playWhenReady=true, failed;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){@Override public void run(){
         if(player==null)return;
         checkpoint(false);
+        writeJournal(false);
         if(!failed && player.getPlaybackState()==Player.STATE_BUFFERING){
             long seconds=Math.max(0,player.getBufferedPosition()-player.getCurrentPosition())/1000;
             status.setText("Media3 · подготовка видео · буфер плеера: "+seconds+" с");status.setVisibility(View.VISIBLE);updateOverlay();
@@ -60,11 +64,19 @@ public final class PlayerActivity extends Activity {
         stream=builtIn?RawResourceDataSource.buildRawResourceUri(R.raw.watchlist_test).toString():StreamPolicy.validatePlayback(getIntent().getStringExtra("stream"));
         if(stream==null){finish();return;}
         position = Math.max(0,getIntent().getLongExtra("positionMs",0));
+        playbackJournal=new PlaybackJournal(this);
+        journalSession=getIntent().getStringExtra("checkpointSession");
+        try{
+            String raw=getIntent().getStringExtra("checkpoint");
+            if(raw!=null)journalTarget=PlaybackJournal.request(new org.json.JSONObject(raw));
+        }catch(org.json.JSONException ignored){}
+        deliberate=getIntent().getBooleanExtra("restart",false);
         mediaTitle=getIntent().getStringExtra("title");
         mediaLabel=getIntent().getStringExtra("label");
         if(state!=null){
             position=state.getLong("position");playWhenReady=state.getBoolean("playWhenReady",true);
             ready=state.getBoolean("ready");ended=state.getBoolean("ended");lastDuration=state.getLong("duration");
+            deliberate=state.getBoolean("deliberate",deliberate);journaled=state.getBoolean("journaled");
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
@@ -74,6 +86,8 @@ public final class PlayerActivity extends Activity {
         back=new Button(this);back.setText("Назад");back.setOnClickListener(v->finishWithProgress());top.addView(back);
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setText("Media3 · подключение");status.setPadding(12,0,12,0);top.addView(status,new LinearLayout.LayoutParams(0,-2,1));
         retry=new Button(this);retry.setText("Повторить");retry.setVisibility(View.GONE);retry.setOnClickListener(v->{release();initialize();});top.addView(retry);
+        webFallback=new Button(this);webFallback.setText("Веб-плеер");webFallback.setVisibility(View.GONE);
+        webFallback.setOnClickListener(v->finishPlayback(true));top.addView(webFallback);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);root.addView(top,lp);
         controllerVisible=view.isControllerFullyVisible();
         updateOverlay();
@@ -96,24 +110,27 @@ public final class PlayerActivity extends Activity {
     }
     private void initialize(){
         if(player!=null || stream==null)return;
-        failed=false;retry.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText(builtIn?"Media3 · встроенный MP4":StreamPolicy.validate(stream)!=null?"Media3 · локальный TorrServer":"Media3 · HTTPS");updateOverlay();
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setConnectTimeoutMs(25000).setReadTimeoutMs(StreamPolicy.validate(stream)!=null?120000:30000).setAllowCrossProtocolRedirects(false);
-        player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(5000).setSeekForwardIncrementMs(5000).setMediaSourceFactory(new DefaultMediaSourceFactory(builtIn?new DefaultDataSource.Factory(this,http):http)).build();
+        failed=false;retry.setVisibility(View.GONE);webFallback.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText(builtIn?"Media3 · встроенный MP4":StreamPolicy.validate(stream)!=null?"Media3 · локальный TorrServer":"Media3 · HTTPS");updateOverlay();
+        androidx.media3.datasource.DataSource.Factory data = builtIn ?
+            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(stream);
+        player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(5000).setSeekForwardIncrementMs(5000)
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(data)).build();
         view.setPlayer(player);
         player.addListener(new Player.Listener(){
             @Override public void onPlaybackStateChanged(int state){
                 if(failed)return;
-                if(state==Player.STATE_READY){ready=true;checkpoint(false);status.setVisibility(View.INVISIBLE);retry.setVisibility(View.GONE);}
+                if(state==Player.STATE_READY){ready=true;checkpoint(false);if(deliberate)writeJournal(true);status.setVisibility(View.INVISIBLE);retry.setVisibility(View.GONE);}
                 else if(state==Player.STATE_BUFFERING){status.setVisibility(View.VISIBLE);status.setText("Media3 · подготовка видео…");}
-                else if(state==Player.STATE_ENDED){ended=true;checkpoint(false);status.setVisibility(View.VISIBLE);status.setText("Просмотр завершён");}
+                else if(state==Player.STATE_ENDED){ended=true;checkpoint(false);writeJournal(true);status.setVisibility(View.VISIBLE);status.setText("Просмотр завершён");}
                 updateOverlay();
             }
             @Override public void onTracksChanged(Tracks tracks){view.setShowSubtitleButton(tracks.isTypeSupported(C.TRACK_TYPE_TEXT));}
+            @Override public void onIsPlayingChanged(boolean playing){if(!playing){checkpoint(false);writeJournal(true);}}
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition,int reason){
-                if(reason==Player.DISCONTINUITY_REASON_SEEK){ended=false;checkpoint(true);}
+                if(reason==Player.DISCONTINUITY_REASON_SEEK){ended=false;deliberate=true;checkpoint(true);writeJournal(true);}
             }
             @Override public void onPlayerError(PlaybackException error){
-                checkpoint(false);failed=true;status.setVisibility(View.VISIBLE);status.setText("Ошибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")"+(error.getCause()==null?"":" · "+error.getCause().getClass().getSimpleName()));retry.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
+                checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Ошибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")"+(error.getCause()==null?"":" · "+error.getCause().getClass().getSimpleName()));retry.setVisibility(View.VISIBLE);if(getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
             }
         });
         MediaItem.Builder media=new MediaItem.Builder().setUri(stream).setMediaMetadata(new MediaMetadata.Builder().setTitle(mediaTitle).setSubtitle(mediaLabel).build());
@@ -133,16 +150,25 @@ public final class PlayerActivity extends Activity {
         lastDuration=duration;
         if(time>0||deliberateSeek||position==0)position=Math.min(time,duration);
     }
-    private void finishWithProgress(){
+    private void writeJournal(boolean force){
+        long clock=android.os.SystemClock.elapsedRealtime();
+        if(!ready||journalTarget==null||lastDuration<=0||(!force&&clock-lastJournalWrite<5000))return;
+        journaled=playbackJournal.record(journalSession,journalTarget,position,lastDuration,ended,deliberate);
+        if(journaled)lastJournalWrite=clock;
+    }
+    private void finishWithProgress(){finishPlayback(false);}
+    private void finishPlayback(boolean fallback){
         checkpoint(false);
+        writeJournal(true);
         Intent result=new Intent().putExtra("positionMs",position).putExtra("durationMs",lastDuration)
-            .putExtra("ready",ready).putExtra("ended",ended);
+            .putExtra("ready",ready).putExtra("ended",ended).putExtra("journaled",journaled).putExtra("fallback",fallback);
         setResult(RESULT_OK,result);
         finish();
     }
     @Override public void onBackPressed(){finishWithProgress();}
     @Override protected void onStart(){super.onStart();initialize();}
+    @Override protected void onPause(){checkpoint(false);writeJournal(true);super.onPause();}
     @Override protected void onStop(){release();super.onStop();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);checkpoint(false);out.putLong("position",position);out.putBoolean("playWhenReady",player==null?playWhenReady:player.getPlayWhenReady());out.putBoolean("ready",ready);out.putBoolean("ended",ended);out.putLong("duration",lastDuration);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);checkpoint(false);out.putLong("position",position);out.putBoolean("playWhenReady",player==null?playWhenReady:player.getPlayWhenReady());out.putBoolean("ready",ready);out.putBoolean("ended",ended);out.putLong("duration",lastDuration);out.putBoolean("deliberate",deliberate);out.putBoolean("journaled",journaled);}
     @Override protected void onDestroy(){release();super.onDestroy();}
 }

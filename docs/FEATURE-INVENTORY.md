@@ -1,5 +1,7 @@
 # Feature inventory
 
+Beta 30 journals Media3 positions privately and replays the newest applicable checkpoints into the existing Watchlist state. Media3 constrains playlist, segment and key requests to the approved origin. The Downloader helper serves one verified APK.
+
 Beta 29 adds an opt-in same-account browser TV remote with approval, expiry and revocation, plus an Android Media3 hand-off to shared Watchlist progress. Beta 24–25.2 provider, queue, cinema and playback behavior remain in the integration history.
 
 ## Beta 22 additions
