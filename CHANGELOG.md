@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 21 Integration
+
+- Combine Organizer, Viewing Events, TMDB Discovery and Layout in one release candidate with a single PWA build marker.
+
 ## Beta 21 TMDB Discovery
 
 - Add paged Popular and Weekly Trends lists for movies and series, backed by authenticated, rate-limited Edge requests.

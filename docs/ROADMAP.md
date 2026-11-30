@@ -1,5 +1,7 @@
 # Roadmap
 
+The integrated Beta 21 candidate combines #31–35. Hosted acceptance and a compatible staging Edge version are release gates. Identity aliases and compatibility with older CAS writers are tracked separately from the integration.
+
 Popular and weekly trends form the first TMDB Discovery increment. Upcoming releases, calendar, related titles and recommendations beyond the library remain open.
 Home card sizing and list spacing are the first independent layout increment. Dialog stack and content-detail refinements remain separate.
 

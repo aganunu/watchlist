@@ -1,5 +1,11 @@
 # Lean physical acceptance
 
+## Beta 21 integration additions
+
+1. Update the installed iPhone PWA from Beta 20 with synthetic state. Check the offline shell, a retained queue and two dated viewings.
+2. At TV width, switch poster size, navigate Discovery into a detail card and verify Back and focus. Repeat the previously unresolved shelf-editor scroll test on the physical TV.
+3. On two synthetic accounts and isolated browser contexts, verify Organizer CAS, a conflict, account isolation, rewatch events and a one-use QR. Test Companion seek and expiry only with approved synthetic media.
+
 - Verify Popular and Weekly Trends on hosted staging after the matching Edge deploy. Check filtering, an expired account session and focus return from Detail on TV.
 - On TV and iPhone, change Home poster size and library spacing, exercise D-pad or touch, and verify the chosen sizes after restart.
 

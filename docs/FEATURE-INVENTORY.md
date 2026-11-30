@@ -1,5 +1,9 @@
 # Feature inventory
 
+## Beta 21 Integration
+
+The same build provides signed-in Organizer sync, rewatch events, external TMDB catalog discovery and local layout preferences. The Companion remains independently released.
+
 ## Beta 21 TMDB Discovery
 
 Global Search offers independent lists for Popular and Weekly Trends without changing the library search. The matching Edge operation is required.

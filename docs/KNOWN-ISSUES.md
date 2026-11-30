@@ -1,5 +1,7 @@
 # Known issues and release gates
 
+Hosted authenticated acceptance requires dedicated synthetic accounts. The merged feature set is available for automated acceptance. The public staging site is still on Beta 20.
+
 The TMDB Discovery Edge quota is per isolate. It does not provide a global project-wide cap and resets when the isolate restarts.
 
 The Organizer tombstones protect upgraded clients using CAS and stable record IDs. A pre-upgrade client explicitly replacing the entire snapshot can still remove an unknown field. The app keeps tombstones and does not garbage-collect them without a safe retention policy. Title/year edits and duplicate consolidation still need a general identity alias model.
