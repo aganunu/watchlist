@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta21-integration-1';
+const BUILD_MARKER = 'beta21-identity-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -1490,6 +1490,47 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('identity aliases preserve imported references and refuse cycles and conflicting TMDB identities',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      try{
+        const result=await page.evaluate(()=>{
+          const before={type:'S',title:'Current fixture',year:2019,tmdb_id:700,tmdb_type:'tv'};
+          const old={...before,title:'Older fixture'},older={...before,title:'First fixture'};
+          const id=idFor(before),oldId=idFor(old),olderId=idFor(older);
+          const owner=organizerOwner();
+          const local={addedItems:[before],notes:{[id]:'Current note'}};
+          const entry={kind:'episode',mediaType:'tv',identityKey:'tmdb:tv:700',libraryId:oldId,tmdbId:700,seasonNumber:1,episodeNumber:2,currentTime:33,duration:120,updatedAt:1234};
+          const inherited={addedItems:[old],watched:[oldId],pins:[olderId],ratings:{[olderId]:8},notes:{[olderId]:'Prior note'},
+            libraryAliases:{[olderId]:oldId},playbackProgress:{old:entry},
+            organizerV1:{...emptyOrganizer(owner),queue:{'r-old':{key:'library:'+olderId}},order:['r-old']}};
+          const merged=mergeWatchlistState(local,inherited);
+          const repeat=mergeWatchlistState(merged,inherited);
+          const cycle=identityAliases({[oldId]:olderId,[olderId]:oldId});
+          const collision={...before,tmdb_id:701};
+          const conflict=resolveThreeWayState({},local,{addedItems:[collision]});
+          state=attachOrganizerSnapshot(merged);rebuild();
+          const oldRoute=byId(olderId)?.title;
+          setIdentity(byId(id),{status:'confirmed',tmdb_id:702,tmdb_type:'tv'});
+          return {id,olderId,cycle,repeat:repeat.addedItems.length,oldRoute,conflict:conflict.ok,
+            watched:state.watched,pins:state.pins,ratings:state.ratings,notes:state.notes,queue:b20Read().queue,
+            progress:Object.values(state.playbackProgress)[0]};
+        });
+        assert.deepEqual(result.cycle,{});
+        assert.equal(result.conflict,false);
+        assert.equal(result.repeat,1);
+        assert.equal(result.oldRoute,'Current fixture');
+        assert.deepEqual(result.watched,[result.id]);
+        assert.deepEqual(result.pins,[result.id]);
+        assert.equal(result.ratings[result.id],8);
+        assert.equal(result.notes[result.id],'Current note');
+        assert.ok(Object.values(result.notes).includes('Prior note'));
+        assert.deepEqual(result.queue,['library:'+result.id]);
+        assert.equal(result.progress.libraryId,result.id);
+        assert.equal(result.progress.identityKey,'tmdb:tv:702');
+        assert.equal(result.progress.currentTime,33);
+      }finally{await app.close()}
+    });
+
     await run('Organizer migrates legacy rows, preserves library identity, and exports only the active account',async()=>{
       const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
       try{
@@ -1780,7 +1821,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-integration-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-identity-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
