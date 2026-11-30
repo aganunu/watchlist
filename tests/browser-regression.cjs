@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta22-media-1';
+const BUILD_MARKER = 'beta29-native-media-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -247,6 +247,310 @@ async function main() {
   }
 
   try {
+    // Beta 24 integrated regression cases. All external traffic uses synthetic fixtures.
+    await run('Beta 24 open movie from persisted string TMDB ID and resume in existing player', async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.evaluate(()=>{
+          window.openFilmTarget={...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny',year:2008};
+          fixtureSeed(openFilmTarget,34);openPlaybackSourceSetup(openFilmTarget);
+        });
+        await page.locator('#b24OnlinePane:visible').waitFor();
+        await page.getByText('Big Buck Bunny — открытый фильм',{exact:true}).click();
+        await page.locator('#playerResume').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('BigBuckBunny.mp4'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+        assert.match(await page.locator('#playerSubtitle').innerText(),/Blender Open Movie/);
+        assert.equal(await page.evaluate(()=>activePlaybackSourceRef.targetKey), 'movie|tmdb:movie:10378');
+      }finally{await app.close()}
+    });
+    for(const viewport of [{width:390,height:844},{width:1920,height:1080}]){
+      await run(`Beta 24 online episode variant switching, privacy and layout ${viewport.width}`,async()=>{
+        const app=await playerApp({viewport}),{page}=app;
+        const secret='https://media.example.test/episode.mp4?sig=beta24-fixture-private';
+        try{
+          await page.route('https://catalog.example.test/**',async route=>{
+            const u=new URL(route.request().url());
+            assert.equal(u.search,'?media=tv&tmdbId=8&season=1&episode=1');
+            await route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[{url:secret,format:'mp4',label:'Fixture MP4',quality:'1080p',audio:'Original'},{url:'https://media.example.test/episode.webm?sig=beta24-fixture-private',format:'webm',label:'Fixture WebM',quality:'720p',audio:'Original'}]})});
+          });
+          await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);fixtureSeed(fixtureEpisode,34);openPlaybackSourceSetup(fixtureEpisode)});
+          await page.getByText('Fixture MP4',{exact:true}).waitFor();
+          await page.locator('.b24-quality').selectOption('1080p');
+          assert.equal(await page.locator('.b24-online-results button').count(),1);
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+          await page.getByText('Fixture MP4',{exact:true}).click();await page.locator('#playerResume').click();
+          await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/mp4');
+          await page.evaluate(()=>{fixtureSignal('can-play');activePlayerElement().currentTime=55});
+          await page.locator('#playerChangeSource').click();await selectSourceTab(page,'online');
+          await page.getByText('Fixture WebM',{exact:true}).click();
+          await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/webm');
+          await page.evaluate(()=>fixtureSignal('can-play'));
+          assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),55);
+          assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([Object.values(localStorage),Object.values(sessionStorage),cloudPayload(),makeFullBackup(false),location.href])),/beta24-fixture-private/);
+        }finally{await app.close()}
+      });
+    }
+    await run('Beta 24 refuses mismatched and expired source references',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        const result=await page.evaluate(async()=>{
+          const ref={kind:'online-provider',targetKey:playbackProgressKey(fixtureEpisode),format:'mp4',url:'https://media.example.test/fixture.mp4',provider:'fixture'};
+          const refuse=async(r,t)=>{try{await resolvePlaybackSource(r,t);return false}catch(e){return e instanceof PlaybackSourceUnavailable}};
+          return [await refuse(ref,fixtureTarget),await refuse({...ref,expiresAt:1},fixtureEpisode),await refuse({...ref,url:'http://media.example.test/fixture.mp4'},fixtureEpisode)];
+        });assert.deepEqual(result,[true,true,true]);
+      }finally{await app.close()}
+    });
+    await run('Beta 24 settings center is device-local and survives reopening',async()=>{
+      const app=await openApp(),{page}=app;
+      try{
+        await page.evaluate(()=>openTechPanel());await page.locator('#b24ProviderCenter').click();
+        await page.locator('#b24CenterInput').fill('https://catalog.example.test/sources');await page.locator('#b24CenterAdd').click();
+        assert.equal(await page.locator('#b24CenterRows .b24-center-row').count(),1);
+        assert.deepEqual(await page.evaluate(()=>b24Endpoints()),['https://catalog.example.test/sources']);
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/catalog\.example\.test/);
+        await page.locator('#modalBack').click();await page.locator('#b24ProviderCenter').click();
+        assert.equal(await page.locator('#b24CenterRows .b24-center-row').count(),1);
+        await page.getByRole('button',{name:'Отключить',exact:true}).click();
+        assert.deepEqual(await page.evaluate(()=>b24Endpoints()),[]);
+      }finally{await app.close()}
+    });
+
+    // Beta 25: synthetic API only, no connection to real TorrServer.
+    const b25FixtureHash='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c';
+    const b25FixtureRows=[{hash:b25FixtureHash,title:'Big Buck Bunny',connected_seeders:2,active_peers:5,file_stats:[{id:2,path:'Big Buck Bunny/Big Buck Bunny.mp4',length:276134947},{id:1,path:'Big Buck Bunny.en.srt'}]}];
+    async function b25Mock(page){
+      const calls=[];
+      await page.route('http://127.0.0.1:8090/**',async route=>{
+        const req=route.request(),u=new URL(req.url());
+        const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type','access-control-allow-private-network':'true'};
+        if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+        calls.push({path:u.pathname,method:req.method(),body:req.postData()});
+        if(u.pathname==='/echo')return route.fulfill({headers,contentType:'text/plain',body:'MatriX.142.2'});
+        if(u.pathname==='/gst/echo')return route.fulfill({headers,contentType:'application/json',body:JSON.stringify({gstreamer:{available:true,works:true,version:'1.28.3'}})});
+        if(u.pathname==='/torrents'&&req.method()==='POST'&&req.postDataJSON().action==='list')return route.fulfill({headers,contentType:'application/json',body:JSON.stringify(b25FixtureRows)});
+        return route.fulfill({status:404,headers,body:'Unexpected fixture request'});
+      });
+      return calls;
+    }
+    await run('Beta 25 settings button Back and device-local connection',async()=>{
+      const app=await openApp(),{page}=app;
+      try{
+        const calls=await b25Mock(page);
+        await page.evaluate(()=>openTechPanel());await page.locator('#b25TorrSettings').click();
+        assert.equal(calls.length,0);
+        await page.locator('#b25Connect').click();await page.getByText('Подключён: MatriX.142.2.',{exact:false}).waitFor();
+        assert.equal(await page.evaluate(()=>b25Profiles().local),'http://127.0.0.1:8090');
+        assert.equal(calls.filter(c=>c.path==='/torrents').length,1);
+        await page.locator('#modalBack').click();await page.locator('#b25TorrSettings').waitFor();
+        await page.locator('#b25TorrSettings').click();assert.equal(await page.locator('#b25Address').inputValue(),'http://127.0.0.1:8090');
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/127\.0\.0\.1:8090/);
+      }finally{await app.close()}
+    });
+    for(const viewport of [{width:1280,height:720},{width:390,height:844},{width:1920,height:1080}]){
+      await run(`Beta 25 exact torrent MP4 resume, privacy and layout ${viewport.width}`,async()=>{
+        const app=await playerApp({viewport}),{page}=app;
+        try{
+          const calls=await b25Mock(page);
+          await page.evaluate(()=>{
+            b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
+            window.b25Target={...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny',year:2008};
+            fixtureSeed(b25Target,34);openPlaybackSourceSetup(b25Target);
+          });
+          await page.locator('#b25TorrentPane:visible').waitFor();await page.locator('.b25-quick').waitFor();
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+          await page.locator('.b25-quick').click();await page.locator('#playerResume').click();
+          await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('/stream/'));
+          await page.evaluate(()=>fixtureSignal('can-play'));
+          assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+          const src=await page.evaluate(()=>activePlayerElement().fixtureSource);const u=new URL(src.src);
+          assert.equal(src.type,'video/mp4');assert.equal(u.origin,'http://127.0.0.1:8090');assert.equal(u.searchParams.get('link'),b25FixtureHash);assert.equal(u.searchParams.get('index'),'2');
+          assert.match(await page.locator('#playerSubtitle').innerText(),/TorrServer/);
+          assert.ok(calls.filter(c=>c.path==='/torrents').length>=1);
+          assert.ok(calls.filter(c=>c.path==='/torrents').every(c=>JSON.parse(c.body).action==='list'));
+          assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([activePlaybackSourceRef,cloudPayload(),makeFullBackup(false),Object.values(localStorage),Object.values(sessionStorage)])),/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c/);
+          assert.equal(await page.evaluate(async()=>{try{await resolvePlaybackSource(activePlaybackSourceRef,fixtureEpisode);return false}catch(e){return e instanceof PlaybackSourceUnavailable}}),true);
+        }finally{await app.close()}
+      });
+    }
+    await run('Beta 25 online-only mode never contacts TorrServer during source selection',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        const calls=await b25Mock(page);
+        await page.evaluate(()=>{b25SaveProfiles({mode:'online',local:'http://127.0.0.1:8090'});openPlaybackSourceSetup(fixtureTarget)});
+        await selectSourceTab(page,'torrent');await page.waitForFunction(()=>document.querySelector('.b25-status')?.textContent.includes('В режиме «Только онлайн»'));
+        await page.locator('.b25-refresh').click();assert.equal(calls.length,0);
+        await chooseUrl(page,'https://media.example.test/online.mp4');await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/mp4');
+        assert.equal(calls.length,0);
+      }finally{await app.close()}
+    });
+
+    await run('Beta 25.1 torrent waits for real buffer, shows primary action and stops polling on ready',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        const calls=await b25Mock(page);
+        Object.assign(b25FixtureRows[0],{preloaded_bytes:20,preload_size:100,loaded_size:20,download_speed:1048576});
+        await page.evaluate(()=>{
+          b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
+          window.b251Target={...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny',year:2008};
+          fixtureSeed(b251Target,34);openPlaybackSourceSetup(b251Target);
+        });
+        await page.locator('.b25-quick').waitFor();
+        assert.equal(await page.locator('.b251-advanced').evaluate(e=>e.open),false);
+        assert.equal(await page.locator('.b25-quick').evaluate(e=>e.compareDocumentPosition(document.querySelector('.b25-matches'))&Node.DOCUMENT_POSITION_FOLLOWING),4);
+        await page.locator('.b25-quick').click();await page.locator('#playerResume').click();
+        await page.getByText('20% · начальный буфер',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>playerBackend.loadTimer),0);
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        await page.locator('.b251-cinema').waitFor({state:'detached'});
+        assert.equal(await page.evaluate(()=>b251Loading),null);
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+        const count=calls.length;await page.waitForTimeout(2800);assert.equal(calls.length,count);
+      }finally{for(const k of ['preloaded_bytes','preload_size','loaded_size','download_speed'])delete b25FixtureRows[0][k];await app.close()}
+    });
+
+    await run('Beta 25.2 explicit fresh play preloads selected file before Vidstack attach',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await b25Mock(page);const requests=[];
+        await page.route('http://127.0.0.1:8090/stream/**',async route=>{
+          const u=new URL(route.request().url());requests.push(u.href);
+          assert.equal(u.searchParams.get('link'),b25FixtureHash);assert.equal(u.searchParams.get('index'),'2');assert.ok(u.searchParams.has('preload'));
+          return route.fulfill({status:200,headers:{'access-control-allow-origin':'*'},contentType:'text/plain',body:'ok'});
+        });
+        await page.evaluate(()=>{b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});b16Save(B252_PLAYER_KEY,'vidstack');window.b252Target={...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny',year:2008};openPlaybackSourceSetup(b252Target)});
+        await page.locator('.b25-quick').waitFor();await page.locator('.b25-quick').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('/stream/'));
+        assert.equal(requests.length,1);await page.evaluate(()=>fixtureSignal('can-play'));await page.locator('.b251-cinema').waitFor({state:'detached'});
+      }finally{await app.close()}
+    });
+    await run('Beta 25.2 HTML5 direct remote video uses real media and preserves local settings privacy',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await b25Mock(page);let preloadCount=0,streamCount=0;
+        const bytes=Buffer.from('AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAQhbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAA0x0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAABAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAIAAABAAAAAALEbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAUABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAACb21pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAi9zdGJsAAAAv3N0c2QAAAAAAAAAAQAAAK9hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAQABIAAAASAAAAAAAAAABFUxhdmM2MS4xOS4xMDEgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANWF2Y0MBZAAK/+EAGGdkAAqs2UQmwEQAAAMABAAAAwBQPEiWWAEABmjr48siwP34+AAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAAPrAAAAAAAAAAYc3R0cwAAAAAAAAABAAAAFAAABAAAAAAUc3RzcwAAAAAAAAABAAAAAQAAAKhjdHRzAAAAAAAAABMAAAABAAAIAAAAAAEAABQAAAAAAQAACAAAAAABAAAAAAAAAAEAAAQAAAAAAQAAFAAAAAABAAAIAAAAAAEAAAAAAAAAAQAABAAAAAABAAAUAAAAAAEAAAgAAAAAAQAAAAAAAAABAAAEAAAAAAEAABQAAAAAAQAACAAAAAABAAAAAAAAAAEAAAQAAAAAAQAAEAAAAAACAAAEAAAAABxzdHNjAAAAAAAAAAEAAAABAAAAFAAAAAEAAABkc3RzegAAAAAAAAAAAAAAFAAAAt0AAAAOAAAADAAAAAwAAAAMAAAAFAAAAA4AAAAMAAAADAAAABQAAAAOAAAADAAAAAwAAAAUAAAADgAAAAwAAAAMAAAAFAAAAA4AAAAMAAAAFHN0Y28AAAAAAAAAAQAABFEAAABhdWR0YQAAAFltZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAACxpbHN0AAAAJKl0b28AAAAcZGF0YQAAAAEAAAAATGF2ZjYxLjcuMTAzAAAACGZyZWUAAAPzbWRhdAAAAq4GBf//qtxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjQgcjMxMDggMzFlMTlmOSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjMgLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0xIHJlZj0zIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDM6MHgxMTMgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTEgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0yIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MyBiX3B5cmFtaWQ9MiBiX2FkYXB0PTEgYl9iaWFzPTAgZGlyZWN0PTEgd2VpZ2h0Yj0xIG9wZW5fZ29wPTAgd2VpZ2h0cD0yIGtleWludD0yNTAga2V5aW50X21pbj0xMCBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTQwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAACdliIQAEf/+5+P8Cm18xHE6dhj699bXcqLo1x7YozakvH3bhD2xGf0AAAAKQZokbEEf/rUr7wAAAAhBnkJ4h38FvQAAAAgBnmF0Q38HfAAAAAgBnmNqQ38HfQAAABBBmmhJqEFomUwII//+tSvvAAAACkGehkURLDv/Bb0AAAAIAZ6ldEN/B30AAAAIAZ6nakN/B3wAAAAQQZqsSahBbJlMCCH//qpX3gAAAApBnspFFSw7/wW9AAAACAGe6XRDfwd8AAAACAGe62pDfwd8AAAAEEGa8EmoQWyZTAh///6pnTUAAAAKQZ8ORRUsO/8FvQAAAAgBny10Q38HfQAAAAgBny9qQ38HfAAAABBBmzNJqEFsmUwIb//+p4+IAAAACkGfUUUVLDf/B30AAAAIAZ9yakN/B3w=','base64');
+        await page.route('http://127.0.0.1:8090/stream/**',async route=>{
+          const u=new URL(route.request().url()),headers={'access-control-allow-origin':'*','accept-ranges':'bytes'};
+          if(u.searchParams.has('preload')){preloadCount++;return route.fulfill({status:200,headers,contentType:'text/plain',body:'ok'})}
+          streamCount++;assert.ok(u.searchParams.has('play'));
+          const range=route.request().headers().range?.match(/^bytes=(\d+)-(\d*)$/);
+          if(range){const start=Number(range[1]),end=Math.min(range[2]?Number(range[2]):bytes.length-1,bytes.length-1);if(start>end)return route.fulfill({status:416,headers:{...headers,'content-range':`bytes */${bytes.length}`}});return route.fulfill({status:206,headers:{...headers,'content-range':`bytes ${start}-${end}/${bytes.length}`},contentType:'video/mp4',body:bytes.subarray(start,end+1)})}
+          return route.fulfill({status:200,headers,contentType:'video/mp4',body:bytes});
+        });
+        await page.evaluate(()=>{b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});b16Save(B252_PLAYER_KEY,'html5');window.b252Target={...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny',year:2008};openPlaybackSourceSetup(b252Target)});
+        await page.locator('.b25-quick').waitFor();await page.locator('.b25-quick').click();
+        await page.waitForFunction(()=>nativeLocalFileSession?.video?.readyState>=2,{},{timeout:20000});
+        await page.locator('.b251-cinema').waitFor({state:'detached'});
+        assert.equal(await page.evaluate(()=>activePlayerElement().tagName),'VIDEO');assert.equal(preloadCount,1);assert.ok(streamCount>=1);
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c|watchlist_b252_player_mode/);
+        await page.evaluate(()=>backFromPlayer());assert.equal(await page.evaluate(()=>nativeLocalFileSession),null);
+      }finally{await app.close()}
+    });
+
+    await run('native handoff uses the same resume, completed event and owner-safe progress state',async()=>{
+      const app=await playerApp();
+      try{
+        const result=await app.page.evaluate(async()=>{
+          const url='https://media.example.test/video.mp4?signature=fixture';
+          const source={kind:'user-url',url,format:'mp4'},target=window.fixtureEpisode;
+          window.fixtureSeed(target,34);
+          let deliver,payload;
+          window.watchlistNativeOffer=(value,callback)=>{payload=value;deliver=callback;return true};
+          const play=()=>startPlayer(target,source,{mode:'resume',position:34});
+          await play();
+          const offered=payload.positionMs;
+          deliver({ready:true,positionMs:71000,durationMs:120000});
+          const progress=playbackProgressForTarget(target);
+          await play();const old=deliver;
+          ++playerRequestToken;
+          old({ready:true,positionMs:95000,durationMs:120000});
+          const stale=playbackProgressForTarget(target).currentTime;
+          await play();deliver({ready:false});
+          const failed=playbackProgressForTarget(target).currentTime;
+          await play();deliver({ready:true,ended:true,positionMs:120000,durationMs:120000});
+          return {offered,position:progress.currentTime,stale,failed,completed:playbackProgressForTarget(target).completed,private:JSON.stringify(cloudPayload()).includes(url)};
+        });
+        assert.deepEqual(result,{offered:34000,position:71,stale:71,failed:71,completed:true,private:false});
+      }finally{await app.close()}
+    });
+
+    await run('phone controls a separate TV browser only after receiver approval, with a selector-only QR',async()=>{
+      const {PGlite}=require('@electric-sql/pglite'),db=new PGlite(),user='00000000-0000-4000-a000-000000000001',normalSession=session({...USERS.normal,id:user});
+      const tv=await playerApp({normalSession,autoSync:false});
+      const phone=await openApp({normalSession,autoSync:false,viewport:{width:390,height:844}});
+      try{
+        await db.exec("create role authenticated; create role anon; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$");
+        await db.query("insert into auth.users values ($1)",[user]);
+        await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations/20261130123000_device_remote_control.sql'),'utf8'));
+        await db.exec('set role authenticated');
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]);
+        const requests=[];
+        for(const app of [tv,phone])await app.page.route('**/rest/v1/rpc/watchlist_remote_control',async route=>{
+          const {p_action,p_payload}=route.request().postDataJSON();requests.push({role:app===tv?'tv':'phone',action:p_action,payload:p_payload});
+          const rows=(await db.query('select public.watchlist_remote_control($1,$2) as result',[p_action,p_payload])).rows;
+          try{await route.fulfill({json:rows[0].result})}catch(error){if(!/abort|closed/i.test(error.message))throw error}
+        });
+        await tv.page.evaluate(()=>openDeviceRemotePanel());
+        await capturePairingQr(tv.page);
+        await tv.page.locator('#deviceRemoteCreate').click();
+        const code=tv.page.locator('#deviceRemoteCode');
+        await tv.page.locator('#deviceRemoteQr canvas').waitFor();
+        const url=await tv.page.evaluate(()=>window.fixtureQrPayload);
+        assert.equal(new URL(url).hash,'#tv-remote/'+await code.innerText());
+        assert.notEqual(await code.innerText(),await tv.page.evaluate(()=>deviceRemote.key));
+        await phone.page.goto(url);await phone.page.waitForFunction(()=>currentView==='profile');
+        assert.equal(new URL(phone.page.url()).hash,'#profile');
+        await phone.page.locator('#profileDeviceRemote').click();
+        await phone.page.locator('#deviceRemoteJoin').click();
+        await tv.page.locator('#deviceRemoteApprove').waitFor();
+        assert.equal(await phone.page.locator('[data-remote-command="seek"]').isVisible(),false);
+        await tv.page.locator('#deviceRemoteApprove').click();
+        await tv.page.locator('#modal .close').click();
+        await tv.page.evaluate(async()=>{
+          await startPlayer(window.fixtureTarget,{kind:'user-url',url:'https://media.example.test/synthetic.mp4',format:'mp4'});
+          const player=activePlayerElement();player.addEventListener('media-seek-request',e=>{player.currentTime=e.detail});
+          window.fixtureSignal('can-play',34);
+        });
+        await phone.page.locator('#deviceRemoteSeconds').fill('64');
+        await phone.page.locator('[data-remote-command="seek"]').click();
+        await tv.page.waitForFunction(()=>activePlayerElement()?.currentTime===64);
+        assert.match(await phone.page.locator('#deviceRemoteStatus').innerText(),/Подключено|Команда отправлена/);
+        assert.equal(requests.filter(x=>x.action==='send').length,1);
+        const stored=await phone.page.evaluate(()=>JSON.stringify({snapshot:cloudPayload(),storage:{...localStorage},session:{...sessionStorage}}));
+        const key=requests.find(x=>x.action==='send').payload.key;
+        assert.ok(!stored.includes(key));
+        await tv.page.evaluate(()=>storeCloudSession(null));
+        assert.equal(await tv.page.evaluate(()=>deviceRemote),null);
+        await phone.page.locator('#deviceRemoteRevoke').click();
+        await phone.page.getByText('Пульт отключён.',{exact:true}).waitFor();
+      }finally{
+        await Promise.all([tv.close(),phone.close()]);
+        await db.close();
+      }
+    });
+
+    await run('nested settings restore parent DOM, scroll and focus across rapid rerender and keyboard Back',async()=>{
+      const app=await openApp({viewport:{width:390,height:844}});
+      try{
+        await app.page.evaluate(()=>{showView('profile');openTechPanel();const target=document.querySelector('#b16HomeSettings');target.scrollIntoView();target.focus();window.fixtureParent=target;window.fixtureY=document.querySelector('#modal').scrollTop});
+        await app.page.keyboard.press('Enter');
+        await app.page.locator('#tvxShelfPage').waitFor();
+        await app.page.locator('#modal [data-b16-toggle]').first().click();
+        await app.page.locator('#modal [data-b16-toggle]').first().click();
+        assert.equal(await app.page.evaluate(()=>modalFrames.length),1);
+        await app.page.keyboard.press('Escape');
+        await app.page.waitForFunction(()=>document.activeElement===window.fixtureParent);
+        assert.equal(await app.page.evaluate(()=>document.querySelector('#modal').scrollTop),await app.page.evaluate(()=>window.fixtureY));
+        assert.equal(await app.page.evaluate(()=>modalFrames.length),0);
+        await app.page.locator('#tmdbTokenManage').click();
+        await app.page.locator('#tokenInput').waitFor();
+        await app.page.locator('#modalBack').click();
+        await app.page.locator('#tmdbTokenManage').waitFor();
+        assert.ok(await app.page.evaluate(()=>document.querySelector('#b16HomeSettings')===window.fixtureParent));
+      }finally{await app.close()}
+    });
+
     await run('app boots with the Beta 15 marker and no JavaScript errors', async () => {
       const app = await openApp();
       assert.equal(await app.page.locator('meta[name="watchlist-build"]').getAttribute('content'), BUILD_MARKER);
@@ -1452,7 +1756,13 @@ async function main() {
       });
       const result=await page.evaluate(async()=>{
         const results=await tmdbSearch('Тест импорта');
-        const added=await addTmdbSelection('movie',results.results[0].id,document.createElement('button'),{closeOnSuccess:false});
+        const button=document.createElement('button');
+        const rejected=await addTmdbSelection('movie',results.results[0].id,button,{closeOnSuccess:false});
+        if(rejected!==false)throw new Error('Detached add button must be rejected');
+        document.body.append(button);
+        let added;
+        try{added=await addTmdbSelection('movie',results.results[0].id,button,{closeOnSuccess:false});}
+        finally{button.remove();}
         const season=await tmdbSeasonDetails(8,1);
         fixtureSeed(fixtureTarget,42);
         return {added,season,backup:makeFullBackup(false)};
@@ -1492,7 +1802,11 @@ async function main() {
         await page.locator('#catalogDiscovery').click();
         const results=page.locator('#catalogDiscoveryResults');
         await results.getByRole('button',{name:'Movie fixture 1'}).waitFor();
-        assert.equal(await results.getByRole('button').count(),1);
+        const cards=results.locator('.b23-discovery-row');
+        assert.equal(await cards.count(),1);
+        assert.equal(await cards.getByRole('button',{name:'Movie fixture 1',exact:true}).count(),1);
+        assert.equal(await cards.getByRole('button',{name:'В список',exact:true}).count(),1);
+        assert.equal(await cards.getByRole('button',{name:'В очередь',exact:true}).count(),1);
         await page.locator('#catalogDiscoveryNext').click();
         await results.getByRole('button',{name:'Movie fixture 2'}).waitFor();
         await page.locator('#catalogDiscoveryPrevious').click();
@@ -2009,6 +2323,8 @@ async function main() {
         buildStaging(dir,'sb_publishable_isolated_fixture');
         await page.evaluate(key=>{const value=JSON.parse(localStorage.getItem(key));value.notes={onlyProd:'private'};localStorage.setItem(key,JSON.stringify(value))},STATE_KEY);
         const prod=await page.evaluate(key=>localStorage.getItem(key),STATE_KEY);
+        await page.evaluate(()=>b16Save(B24_PROVIDER_KEY,['https://production-fixture.example/sources']));
+        await page.evaluate(()=>b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'}));
         await page.route('**/watchlist-staging/**',async route=>{
           const name=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
           if(name==='staging-base.js')return route.fulfill({body:BASE_DOCUMENT,contentType:'text/javascript'});
@@ -2028,6 +2344,13 @@ async function main() {
         assert.equal(result.stageState.notes.onlyStage,'demo');
         assert.equal(result.stageState.notes.onlyProd,undefined);
         assert.equal(result.prod,prod);
+        assert.deepEqual(await page.evaluate(()=>b24Endpoints()),[]);
+        assert.equal(await page.evaluate(()=>b25Profiles().local),'');
+        await page.evaluate(()=>b25SaveProfiles({mode:'online'}));
+        assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('watchlist_b25_profiles')).mode),'local');
+        await page.evaluate(()=>b16Save(B24_PROVIDER_KEY,['https://stage-fixture.example/sources']));
+        assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('watchlist_b24_provider_endpoint'))),['https://production-fixture.example/sources']);
+        assert.deepEqual(await page.evaluate(()=>b24Endpoints()),['https://stage-fixture.example/sources']);
         const sw=fs.readFileSync(path.join(dir,'sw.js'),'utf8');
         assert.match(sw,/CACHE_PREFIX = 'staging-watchlist-beta15-'/);
         const manifest=JSON.parse(fs.readFileSync(path.join(dir,'manifest.webmanifest'),'utf8'));
@@ -2035,7 +2358,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});
@@ -2081,7 +2404,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta22-media-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta29-native-media-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

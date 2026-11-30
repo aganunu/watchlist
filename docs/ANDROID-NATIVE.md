@@ -1,0 +1,25 @@
+# Android Native staging
+
+Beta 29 imports the local Beta 28 Alpha 3 application. It retains the Android TV rail, WebView keyboard, Media3 1.5.1, the staging origin and the package `io.github.aganunu.watchlistnative.staging`. Version code 29001 follows 28003. The Gradle 8.9 wrapper pins the distribution checksum and runs with JDK 17 or 21 and Android SDK Platform 35. Keep your existing signing configuration, as Android requires the same signer for an in-place update.
+
+## Build and install
+
+1. Check out the exact candidate commit. Set `WATCHLIST_STAGING_PUBLISHABLE_KEY` locally to the publishable key for the verified staging project. The script reads the key from the environment.
+2. Run `python android/build_native.py <path-to-staging-base.js>` with the synthetic fixture from the separate staging repository. The script builds the canonical web shell, adds its source SHA, runs Gradle Wrapper and emits the APK path and SHA-256.
+3. Inspect package, version code and version name with Android SDK `aapt dump badging`. Run `apksigner verify --print-certs` against the installed-version APK and the candidate. Both certificate digests must match before installing through Android’s system package installer.
+4. On TV, transfer only the tested APK over USB or a temporary single-file LAN share, open the APK with a file manager or Downloader and confirm the update. Keep the installed app and its data in place.
+
+The embedded staging shell is served by an allowlisted WebView request at the original staging origin. This retains the existing staging storage namespace. The embedded shell registers no new Service Worker. When no bundle is included, the debug wrapper loads the already published staging web build. Browser staging remains independently publishable from the same canonical source.
+
+## Playback contract
+
+The canonical page resolves the selected source and resume position. Android receives a bounded runtime offer through a one-use request ID and starts its non-exported Media3 Activity. The ID contains no media URI. Java validates the exact staging page, source form and bounds. Local cleartext uses the existing scoped TorrServer loopback policy. HTTP media data sources cannot open local file or content URIs from a playlist.
+
+Media3 reports readiness, duration, position and completion back to the originating request. The page checks its request and account before passing the checkpoint to its existing progress, viewing-event and CAS logic. Play/Pause, ±5-second seek, Retry and track selection use Media3 controls. On TV the system Back key exits playback and the normal UI keeps the existing rule for hiding the overlay Back button.
+
+The current checkpoint is retained during Activity recreation and Retry. Durable checkpoint delivery after killing the app before the result returns is pending. Phone control targets browser playback in this candidate. Android background remote control, a persistent device registry, authenticated staging SQL acceptance and an in-app APK updater need separate verification before release.
+
+
+`python android/verify_update.py <sdk-build-tools-dir> <trusted-installed.apk> <candidate.apk>` validates the installed signer, package, strictly increasing version and verified candidate SHA-256 before sharing. This is a local update gate.
+
+An isolated API 37 emulator accepted a signed in-place update from Alpha 3 and retained an app-private test marker. Synthetic local MP4 and HLS advanced from 34 and 45 seconds in Media3. Their checkpoints survived a WebView reload.

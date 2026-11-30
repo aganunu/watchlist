@@ -47,3 +47,28 @@ test('isolated PostgREST enforces TTL, account isolation and one concurrent appr
   assert.deepEqual(consumed.flat(),[{iv:cipher.iv,ciphertext:cipher.ciphertext}]);
   assert.deepEqual(await call(alice,'DELETE',consume),[]);
 });
+test('isolated PostgREST approves one phone and consumes a command in exactly one concurrent poll',async()=>{
+  const remoteUrl=new URL('/rpc/watchlist_remote_control',url);
+  const rpc=async(user,action,payload={})=>{
+    const headers={'Content-Type':'application/json'};
+    if(user)headers.Authorization='Bearer '+jwt(user);
+    const response=await fetch(remoteUrl,{method:'POST',headers,body:JSON.stringify({p_action:action,p_payload:payload}),signal:AbortSignal.timeout(5000)});
+    assert.equal(response.status,user?200:401);
+    return response.json();
+  };
+  await rpc(null,'create');
+  const tv=await rpc(alice,'create');
+  assert.equal((await rpc(bob,'join',{id:tv.id})).status,'unavailable');
+  const phones=await Promise.all([rpc(alice,'join',{id:tv.id}),rpc(alice,'join',{id:tv.id})]);
+  assert.deepEqual(phones.map(x=>x.status).sort(),['pending','unavailable']);
+  const phone=phones.find(x=>x.status==='pending');
+  const sender={id:tv.id,key:phone.key};
+  const receiver={id:tv.id,key:tv.key,ready:true};
+  assert.equal((await rpc(alice,'send',{...sender,seq:1,command:'play'})).status,'pending');
+  assert.equal((await rpc(alice,'approve',receiver)).status,'approved');
+  assert.equal((await rpc(alice,'send',{...sender,seq:1,command:'play'})).status,'sent');
+  const polled=await Promise.all([rpc(alice,'poll',receiver),rpc(alice,'poll',receiver)]);
+  assert.deepEqual(polled.map(x=>x.command).filter(Boolean),[{name:'play'}]);
+  assert.equal((await rpc(alice,'revoke_own',{id:tv.id})).status,'revoked');
+  assert.equal((await rpc(alice,'status',sender)).status,'unavailable');
+});

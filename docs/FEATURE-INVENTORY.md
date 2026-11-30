@@ -1,5 +1,7 @@
 # Feature inventory
 
+Beta 29 adds an opt-in same-account browser TV remote with approval, expiry and revocation, plus an Android Media3 hand-off to shared Watchlist progress. Beta 24–25.2 provider, queue, cinema and playback behavior remain in the integration history.
+
 ## Beta 22 additions
 
 Home opens on-demand personalised and thematic Discovery. Detail can open related titles, display separate ratings, and resume the latest unfinished episode. Tonight seasons use layered dialogs. Retry can renew a signed URL for an unchanged paired Companion file.

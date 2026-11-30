@@ -12,7 +12,7 @@ const redirect = read('v6-beta15.html');
 const manifest = JSON.parse(read('manifest.webmanifest'));
 
 test('canonical shell contains the Beta 15 build marker and valid JavaScript', () => {
-  assert.match(html, /name="watchlist-build"\s+content="beta22-media-1"/);
+  assert.match(html, /name="watchlist-build"\s+content="beta29-native-media-1"/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'inline application script is present');
   assert.doesNotThrow(() => new Function(script[1]));
@@ -26,8 +26,8 @@ test('manifest keeps the installed PWA identity', () => {
 });
 
 test('service worker validates the canonical shell before caching it', () => {
-  assert.match(sw, /const CACHE = 'watchlist-beta22-media-1'/);
-  assert.match(sw, /const BUILD_MARKER = 'beta22-media-1'/);
+  assert.match(sw, /const CACHE = 'watchlist-beta29-native-media-1'/);
+  assert.match(sw, /const BUILD_MARKER = 'beta29-native-media-1'/);
   assert.match(sw, /responseHasCurrentBuild\(canonical\)/);
   assert.match(sw, /throw new Error\(`Canonical shell is missing build marker/);
   assert.match(sw, /response\.ok && isCanonical && await responseHasCurrentBuild\(response\)/);
@@ -123,4 +123,15 @@ test('auto sync uses revision CAS, foreground polling, lease and recovery isolat
   assert.match(html, /CLOUD_LEASE_KEY='watchlist_supabase_sync_lease'/);
   assert.match(html, /if\(loadCloudRecoverySession\(\)\)\{if\(manual\)openCloudPasswordRecovery\(\);return false\}/);
   assert.doesNotMatch(html, /BroadcastChannel|postgres_changes|realtime\.channel/);
+});
+
+
+test('Beta 23 experience module preserves UTF-8 labels', () => {
+  assert.ok(html.includes("if(!it){host.hidden=true;delete host.dataset.itemId;return}host.dataset.itemId=idFor(it);$('#b23PreviewTitle').textContent=it.title||'Без названия';"));
+  assert.ok(html.includes("const r=b16Rating(ratingOf(it)),personal=b20Rating(it),runtime=b16Duration(it),facts=[it.type==='S'?'Сериал':'Фильм',it.year,r===null?'':`${b16Rating(it.tmdb_rating)!==null?'TMDB':'Рейтинг каталога'} ${r.toFixed(1)}`,personal===null?'':`Моя оценка ${personal}/10`,runtime===null?'':`${runtime} мин`,...(b16Genres(it).slice(0,3))].filter(Boolean);"));
+  assert.ok(html.includes("$('#b23PreviewFacts').textContent=facts.join(' · ');$('#b23PreviewDesc').textContent=String(it.desc||'Описание пока отсутствует.').slice(0,420);const next=it.type==='S'?b20NextEpisode(b17SeasonList(it),b23CEpisodeLookup(it)):null;$('#b23PreviewState').textContent=isWatched(it)?'Просмотрено':next?.kind==='episode'?'Следующая непросмотренная: '+episodeCode(next.season,next.episode):next?.kind==='complete'?'Все известные серии отмечены':'Не просмотрено';"));
+  assert.ok(html.includes("function b23CSetupSettings(){const status=$('#watchlistLayoutStatus');for(const [id,key] of [['b23PreviewEnabled','preview'],['b23LightMode','light']]){const el=document.getElementById(id);if(!el)continue;el.checked=b23CLayout()[key];el.onchange=()=>{const next={...b23CLayout(),[key]:el.checked};if(!b16Save('watchlist_b23_experience',next)){el.checked=b23CLayout()[key];status.textContent='Не удалось сохранить настройку.';return}b23CApplyLayout();b23CRefreshPreview()}}}"));
+  assert.ok(html.includes("function b23CDetailProgress(it){if(!it||it.type!=='S')return '';const rows=b23CSeasonProgress(b17SeasonList(it),b23CEpisodeLookup(it));if(!rows.length)return '';const known=rows.filter(x=>x.total!==null),total=known.reduce((n,x)=>n+x.total,0),watched=known.reduce((n,x)=>n+x.watched,0);if(!total)return '<p class=\"detail-viewing-note\">Число серий пока неизвестно.</p>';return `<div class=\"b23c-series-progress\"><b>Отмечено ${watched} из ${total} известных серий</b>${known.length!==rows.length?'<small>Часть сезонов без данных о числе серий.</small>':''}<progress max=\"${total}\" value=\"${watched}\" aria-label=\"Отмечено ${watched} из ${total} известных серий\"></progress><details><summary>По сезонам</summary>${rows.map(x=>`<div>Сезон ${x.season}: ${x.total===null?'число серий неизвестно':`${x.watched} / ${x.total}`}</div>`).join('')}</details></div>`}"));
+  assert.ok(html.includes("function b23DHideButton(row,key,owner,active,onHide){const button=document.createElement('button');button.type='button';button.className='small-btn';button.textContent='Не интересует';const status=document.createElement('small');status.setAttribute('role','status');row.append(button,status);button.onclick=()=>{if(!active()||!row.isConnected)return;if(b23DHide(key,owner)){onHide();const next=row.nextElementSibling?.querySelector('button')||row.previousElementSibling?.querySelector('button')||$('#externalDiscoveryResetHidden')||$('#externalDiscoveryMore');row.remove();if(next)focusTvElement(next)}else status.textContent='Не удалось скрыть карточку.'};return row}"));
+  assert.ok(html.includes("function b23ESetupPreference(){const el=$('#b23SourcePreference');if(!el)return;el.value=b23EFormatPreference();el.onchange=()=>{if(!b16Save('watchlist_b23_source_format',el.value)){el.value=b23EFormatPreference();$('#watchlistLayoutStatus').textContent='Не удалось сохранить предпочтение источника.'}}}"));
 });

@@ -1,5 +1,7 @@
 # Roadmap
 
+Next gates are signed APK update acceptance, Media3 process-death checkpoints, native phone control, staging hosted SQL/Auth tests, and a verified device registry. Keep the existing browser Player v2 and Companion lifecycle.
+
 Beta 22 delivers opt-in external recommendations and the first managed nested dialog. Remaining work includes migration of legacy modal flows, device trust/command expiry, a verified Jellyfin adapter and playback track/quality compatibility across physical devices.
 
 The combined Beta 21+ candidate is the base for further work. The remaining priorities are hosted release assurance, external personalised recommendations and related titles, the full dialog stack, and incremental Companion indexing.
