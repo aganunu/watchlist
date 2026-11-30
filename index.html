@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta29-native-media-1">
-<title>Watchlist Beta 29</title>
+<meta name="watchlist-build" content="beta30-native-playback-1">
+<title>Watchlist Beta 30</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -797,6 +797,7 @@ function storeCloudSession(value){
   cloudSession=normalizeCloudSession(value);
   if(cloudSession)localStorage.setItem(CLOUD_SESSION_KEY,JSON.stringify(cloudSession));else localStorage.removeItem(CLOUD_SESSION_KEY);
   checkHomeEnginePairingAccount();
+  window.watchlistNativeRequestJournal?.();
   renderSyncCard();
 }
 function loadCloudMeta(){const value=readStoredJSON(CLOUD_SYNC_KEY);return isPlainObject(value)?value:{}}
@@ -1968,11 +1969,11 @@ function persistPlaybackProgress({force=false,ended=false}={}){
   if(!snapshot||!force&&now-session.lastStoredAt<PLAYBACK_SAVE_THROTTLE_MS)return false;
   return storePlaybackCheckpoint(session,snapshot,{force,ended,now});
 }
-function storePlaybackCheckpoint(session,snapshot,{force=false,ended=false,now=Date.now()}={}){
+function storePlaybackCheckpoint(session,snapshot,{force=false,ended=false,now=Date.now(),recordedAt=now,allowSmall=false}={}){
   const completed=isPlaybackProgressComplete(snapshot.currentTime,snapshot.duration,{ended:ended||session.finished}),key=session.key;
-  if(snapshot.currentTime<playbackResumeMinimum(snapshot.duration)&&!completed)return false;
+  if(!allowSmall&&snapshot.currentTime<playbackResumeMinimum(snapshot.duration)&&!completed)return false;
   const previous=normalizePlaybackProgress(state)[key];if(force&&previous&&Math.abs(previous.currentTime-snapshot.currentTime)<.5&&Math.abs(previous.duration-snapshot.duration)<.5&&previous.completed===completed&&now-previous.updatedAt<1200)return false;
-  state.playbackProgress[key]=playbackProgressEntry(session.target,snapshot.currentTime,snapshot.duration,{completed});session.lastStoredAt=now;session.completed=completed;if(completed&&!previous?.completed)b17RecordCompletion(session.target);saveState({origin:SYNC_ORIGINS.PLAYBACK,reason:'playback-progress'});renderContinueWatching();if(completed&&!previous?.completed){updateStats();b16RenderHome()}updatePlayerEpisodeProgress();return true;
+  state.playbackProgress[key]={...playbackProgressEntry(session.target,snapshot.currentTime,snapshot.duration,{completed}),updatedAt:recordedAt};session.lastStoredAt=now;session.completed=completed;if(completed&&!previous?.completed)b17RecordCompletion(session.target);saveState({origin:SYNC_ORIGINS.PLAYBACK,reason:'playback-progress'});renderContinueWatching();if(completed&&!previous?.completed){updateStats();b16RenderHome()}updatePlayerEpisodeProgress();return true;
 }
 function clearPlayerTargetProgress(key,reason){
   const progress=normalizePlaybackProgress(state);
@@ -2947,16 +2948,51 @@ function setPlayerHeader(target,label){
 }
 function capturePlayerOrigin(){if(currentView!=='detail')return;const focus=document.activeElement;pendingPlayerOrigin={sourceView:'detail',scrollY:tvxPageY(),focusId:focus?.id||'detailPlay',descriptor:activeDetailDescriptor?Object.assign({},activeDetailDescriptor):null}}
 function capturePlayerNavigation(){if(playerNavState)return;if(pendingPlayerOrigin){playerNavState=Object.assign({},pendingPlayerOrigin);return}if(currentView==='detail')capturePlayerOrigin();playerNavState=pendingPlayerOrigin?Object.assign({},pendingPlayerOrigin):null}
+function nativePlaybackOwner(){
+  if(!appRouteReady||loadCloudRecoverySession())return null;
+  const account=organizerOwner();
+  if((loadCloudSession()?.user?.id||'')!==account)return null;
+  return account?'account:'+account:'local';
+}
+window.watchlistNativeJournalOwner=nativePlaybackOwner;
+window.watchlistNativeApplyCheckpoints=rows=>{
+  const owner=nativePlaybackOwner(),acks=[];
+  if(!owner||!Array.isArray(rows))return acks;
+  for(const row of rows.slice(0,48)){
+    if(row?.owner!==owner||owner!==nativePlaybackOwner()||!/^[0-9a-f]{32}$/.test(row.session)||!Number.isSafeInteger(row.revision)||row.revision<1)continue;
+    const {recordedAt,positionMs,durationMs}=row;
+    if(!Number.isSafeInteger(recordedAt)||recordedAt<=0||recordedAt>Date.now()+60000||
+       !Number.isSafeInteger(positionMs)||positionMs<0||!Number.isSafeInteger(durationMs)||durationMs<=0)continue;
+    const raw=row.target,id=raw?.identityKey;
+    if(typeof id!=='string'||(!id.startsWith('library:')&&!/^tmdb:(tv|movie):[1-9]\d*$/.test(id)))continue;
+    const target={...raw,...(id.startsWith('library:')?{libraryId:id.slice(8)}:{})},key=playbackProgressKey(target);
+    const currentTime=Math.min(positionMs,durationMs)/1000,duration=durationMs/1000;
+    const disk=readStoredJSON(STORAGE_KEY);
+    const fromDisk=normalizePlaybackProgress({playbackProgress:disk?.playbackProgress})[key],previous=playbackProgressForTarget(target);
+    const newest=Math.max(fromDisk?.updatedAt||0,previous?.updatedAt||0);
+    if(recordedAt>newest&&(row.deliberate===true||row.ended===true||currentTime>=playbackResumeMinimum(duration))){
+      const previousState=cloneJSON(state);
+      const library=b17TargetItem(target);
+      const tmdb=target.tmdbId&&addDetailsCache.get(tmdbDetailsCacheKey(target.mediaType,target.tmdbId));
+      Object.assign(target,{title:library?.title||previous?.title||tmdb?.title||tmdb?.name||(target.kind==='episode'?'Сериал':'Фильм'),
+        poster:library?posterOf(library):previous?.poster||'',year:library?.year||previous?.year||'',episodeTitle:previous?.episodeTitle||''});
+      try{storePlaybackCheckpoint({key,target},{currentTime,duration},{ended:row.ended===true,
+        recordedAt,allowSmall:row.deliberate===true})}catch(_){state=previousState;continue}
+    }
+    acks.push({session:row.session,revision:row.revision});
+  }
+  return acks;
+};
 function offerNativePlayback(source,target,attempt,options){
   if(options.skipNative||typeof window.watchlistNativeOffer!=='function'||!source.src)return false;
   const owner=organizerOwner(),request=attempt.request,sourceRef=activePlaybackSourceRef;
   const startAt=attempt.recoveryPosition??(attempt.decision.mode==='resume'?attempt.decision.position:0);
   const format=source.type==='application/x-mpegurl'||source.kind==='hls'?'hls':source.type==='video/mp4'?'mp4':source.type==='video/webm'?'webm':'auto';
-  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000)},reply=>{
+  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000),owner:nativePlaybackOwner(),target:{kind:target.kind,identityKey:target.identityKey,tmdbId:target.tmdbId,seasonNumber:target.seasonNumber,episodeNumber:target.episodeNumber},restart:attempt.decision.mode==='restart'&&attempt.recoveryPosition==null},reply=>{
     if(request!==playerRequestToken||currentView!=='player'||owner!==organizerOwner())return;
-    if(reply.fallback){startPlayer(target,sourceRef,attempt.decision,attempt.recoveryPosition,{...options,skipNative:true,prepared:sourceRef.kind==='torrserver'});return}
+    if(reply.fallback){const position=reply.ready&&Number.isFinite(reply.positionMs)&&reply.positionMs>=0?reply.positionMs/1000:attempt.recoveryPosition;startPlayer(target,sourceRef,attempt.decision,position,{...options,skipNative:true,prepared:sourceRef.kind==='torrserver'});return}
     const key=playbackProgressKey(target);
-    if(reply.ready&&key&&Number.isFinite(reply.positionMs)&&Number.isFinite(reply.durationMs)&&reply.durationMs>0&&reply.positionMs>=0){
+    if(!reply.journaled&&reply.ready&&key&&Number.isFinite(reply.positionMs)&&Number.isFinite(reply.durationMs)&&reply.durationMs>0&&reply.positionMs>=0){
       if(attempt.recoveryPosition==null&&attempt.decision.mode==='restart'&&!attempt.decision.applied){
         clearPlayerTargetProgress(key,'playback-restart');attempt.decision.applied=true;
       }
@@ -4684,7 +4720,7 @@ $$('[data-type]').forEach(b=>b.onclick=()=>{$$('[data-type]').forEach(x=>x.class
 $$('[data-state]').forEach(b=>b.onclick=()=>{const was=b.classList.contains('active');$$('[data-state]').forEach(x=>x.classList.remove('active'));stateFilter=was?'all':b.dataset.state;if(!was)b.classList.add('active');applyFilters()});
 $$('[data-search-type]').forEach(b=>b.onclick=()=>{$$('[data-search-type]').forEach(x=>x.classList.remove('active'));b.classList.add('active');searchType=b.dataset.searchType;renderSearch()});
 $$('[data-state-go]').forEach(b=>b.addEventListener('click',()=>{stateFilter=b.dataset.stateGo||'all';showView('list');$$('[data-state]').forEach(x=>x.classList.toggle('active',x.dataset.state===stateFilter));applyFilters()}));
-;(async()=>{try{captureDeviceRemoteLink();const invite=takeHomeEngineInviteHash();loadState();cloudSession=await restoreCloudSession();checkHomeEnginePairingAccount();cloudDeviceId=loadCloudDeviceId();BASE=await fetchBase();rebuild();if(cloudAuthRouteBlocked){showView('home',{restore:true,route:false});showCloudAuthStartupNotice();return}appRouteReady=true;applyAppRoute({initial:true});if(cloudAuthStartupNotice)showCloudAuthStartupNotice();else if(invite&&!loadCloudRecoverySession())openHomeEngineAccountPairing(invite);startCloudAutoSync()}catch(e){$('#heroCount').textContent='Ошибка загрузки';$('#list').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}})()
+;(async()=>{try{captureDeviceRemoteLink();const invite=takeHomeEngineInviteHash();loadState();cloudSession=await restoreCloudSession();checkHomeEnginePairingAccount();cloudDeviceId=loadCloudDeviceId();BASE=await fetchBase();rebuild();if(cloudAuthRouteBlocked){showView('home',{restore:true,route:false});showCloudAuthStartupNotice();return}appRouteReady=true;applyAppRoute({initial:true});if(cloudAuthStartupNotice)showCloudAuthStartupNotice();else if(invite&&!loadCloudRecoverySession())openHomeEngineAccountPairing(invite);startCloudAutoSync();window.watchlistNativeRequestJournal?.()}catch(e){$('#heroCount').textContent='Ошибка загрузки';$('#list').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}})()
 // RC5: explicit on-screen search keyboard; no user-agent guesses or password capture.
 const RC5_SEARCH_IDS=new Set(['homeSearch','listSearch','search','manualQuery','tmdbQ','tonightSearch','b19CollectionName','b20Note']);
 const RC5_KEYS={ru:['йцукенгшщзхъ','фывапролджэ','ячсмитьбюё'],en:['qwertyuiop','asdfghjkl','zxcvbnm'],num:['1234567890','-_.:,!?/','@#&()+']};
@@ -6207,7 +6243,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta29-native-media-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta30-native-playback-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

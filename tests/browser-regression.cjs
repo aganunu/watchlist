@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta29-native-media-1';
+const BUILD_MARKER = 'beta30-native-playback-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -445,6 +445,30 @@ async function main() {
         assert.equal(await page.evaluate(()=>activePlayerElement().tagName),'VIDEO');assert.equal(preloadCount,1);assert.ok(streamCount>=1);
         assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c|watchlist_b252_player_mode/);
         await page.evaluate(()=>backFromPlayer());assert.equal(await page.evaluate(()=>nativeLocalFileSession),null);
+      }finally{await app.close()}
+    });
+
+    await run('native journal delivers once, ignores old or foreign checkpoints, and persists deliberate zero',async()=>{
+      const app=await playerApp();
+      try{
+        const actual=await app.page.evaluate(()=>{
+          const target=window.fixtureEpisode,key=playbackProgressKey(target);
+          const base={owner:'local',session:'a'.repeat(32),revision:1,target,
+            recordedAt:Date.now()-300,positionMs:45000,durationMs:120000};
+          const apply=row=>window.watchlistNativeApplyCheckpoints([row]);
+          const read=()=>playbackProgressForTarget(target)?.currentTime;
+          const delivered=apply(base),first=read();
+          const foreign=apply({...base,owner:'account:other',recordedAt:base.recordedAt+10,positionMs:70000});
+          apply({...base,positionMs:65000});const afterDuplicate=read();
+          apply({...base,revision:2,recordedAt:base.recordedAt+20,positionMs:0,deliberate:true});const afterSeek=read();
+          apply({...base,revision:1,positionMs:55000});const stale=read();
+          const disk=JSON.parse(localStorage.getItem(STORAGE_KEY)).playbackProgress[key].currentTime;
+          return {delivered,first,foreign,afterDuplicate,afterSeek,stale,disk};
+        });
+        assert.deepEqual(actual,{delivered:[{session:'a'.repeat(32),revision:1}],first:45,foreign:[],afterDuplicate:45,afterSeek:0,stale:0,disk:0});
+        await app.page.reload();
+        await app.page.waitForFunction(()=>appRouteReady);
+        assert.equal(await app.page.evaluate(()=>Object.values(state.playbackProgress)[0].currentTime),0);
       }finally{await app.close()}
     });
 
@@ -2358,7 +2382,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});
@@ -2404,7 +2428,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta29-native-media-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta30-native-playback-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

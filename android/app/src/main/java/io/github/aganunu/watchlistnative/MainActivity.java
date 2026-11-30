@@ -40,6 +40,8 @@ public final class MainActivity extends Activity {
     private int pageGeneration;
     private int nativeGeneration;
     private String nativeRequest;
+    private boolean journalInFlight;
+    private PlaybackJournal playbackJournal;
     private static final int PLAYBACK_REQUEST = 29;
     private String patch, patchStatus="ожидание веб-части";
     private static final String TORRENT = "http://127.0.0.1:8090/stream/Big%20Buck%20Bunny.mp4?link=dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&index=2&play";
@@ -47,6 +49,7 @@ public final class MainActivity extends Activity {
     private static final String HLS="https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        playbackJournal=new PlaybackJournal(this);
         UiModeManager mode=(UiModeManager)getSystemService(Context.UI_MODE_SERVICE);
         tv=mode!=null&&mode.getCurrentModeType()==Configuration.UI_MODE_TYPE_TELEVISION;
         if(!tv)tv=getPackageManager().hasSystemFeature("android.software.leanback");
@@ -56,7 +59,7 @@ public final class MainActivity extends Activity {
         patch=basePatch==null||layoutPatch==null?null:(playbackAdapter==null?"":playbackAdapter+";\n")+basePatch+";\n"+layoutPatch;
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.rgb(16,21,26));
         LinearLayout top = new LinearLayout(this); top.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this); title.setText("Watchlist 29 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
+        TextView title = new TextView(this); title.setText("Watchlist 30 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
         top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         sample = new Button(this);sample.setId(View.generateViewId()); sample.setText("Тест Media3"); sample.setOnClickListener(v -> showTests()); top.addView(sample);
         reload = new Button(this);reload.setId(View.generateViewId()); reload.setText("Обновить страницу"); reload.setOnClickListener(v -> web.reload()); top.addView(reload);
@@ -100,6 +103,7 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
                 pageGeneration++;
+                journalInFlight=false;
                 patchStatus="загрузка веб-части";
                 if (!StreamPolicy.trustedPage(url)) { view.stopLoading(); view.loadUrl(home()); }
             }
@@ -107,6 +111,7 @@ public final class MainActivity extends Activity {
                 if(!StreamPolicy.trustedPage(url)||!StreamPolicy.trustedPage(view.getUrl())||patch==null)return;
                 view.evaluateJavascript("document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
                     patchStatus="\"installed\"".equals(result)||"\"already installed\"".equals(result)?"активны":"не активны: "+result;
+                    deliverNativeJournal();
                 });
             }
         });
@@ -143,6 +148,7 @@ public final class MainActivity extends Activity {
             if(id!=null&&id.matches("[0-9a-f]{32}"))requestNativePlayback(id);
             return;
         }
+        if("journal".equals(uri.getHost())&&uri.getQuery()==null){deliverNativeJournal();return;}
         if("toolbar".equals(uri.getHost())&&uri.getQuery()==null){sample.requestFocus();return;}
         if("play".equals(uri.getHost())&&uri.getQueryParameterNames().size()==2&&uri.getQueryParameters("url").size()==1&&uri.getQueryParameters("format").size()==1){
             String safe=StreamPolicy.validatePlayback(uri.getQueryParameter("url"));
@@ -168,10 +174,38 @@ public final class MainActivity extends Activity {
                 if(title.length()>350||label.length()>350)throw new IllegalArgumentException();
                 Intent i=new Intent(this,PlayerActivity.class);
                 i.putExtra("stream",valid);i.putExtra("format",StreamPolicy.normalizeFormat(data.optString("format")));
-                i.putExtra("title",title);i.putExtra("label",label);i.putExtra("positionMs",position);i.putExtra("tv",tv);
+                i.putExtra("title",title);i.putExtra("label",label);i.putExtra("positionMs",position);i.putExtra("tv",tv);i.putExtra("nativeOffer",true);
+                JSONObject checkpoint=PlaybackJournal.request(data);
+                if(checkpoint!=null){
+                    i.putExtra("checkpoint",checkpoint.toString());i.putExtra("checkpointSession",id);
+                    i.putExtra("restart",data.optBoolean("restart"));
+                }
                 nativeRequest=id;nativeGeneration=generation;
                 startActivityForResult(i,PLAYBACK_REQUEST);
             }catch(Exception e){nativeRequest=null;replyNativePlayback(id,"{\"fallback\":true}");}
+        });
+    }
+    private boolean sameJournalPage(int generation) {
+        return web!=null&&generation==pageGeneration&&StreamPolicy.trustedPage(web.getUrl());
+    }
+    private void deliverNativeJournal(){
+        if(journalInFlight||web==null||!StreamPolicy.trustedPage(web.getUrl()))return;
+        final int generation=pageGeneration;
+        journalInFlight=true;
+        web.evaluateJavascript("window.watchlistNativeJournalOwner?.() ?? null",value->{
+            if(!sameJournalPage(generation))return;
+            try {
+                Object ownerValue=new org.json.JSONTokener(value).nextValue();
+                if(!(ownerValue instanceof String)||!PlaybackJournal.isOwner((String)ownerValue)){journalInFlight=false;return;}
+                String owner=(String)ownerValue;
+                org.json.JSONArray entries=playbackJournal.pending(owner);
+                if(entries.length()==0){journalInFlight=false;return;}
+                web.evaluateJavascript("window.watchlistNativeApplyCheckpoints?.("+entries.toString()+") ?? []",reply->{
+                    if(!sameJournalPage(generation))return;
+                    journalInFlight=false;
+                    try{playbackJournal.acknowledge(owner,new org.json.JSONArray(reply));}catch(org.json.JSONException ignored){}
+                });
+            }catch(Exception ignored){journalInFlight=false;}
         });
     }
     private void replyNativePlayback(String id,String json){
@@ -188,10 +222,13 @@ public final class MainActivity extends Activity {
             if(resultCode==RESULT_OK&&result!=null){
                 reply.put("ready",result.getBooleanExtra("ready",false));
                 reply.put("ended",result.getBooleanExtra("ended",false));
+                reply.put("journaled",result.getBooleanExtra("journaled",false));
+                reply.put("fallback",result.getBooleanExtra("fallback",false));
                 reply.put("positionMs",result.getLongExtra("positionMs",0));
                 reply.put("durationMs",result.getLongExtra("durationMs",0));
             }
             replyNativePlayback(id,reply.toString());
+            deliverNativeJournal();
         }catch(org.json.JSONException e){replyNativePlayback(id,"{}");}
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
@@ -219,7 +256,7 @@ public final class MainActivity extends Activity {
             else if(w==1)confirmPlayback(MP4,"mp4",false);
             else if(w==2)confirmPlayback(HLS,"hls",false);
             else if(w==3)confirmPlayback(TORRENT,"auto",false);
-            else new AlertDialog.Builder(this).setTitle("Watchlist 29 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
+            else new AlertDialog.Builder(this).setTitle("Watchlist 30 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
         }).setNegativeButton("Назад",null).show();
     }
     private void confirmPlayback(String url,String format,boolean stopWebPlayer){
@@ -241,6 +278,6 @@ public final class MainActivity extends Activity {
     private void backDefault(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(web!=null)web.saveState(out);out.putString("nativeRequest",nativeRequest);out.putInt("nativeGeneration",nativeGeneration);}
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
-    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
+    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();deliverNativeJournal();}
     @Override protected void onDestroy(){if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }

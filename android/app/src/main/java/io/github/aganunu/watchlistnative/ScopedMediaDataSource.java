@@ -1,0 +1,118 @@
+package io.github.aganunu.watchlistnative;
+
+import android.net.Uri;
+import androidx.media3.common.C;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.BaseDataSource;
+import androidx.media3.datasource.DataSpec;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+/** Enforces the same approved transport on the manifest, segments and keys. */
+@UnstableApi
+final class ScopedMediaDataSource extends BaseDataSource {
+    private final String source;
+    private HttpURLConnection connection;
+    private InputStream stream;
+    private Uri uri;
+    private boolean started;
+    private long remaining;
+
+    ScopedMediaDataSource(String source) {
+        super(true);
+        this.source = source;
+    }
+
+    @Override public long open(DataSpec spec) throws IOException {
+        if (spec.httpMethod != DataSpec.HTTP_METHOD_GET ||
+            !StreamPolicy.mediaRequestAllowed(source,spec.uri.toString())) {
+            throw new IOException("Media request is outside the approved source");
+        }
+        transferInitializing(spec);
+        try {
+            connection = (HttpURLConnection) new URL(spec.uri.toString()).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(25000);
+            connection.setReadTimeout(StreamPolicy.validate(source) != null ? 120000 : 30000);
+            connection.setRequestProperty("Accept-Encoding","identity");
+            if (spec.position > 0 || spec.length != C.LENGTH_UNSET) {
+                String end = spec.length == C.LENGTH_UNSET ? "" : Long.toString(Math.addExact(spec.position,spec.length-1));
+                connection.setRequestProperty("Range","bytes="+spec.position+"-"+end);
+            }
+            int response = connection.getResponseCode();
+            if (response != 200 && response != 206) {
+                throw new IOException(response >= 300 && response < 400 ? "Media redirects are disabled" : "Media HTTP " + response);
+            }
+            if (response == 206 && !validRange(connection.getHeaderField("Content-Range"),spec.position)) {
+                throw new IOException("Unexpected media byte range");
+            }
+            stream = connection.getInputStream();
+            long skip = response == 200 ? spec.position : 0;
+            if (skip > 0) {
+                // Permit a small fallback for origins that ignore Range.
+                if (skip > 8L*1024*1024) throw new IOException("The media server does not support seeking");
+                byte[] buffer = new byte[8192];
+                while (skip > 0) {
+                    int n = stream.read(buffer,0,(int)Math.min(skip,buffer.length));
+                    if (n < 0) throw new EOFException();
+                    skip -= n;
+                }
+            }
+            long length = connection.getContentLengthLong();
+            remaining = spec.length != C.LENGTH_UNSET ? spec.length :
+                length >= 0 ? Math.max(0,length-(response==200?spec.position:0)) : C.LENGTH_UNSET;
+            uri = spec.uri;
+            started = true;
+            transferStarted(spec);
+            return remaining;
+        } catch (IOException | RuntimeException failure) {
+            try { close(); } catch (IOException ignored) {}
+            // Don't propagate provider exceptions containing signed URLs.
+            if (failure instanceof EOFException) throw new EOFException("Unexpected end of media");
+            throw new IOException("The approved media request failed");
+        }
+    }
+
+    private static boolean validRange(String value,long start) {
+        return value != null && value.matches("bytes "+start+"-[0-9]+/(?:[0-9]+|\\*)");
+    }
+
+    @Override public int read(byte[] buffer,int offset,int length) throws IOException {
+        if (length == 0) return 0;
+        if (remaining == 0) return C.RESULT_END_OF_INPUT;
+        try {
+            int count = stream.read(buffer,offset,remaining == C.LENGTH_UNSET ? length : (int)Math.min(length,remaining));
+            if (count < 0) {
+                if (remaining > 0) throw new EOFException();
+                return C.RESULT_END_OF_INPUT;
+            }
+            if (remaining != C.LENGTH_UNSET) remaining -= count;
+            bytesTransferred(count);
+            return count;
+        } catch (IOException failure) { throw new IOException("The media stream was interrupted"); }
+    }
+
+    @Override public Uri getUri() { return uri; }
+
+    @Override public Map<String,List<String>> getResponseHeaders() {
+        return connection == null ? Collections.emptyMap() : connection.getHeaderFields();
+    }
+
+    @Override public void close() throws IOException {
+        try {
+            if (stream != null) stream.close();
+        } catch (IOException failure) {
+            throw new IOException("Could not close media stream");
+        } finally {
+            stream=null;uri=null;
+            if (connection != null) {connection.disconnect();connection=null;}
+            if (started) {started=false;transferEnded();}
+        }
+    }
+}
