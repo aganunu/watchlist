@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta21-integration-1">
+<meta name="watchlist-build" content="beta21-identity-1">
 <title>Кино-менеджер v6 Beta 15</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -421,6 +421,53 @@ const B12_ALIAS_HINTS={
   'во все тяжкое':{original:'The Professor',tmdb_id:467956,tmdb_type:'movie',year:2018,type:'M'},
   'во всё тяжкое':{original:'The Professor',tmdb_id:467956,tmdb_type:'movie',year:2018,type:'M'}
 };
+function identityAliasType(id){
+  if(typeof id!=='string'||id.length>690||/[\x00-\x1f]|(?:https?|blob|file|data|javascript):/i.test(id))return '';
+  return /^([MS])::.+::[0-9]*$/.exec(id)?.[1]||'';
+}
+function identityAliases(raw,items=[]){
+  const edges=Object.create(null),out={};
+  if(!isPlainObject(raw))return out;
+  const live=new Map((Array.isArray(items)?items:[]).filter(isPlainObject).map(item=>[idFor(item),addedItemKey(item)]));
+  for(const [from,to] of Object.entries(raw)){
+    const type=identityAliasType(from);
+    if(!type||type!==identityAliasType(to)||from===to)continue;
+    if(live.has(from)&&(!live.has(to)||live.get(from)!==live.get(to)))continue;
+    edges[from]=to;
+  }
+  for(const from of Object.keys(edges)){
+    let end=from;
+    const visited=new Set();
+    while(edges[end]&&!visited.has(end)&&visited.size<64){visited.add(end);end=edges[end]}
+    if(!edges[end]&&end!==from)out[from]=end;
+  }
+  return out;
+}
+function canonicalLibraryId(id,value=state){const aliases=value.libraryAliases;return aliases&&Object.hasOwn(aliases,id)?aliases[id]:id}
+function normalizeIdentityAliases(value){
+  const aliases=identityAliases(value.libraryAliases,value.addedItems);
+  const entries=Object.entries(aliases);
+  if(!entries.length){delete value.libraryAliases;return}
+  value.libraryAliases=aliases;
+  const resolve=id=>aliases[id]||id;
+  for(const field of ['watched','pins'])if(Array.isArray(value[field]))value[field]=[...new Set(value[field].map(resolve))];
+  for(const field of ['ratings','notes','identities','tmdbMeta','titleAliases']){
+    const byId=value[field];
+    if(!isPlainObject(byId))continue;
+    for(const [from,to] of entries){
+      if(!Object.hasOwn(byId,from))continue;
+      if(!Object.hasOwn(byId,to))byId[to]=byId[from];
+      if(syncEqual(byId[from],byId[to]))delete byId[from];
+    }
+  }
+  if(value.tonightId)value.tonightId=resolve(value.tonightId);
+  if(value.tonightSelection?.libraryId)value.tonightSelection.libraryId=resolve(value.tonightSelection.libraryId);
+  for(const entry of Object.values(value.playbackProgress||{})){
+    if(!isPlainObject(entry))continue;
+    if(entry.libraryId)entry.libraryId=resolve(entry.libraryId);
+    if(entry.identityKey?.startsWith?.('library:'))entry.identityKey='library:'+resolve(entry.identityKey.slice(8));
+  }
+}
 function ensureIdentityState(){
   state.identities=state.identities||{};
   state.identityHistory=state.identityHistory||[];
@@ -448,6 +495,15 @@ function setIdentity(it,data,kind='manual'){
   const before=JSON.parse(JSON.stringify(state.identities[key]||{}));
   const next=Object.assign({},before,data,{updated_at:Date.now()});
   state.identities[key]=next;
+  if(isConfirmedIdentity(next)&&/^[1-9][0-9]{0,14}$/.test(String(next.tmdb_id))){
+    const type=it.type==='S'?'tv':'movie';
+    for(const entry of Object.values(state.playbackProgress||{})){
+      if(entry.libraryId&&canonicalLibraryId(entry.libraryId)===canonicalLibraryId(key)&&entry.mediaType===type){
+        entry.identityKey='tmdb:'+type+':'+next.tmdb_id;entry.tmdbId=String(next.tmdb_id);
+      }
+    }
+    normalizePlaybackProgress(state);
+  }
   if(next.original_title){
     const a=new Set(state.titleAliases[key]||[]);
     a.add(next.original_title);
@@ -568,7 +624,7 @@ function normalizeWatchlistStateShape(value){
   Object.keys(target.identities).forEach(key=>{const entry=target.identities[key];if(!isPlainObject(entry)){delete target.identities[key];return}if(!Array.isArray(entry.aliases))entry.aliases=[]});
   Object.keys(target.titleAliases).forEach(key=>{if(!Array.isArray(target.titleAliases[key]))target.titleAliases[key]=[]});
   Object.keys(target.tmdbMeta).forEach(key=>{if(!isPlainObject(target.tmdbMeta[key]))delete target.tmdbMeta[key]});
-  normalizeTonightSelection(target);normalizePlaybackProgress(target);target.b17Marks=b17Normalize(target.b17Marks);return target;
+  normalizeIdentityAliases(target);normalizeTonightSelection(target);normalizePlaybackProgress(target);target.b17Marks=b17Normalize(target.b17Marks);return target;
 }
 function loadState(){let stored;try{stored=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}')}catch(e){stored={}};state=normalizeWatchlistStateShape(stored);ensureIdentityState();ensureBatchState();cloudLastSeenState=cloneJSON(state)}
 function saveState({origin=SYNC_ORIGINS.LOCAL,reason='state-change'}={}){
@@ -682,6 +738,7 @@ const SYNC_FORBIDDEN_KEYS=/^(?:tmdbToken|tmdb_token|watchlist_tmdb_key|access_to
 function sanitizeSyncValue(value){if(Array.isArray(value))return value.map(sanitizeSyncValue);if(!isPlainObject(value))return value;const clean={};Object.entries(value).forEach(([key,entry])=>{if(!SYNC_FORBIDDEN_KEYS.test(key))clean[key]=sanitizeSyncValue(entry)});return clean}
 function canonicalSyncState(value){
   const payload=sanitizeSyncValue(cloneJSON(value)),owner=organizerOwner();
+  normalizeIdentityAliases(payload);
   const organizer=normalizeOrganizer(payload.organizerAccounts?.[owner]||payload.organizerV1,owner);
   delete payload.organizerAccounts;delete payload.organizerV1;delete payload.tmdbUnresolvedExpanded;
   if(organizer)payload.organizerV1=organizer;
@@ -693,7 +750,7 @@ function cloudPayload(){
   const owner=organizerOwner(),organizer=owner&&readOrganizer(owner);
   return canonicalSyncState(organizer?{...state,organizerV1:organizer}:state);
 }
-const SYNC_KNOWN_FIELDS=new Set(['watched','pins','addedItems','identityHistory','batchHistory','tmdbAuditLog','tmdbUpdateHistory','tmdbReviewSkipped','tmdbUnresolved','tmdbMeta','ratings','notes','identities','titleAliases','tonightId','tonightSelection','playbackProgress','b17Marks','viewingEvents','manualReviewQueue','lastBatchUndo','organizerV1']);
+const SYNC_KNOWN_FIELDS=new Set(['watched','pins','addedItems','identityHistory','batchHistory','tmdbAuditLog','tmdbUpdateHistory','tmdbReviewSkipped','tmdbUnresolved','tmdbMeta','ratings','notes','identities','titleAliases','libraryAliases','tonightId','tonightSelection','playbackProgress','b17Marks','viewingEvents','manualReviewQueue','lastBatchUndo','organizerV1']);
 function syncEqual(a,b){return stableSerialize(a)===stableSerialize(b)}
 function syncClone(value){return value===undefined?undefined:cloneJSON(value)}
 function syncValuePresent(value){if(value==null||value===false||value===0||value==='')return false;if(Array.isArray(value))return value.length>0;if(isPlainObject(value))return Object.keys(value).some(key=>syncValuePresent(value[key]));return true}
@@ -721,7 +778,11 @@ function resolveThreeWayValue(base,local,cloud,path,conflicts){
   }
   conflicts.push(path.join('.'));return syncClone(local)
 }
-function resolveThreeWayState(base,local,cloud){const conflicts=[],value=resolveThreeWayValue(canonicalSyncState(base||{}),canonicalSyncState(local||{}),canonicalSyncState(cloud||{}),[],conflicts);return {ok:conflicts.length===0,value,conflicts:[...new Set(conflicts.filter(Boolean))]}}
+function resolveThreeWayState(base,local,cloud){
+  const conflicts=[],value=resolveThreeWayValue(canonicalSyncState(base||{}),canonicalSyncState(local||{}),canonicalSyncState(cloud||{}),[],conflicts);
+  if(conflictingLibraryId(value?.addedItems))conflicts.push('addedItems.identity');
+  return {ok:conflicts.length===0,value,conflicts:[...new Set(conflicts.filter(Boolean))]};
+}
 function storeConflictEnvelope(context){const envelope={at:new Date().toISOString(),kind:context.kind||'cloud',baseRevision:context.baseRevision??null,cloudRevision:context.cloudRevision??null,conflicts:context.conflicts||[],base:canonicalSyncState(context.base||{}),local:canonicalSyncState(context.local||{}),cloud:canonicalSyncState(context.cloud||{})};try{localStorage.setItem(CLOUD_CONFLICT_KEY,JSON.stringify(envelope));return true}catch(error){console.warn('Supabase conflict snapshot не сохранён',error);cloudUiStatus='Конфликт · не удалось сохранить полный снимок для отката';renderSyncCard();return false}}
 function ownCloudMeta(){const session=cloudSession||loadCloudSession(),meta=loadCloudMeta();return session&&meta.userId===session.user.id?meta:{}}
 function autoSyncAllowed(){return AUTO_SYNC_V1_ENABLED&&!!(cloudSession||loadCloudSession())&&!loadCloudRecoverySession()&&!cloudConflictContext&&!cloudLocalDivergent&&navigator.onLine!==false}
@@ -1328,7 +1389,7 @@ function renderCarousels(){renderContinueWatching();b16RenderHome()}
 function renderList(){const show=filtered.slice(0,renderLimit),box=$('#list');$('#resultCount').textContent=`Найдено: ${filtered.length}`;box.innerHTML=show.length?show.map(rowHTML).join(''):'<div class="empty">Ничего не найдено</div>';$('#sentinel').textContent=renderLimit<filtered.length?'Показать ещё':'';highlightLibrarySearch(box,libraryQuery);bindRowsIn(box)}
 function bindRows(){}
 function updateStats(){const watched=items.filter(isWatched).length,fav=items.filter(isFav).length,rs=items.map(ratingOf).filter(x=>x!=null);$('#heroCount').textContent=`${items.length} позиций в вашем списке`;$('#favNum').textContent=fav;$('#avgNum').textContent=rs.length?(rs.reduce((a,b)=>a+b,0)/rs.length).toFixed(1):'—';$('#watchedNum').textContent=watched;$('#watchedSub').textContent=`из ${items.length}`;$('#status').textContent=`TMDB: ${Object.keys(state.tmdbMeta||{}).length} карточек в локальном кэше · токен ${localStorage.getItem(TOKEN_KEY)?'сохранён':'не задан'}`}
-function byId(id){return items.find(x=>idFor(x)===id)}
+function byId(id){const canonical=canonicalLibraryId(id);return items.find(x=>idFor(x)===canonical||organizerLibraryKeys.get(x)===canonical)}
 function toggleFav(id){state.pins=state.pins||[];state.pins=state.pins.includes(id)?state.pins.filter(x=>x!==id):[...state.pins,id];saveState();rebuild()}
 function toggleWatched(id){state.watched=state.watched||[];const next=!state.watched.includes(id),it=byId(id);state.watched=next?[...state.watched,id]:state.watched.filter(x=>x!==id);if(it)b17MakeMark(it,0,0,next,'manual');saveState();rebuild()}
 function openModal(html,options={}){
@@ -2782,10 +2843,37 @@ function mergeIdentities(current,incoming){
   });
   return out;
 }
-function addedItemKey(x){return x&&x.tmdb_id!=null?`tmdb:${x.tmdb_type||x.type||''}:${x.tmdb_id}`:`local:${norm(x&&x.title)}:${x&&x.year||''}:${x&&x.type||''}`}
-function mergeAddedItems(current,incoming){
+function addedItemKey(x){
+  const type=x?.type==='S'?'tv':x?.type==='M'?'movie':'';
+  if(type&&(!x.tmdb_type||x.tmdb_type===type)&&/^[1-9][0-9]{0,14}$/.test(String(x.tmdb_id)))return 'tmdb:'+type+':'+x.tmdb_id;
+  return 'local:'+norm(x?.title)+':'+(x?.year||'')+':'+(x?.type||'');
+}
+function conflictingLibraryId(items){
+  const known=new Map();
+  for(const item of Array.isArray(items)?items:[]){
+    if(!isPlainObject(item))continue;
+    const id=idFor(item),key=addedItemKey(item);
+    if(!key.startsWith('tmdb:'))continue;
+    if(known.has(id)&&known.get(id)!==key)return id;
+    known.set(id,key);
+  }
+  return '';
+}
+function mergeAddedItems(current,incoming,aliases={}){
+  if(conflictingLibraryId([...(current||[]),...(incoming||[])]))throw new Error('У карточек совпадает название и год, но различаются подтверждённые идентификаторы TMDB.');
   const map=new Map();
-  [...(current||[]),...(incoming||[])].forEach(x=>{const k=addedItemKey(x);map.set(k,map.has(k)?mergeGeneric(map.get(k),x):cloneJSON(x))});
+  for(const item of [...(current||[]),...(incoming||[])]){
+    const key=addedItemKey(item),previous=map.get(key);
+    if(!previous){map.set(key,cloneJSON(item));continue}
+    const merged=mergeGeneric(previous,item);
+    if(key.startsWith('tmdb:')){
+      // Keep the installed library identity when a backup uses another display title.
+      const from=idFor(item),to=idFor(previous);
+      if(from!==to&&!Object.hasOwn(aliases,from))aliases[from]=to;
+      merged.title=previous.title;merged.year=previous.year;
+    }
+    map.set(key,merged);
+  }
   return [...map.values()];
 }
 function mergeJournal(a,b){
@@ -2809,7 +2897,8 @@ function mergeWatchlistState(current,incoming){
   normalizeTonightSelection(currentTonight);normalizeTonightSelection(incomingTonight);
   out.watched=mergeUniqueArray(current.watched,incoming.watched);
   out.pins=mergeUniqueArray(current.pins,incoming.pins);
-  out.addedItems=mergeAddedItems(current.addedItems,incoming.addedItems);
+  out.libraryAliases={...incoming.libraryAliases,...current.libraryAliases};
+  out.addedItems=mergeAddedItems(current.addedItems,incoming.addedItems,out.libraryAliases);
   out.identities=mergeIdentities(current.identities,incoming.identities);
   out.playbackProgress=mergePlaybackProgress(current.playbackProgress,incoming.playbackProgress);
   out.b17Marks=b17Merge(current.b17Marks,incoming.b17Marks);
@@ -2835,7 +2924,7 @@ function mergeWatchlistState(current,incoming){
     else if(isConfirmedIdentity(fromIncoming)&&(incoming.tmdbMeta||{})[k])meta[k]=cloneJSON(incoming.tmdbMeta[k]);
   });
   out.tmdbMeta=meta;
-  normalizeTonightSelection(out);normalizePlaybackProgress(out);return out;
+  normalizeIdentityAliases(out);normalizeTonightSelection(out);normalizePlaybackProgress(out);return out;
 }
 function savePreImportSnapshot(){
   const snapshot={at:new Date().toISOString(),state:cloneJSON(state),tokenPresent:localStorage.getItem(TOKEN_KEY)!==null,tmdbToken:localStorage.getItem(TOKEN_KEY)};
@@ -2849,6 +2938,8 @@ function applyBackupImport(mode){
     const before=backupCounts(state),source=backupCounts(backup.state);
     const incoming=cloneJSON(backup.state);delete incoming.organizerAccounts;
     const replacement=mode==='replace'?normalizeWatchlistStateShape(incoming):mergeWatchlistState(state,incoming);
+    replacement.libraryAliases={...replacement.libraryAliases,...state.libraryAliases};
+    normalizeIdentityAliases(replacement);normalizePlaybackProgress(replacement);normalizeTonightSelection(replacement);
     b21PreserveViewingDeletions(replacement,state);
     state=attachOrganizerSnapshot(replacement);
     ensureIdentityState();ensureBatchState();
@@ -4140,7 +4231,12 @@ function b17MakeMark(it,s,e,watched,source,episodeTitle='',now=Date.now()){
 }
 function b17TargetItem(target){return (target.libraryId&&byId(target.libraryId))||(target.tmdbId!=null&&findTmdbLibraryItem(target.mediaType,target.tmdbId))||null}
 function b17EpisodeWatched(it,s,e){
-  const r=state.b17Marks?.[b17Key(idFor(it),s,e)];if(r)return r.watched;
+  const id=idFor(it),marks=state.b17Marks||{};
+  const direct=marks[b17Key(id,s,e)];
+  if(direct)return direct.watched;
+  const prior=Object.keys(state.libraryAliases||{}).map(from=>marks[b17Key(from,s,e)])
+    .filter(row=>row&&canonicalLibraryId(row.id)===id).sort((a,b)=>b.at-a.at)[0];
+  if(prior)return prior.watched;
   const ref=tmdbReferenceFor(it),identityKey=ref?`tmdb:tv:${ref.id}`:`library:${idFor(it)}`;
   const progress=state.playbackProgress||{};
   return Object.values(progress).some(p=>p.kind==='episode'&&p.seasonNumber===s&&p.episodeNumber===e&&p.completed&&(p.libraryId===idFor(it)||p.identityKey===identityKey));
@@ -4501,8 +4597,9 @@ const organizerLibraryKeys=new WeakMap();
 function organizerItemKey(item){return 'library:'+(organizerLibraryKeys.get(item)||idFor(item))}
 function organizerResolveKey(key){
   if(key?.startsWith('library:')){
-    const current=items.find(item=>'library:'+idFor(item)===key);
-    return current?organizerItemKey(current):key;
+    const id=canonicalLibraryId(key.slice(8));
+    const current=id===key.slice(8)?items.find(item=>idFor(item)===id):byId(id);
+    return current?organizerItemKey(current):'library:'+id;
   }
   if(!key?.startsWith('tmdb:'))return key;
   const current=items.find(item=>homeLibraryIdentity(item)===key);
@@ -4747,7 +4844,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-integration-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta21-identity-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>
