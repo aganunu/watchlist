@@ -1,5 +1,7 @@
 # Lean physical acceptance
 
+For the Beta 31 delta, test one staging update from Profile through installer cancellation and confirmation on TV after a manifest is published. Verify the video options and next-episode countdown using a multilingual series with two playable episodes.
+
 Beta 30 delta for Xiaomi TV: update over Beta 29 from Downloader, play an episode and force-close during playback, then reopen and check its resume position. Check one configured source with captions and verify the existing hardware Back behavior.
 
 For Beta 29, verify in-place update from Alpha 3, an episode launched from its source card, and resume on a second staging device. Recheck overlay Back visibility only for this changed playback path. Test browser QR remote after the isolated migration is applied.

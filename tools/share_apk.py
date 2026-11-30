@@ -15,7 +15,10 @@ LAN_RANGES = tuple(map(ipaddress.ip_network, ("10.0.0.0/8","172.16.0.0/12","192.
 
 
 def allowed_bind(value):
-    address = ipaddress.IPv4Address(value)
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ValueError:
+        return False
     return address == ipaddress.IPv4Address("127.0.0.1") or any(address in network for network in LAN_RANGES)
 
 
@@ -97,27 +100,76 @@ class TransferServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+def routed_bind(tv):
+    if tv:
+        if not allowed_bind(tv) or tv.startswith("127."):
+            raise ValueError("Specify the private IPv4 address of the TV.")
+        # UDP connect selects a route without sending any packets.
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as route:
+            route.connect((tv,9))
+            local=route.getsockname()[0]
+            if allowed_bind(local) and not local.startswith("127."):
+                return local
+    else:
+        addresses={row[4][0] for row in socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET)}
+        private=[address for address in sorted(addresses) if allowed_bind(address) and not address.startswith("127.")]
+        home=[address for address in private if address.startswith("192.168.")]
+        if len(home)==1:
+            return home[0]
+        if len(private)==1:
+            return private[0]
+    raise ValueError("Could not select one LAN address. Specify --bind or --tv.")
+
+
+def local_listener(port):
+    for family,address in ((socket.AF_INET,("127.0.0.1",port)),(socket.AF_INET6,("::1",port))):
+        try:
+            with socket.socket(family,socket.SOCK_STREAM) as probe:
+                probe.settimeout(.15)
+                if probe.connect_ex(address)==0:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def choose_listener(address,port,contents):
+    for selected in ([port] if port else [8888,8889,8890,8891]):
+        if local_listener(selected):
+            continue
+        try:
+            return TransferServer((address,selected),handler_for(contents))
+        except OSError:
+            if port:
+                raise
+    raise OSError("Preferred ports are busy or unavailable. Use --port with a free port.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
     parser.add_argument("sha256")
-    parser.add_argument("--bind", required=True, help="IPv4 address of the PC on the same LAN as the TV")
-    parser.add_argument("--port", type=int, default=8888)
+    parser.add_argument("--bind", help="IPv4 address of the PC on the same LAN as the TV")
+    parser.add_argument("--tv", help="Private TV IPv4 used to select the PC interface")
+    parser.add_argument("--port", type=int, help="Explicit port. Default tries 8888 through 8891.")
     parser.add_argument("--seconds", type=int, choices=range(1,3601), metavar="1..3600", default=900)
     args = parser.parse_args()
-    if not allowed_bind(args.bind) or not 1 <= args.port <= 65535:
-        parser.error("Use a private LAN IPv4 address and a valid port.")
-    contents = apk_bytes(args.apk,args.sha256)
+    if args.port is not None and not 1 <= args.port <= 65535:
+        parser.error("Use a valid port.")
     try:
-        with TransferServer((args.bind,args.port),handler_for(contents)) as server:
+        address=args.bind or routed_bind(args.tv)
+        if not allowed_bind(address):
+            raise ValueError("Use a private LAN IPv4 address.")
+        contents=apk_bytes(args.apk,args.sha256)
+        with choose_listener(address,args.port,contents) as server:
             server.timeout = .5
-            print(f"http://{args.bind}:{args.port}{ROUTE}",flush=True)
+            print(f"http://{address}:{server.server_port}{ROUTE}",flush=True)
             stop = monotonic() + args.seconds
             while monotonic() < stop:
                 server.handle_request()
     except KeyboardInterrupt:
         pass
-    except OSError as error:
+    except (OSError,ValueError) as error:
         parser.exit(1,f"Can't bind the chosen address and port: {error}\n")
 
 

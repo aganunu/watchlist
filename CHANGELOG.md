@@ -1,5 +1,11 @@
 # Changelog
 
+## Beta 31 media experience candidate
+
+- Android staging updater verifies the archive and installed signer before system confirmation.
+- Media3 exposes supported video settings and reuses Watchlist episode transitions.
+- Older journal entries cannot restore an explicitly cleared position or a deleted library card.
+
 ## Beta 30 Native Playback candidate
 
 - Durable Media3 checkpoints and a scoped HTTPS or approved loopback media transport.

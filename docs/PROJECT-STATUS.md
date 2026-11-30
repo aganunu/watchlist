@@ -1,5 +1,7 @@
 # Watchlist project status
 
+Beta 31 is stacked on Beta 30 (#44). It adds an Android staging updater, format-aware Media3 settings, episode navigation through the existing queue/source workflow and local journal reset protection.
+
 Beta 30 is stacked on Beta 29 (#43). The Android candidate adds durable playback checkpoints, explicit browser fallback on Media3 error, scoped media transport and temporary APK transfer over a private LAN.
 
 Beta 29 integrates the published Beta 25.2 source (`8c3bf3f`) with the recovered Beta 23 device work and the local Beta 28 Alpha 3 Android source. See [Android Native staging](ANDROID-NATIVE.md) for the build and playback contract.

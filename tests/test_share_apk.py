@@ -6,9 +6,10 @@ import sys
 from tempfile import TemporaryDirectory
 import threading
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
-from share_apk import TransferServer, allowed_bind, apk_bytes, handler_for
+from share_apk import TransferServer, allowed_bind, apk_bytes, handler_for, choose_listener
 
 
 class ShareApkTests(unittest.TestCase):
@@ -32,6 +33,11 @@ class ShareApkTests(unittest.TestCase):
         with TransferServer(("127.0.0.1",0),handler_for(b"synthetic")) as server:
             with self.assertRaises(OSError):
                 TransferServer(server.server_address,handler_for(b"other"))
+
+    def test_an_occupied_preferred_port_advances_to_the_next(self):
+        with patch("share_apk.local_listener",side_effect=lambda port:port==8888), patch("share_apk.TransferServer") as server:
+            choose_listener("192.168.0.8",None,b"fixture")
+            self.assertEqual(server.call_args.args[0],("192.168.0.8",8889))
 
     def test_only_exact_route(self):
         with HTTPServer(("127.0.0.1",0),handler_for(b"synthetic")) as server:
