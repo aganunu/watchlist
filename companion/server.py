@@ -89,6 +89,24 @@ class Catalogue:
         if not self.media or len(self.media) > 500:
             raise ValueError("Для запуска сопоставьте от 1 до 500 файлов с ключами Watchlist.")
 
+    def refreshed(self, items, mappings):
+        """Build a complete replacement while retaining unchanged media routes."""
+        updated = object.__new__(type(self))
+        updated.token, updated.key, updated.media_ttl = self.token, self.key, self.media_ttl
+        previous = {item.key: (route, item, target) for route, (item, target) in self.media.items()}
+        updated.media = {}
+        for key, item in items.items():
+            target = mappings.get(key)
+            if target is None:
+                continue
+            prior = previous.get(key)
+            route = (prior[0] if prior and prior[1] == item and prior[2] == target
+                     else f"/media/{secrets.token_hex(16)}{item.relative.suffix.lower()}")
+            updated.media[route] = item, target
+        if len(updated.media) > 500:
+            raise ValueError("Для каталога сопоставьте не более 500 файлов.")
+        return updated
+
     def signature(self, route, expiry):
         return hmac.new(self.key, f"{route}\n{expiry}".encode("ascii"), hashlib.sha256).hexdigest()
 
@@ -203,14 +221,15 @@ class CompanionHandler(BaseHTTPRequestHandler):
             return self.respond(400)
         if origins and origins[0] not in self.server.origins:
             return self.respond(403)
+        catalogue = self.server.catalogue
         path, _, query = self.path.partition("?")
-        if path != "/catalogue.json" and (not MEDIA_ROUTE.fullmatch(path) or path not in self.server.catalogue.media):
+        if path != "/catalogue.json" and (not MEDIA_ROUTE.fullmatch(path) or path not in catalogue.media):
             return self.respond(404)
         try:
             parameters = parse_qs(query, keep_blank_values=True, max_num_fields=2)
         except ValueError:
             return self.respond(403)
-        if not self.server.catalogue.accepts(path, parameters):
+        if not catalogue.accepts(path, parameters):
             return self.respond(403)
         if self.command == "OPTIONS":
             if not origins or self.headers.get("Access-Control-Request-Method") not in ("GET", "HEAD"):
@@ -223,12 +242,12 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 headers["Access-Control-Allow-Private-Network"] = "true"
             return self.respond(204, headers=headers)
         if path == "/catalogue.json":
-            body = self.server.catalogue.render(self.server.base)
+            body = catalogue.render(self.server.base)
             self.respond(200, len(body), "application/json; charset=utf-8")
             if self.command == "GET":
                 self.wfile.write(body)
             return
-        item, _ = self.server.catalogue.media[path]
+        item, _ = catalogue.media[path]
         try:
             stream, size = open_media(item)
         except OSError:
