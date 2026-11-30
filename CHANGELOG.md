@@ -1,5 +1,11 @@
 # Changelog
 
+## Beta 29 Native Media candidate
+
+- Imported the local Beta 28 Alpha 3 Android project and pinned the Gradle wrapper.
+- Connected Android Media3 readiness and position to the shared playback checkpoint path.
+- Integrated Beta 23 browser TV remote and nested dialogs with the published Beta 25.2 source.
+
 ## Beta 22 Media experience
 
 - Add on-demand external Discovery and related titles with local ranking.

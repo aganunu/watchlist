@@ -1,5 +1,7 @@
 # Watchlist project status
 
+Beta 29 integrates the published Beta 25.2 source (`8c3bf3f`) with the recovered Beta 23 device work and the local Beta 28 Alpha 3 Android source. See [Android Native staging](ANDROID-NATIVE.md) for the build and playback contract.
+
 Beta 22 candidate `codex/beta22-media-experience` is stacked on the exact Beta 21+ HEAD in #40. Companion stays in #41. The candidate combines Discovery, detail styling, the first managed nested flow and source renewal in one release.
 
 Beta 21+ uses one integration branch, `codex/beta21-plus`, with exact ancestry from #36–39. The published Staging remains Beta 20 until the authenticated synthetic-account gate passes.

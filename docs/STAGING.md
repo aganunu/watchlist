@@ -1,5 +1,7 @@
 # Staging build and isolation
 
+Published source `8c3bf3f20e8bef112c3b5af9e23039af237eee60` reports `beta252-staging-playback-1`. The local Beta 29 candidate uses `beta29-staging-native-1`. Keep the web publication gate and apply the new remote RPC exclusively to an isolated backend before its hosted acceptance.
+
 ## Beta 22 hosted gate
 
 The unified local marker is `beta22-staging-media-1`. The existing opt-in staging smoke also requires authenticated related and thematic operations on the staging Edge Function. Keep the published Beta 20 build until the authorized synthetic-account test, SQL compatibility and rollback prove the staging backend safe.

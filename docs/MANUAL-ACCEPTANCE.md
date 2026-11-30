@@ -1,5 +1,7 @@
 # Lean physical acceptance
 
+For Beta 29, verify in-place update from Alpha 3, an episode launched from its source card, and resume on a second staging device. Recheck overlay Back visibility only for this changed playback path. Test browser QR remote after the isolated migration is applied.
+
 ## Beta 22 acceptance additions
 
 - On iPhone and TV, verify the detail artwork and resume CTA in both orientations, then navigate Discovery cards and return focus.
