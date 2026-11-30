@@ -1184,6 +1184,29 @@ async function main() {
       await app.page.evaluate(()=>{tvKeyboardMode=true;openModal('<button id="hiddenAuto" class="hidden" autofocus>Скрыт</button><button id="disabledAuto" autofocus disabled>Недоступен</button><button id="visibleAuto" class="primary">Доступен</button>')});await app.page.waitForFunction(()=>document.activeElement?.id==='visibleAuto');assert.equal(await app.page.evaluate(()=>document.activeElement?.id),'visibleAuto');await app.page.evaluate(()=>closeModal({route:false}));await app.close();
     });
 
+    await run('TV dialogs cancel stale autofocus and restore rebuilt opener focus',async()=>{
+      const app=await openApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.locator('#b16PickBtn').focus();
+        await page.keyboard.press('Tab');
+        await page.evaluate(()=>{
+          document.getElementById('b16PickBtn').focus();
+          openModal('<h2>Remote test</h2><button type="button">Remote control</button>');
+          document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+          openModal('<h2>Pointer test</h2><button id="pointerFixture" type="button">Pointer control</button>');
+        });
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        assert.equal(await page.evaluate(()=>document.querySelector('#modal').contains(document.activeElement)),false);
+        await page.evaluate(()=>{
+          const prior=document.getElementById('b16PickBtn');
+          prior.replaceWith(prior.cloneNode(true));
+        });
+        await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+        await page.waitForFunction(()=>document.activeElement?.id==='b16PickBtn');
+        assert.equal(await page.evaluate(()=>document.querySelector('main').inert),false);
+      }finally{await app.close()}
+    });
+
     await run('TV large-screen layouts keep strong focus and avoid horizontal overflow', async () => {
       for(const viewport of [{width:1280,height:720},{width:1920,height:1080}]){const app=await openApp({viewport});const target=app.page.locator('#topCarousel .detail-poster').first();await target.focus();const result=await app.page.evaluate(()=>({inner:innerWidth,scroll:document.documentElement.scrollWidth,outline:getComputedStyle(document.activeElement).outlineWidth,nav:getComputedStyle(document.querySelector('.desktop-side')).display}));assert.ok(result.scroll<=result.inner+1,JSON.stringify({viewport,result}));assert.equal(result.outline,'4px');assert.equal(result.nav,'flex');await app.close()}
     });

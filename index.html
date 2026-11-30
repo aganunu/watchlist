@@ -406,7 +406,7 @@ let detailNavState=null,activeDetailDescriptor=null,activeDetailRandom=false,act
 let tonightSelectorRequest=0;
 let playerNavState=null,pendingPlayerOrigin=null,playerRequestToken=0,playerEpisodeRequest=0,playerFullscreenExitedAt=0,activePlaybackTarget=null,activePlaybackSourceRef=null,nativeLocalFileSession=null,playbackProgressSession=null;
 let appRouteReady=false,appRouteApplying=false,activeProfileRouteSection='';
-let tvModalReturnFocus=null,tvKeyboardMode=false;
+let tvModalReturnFocus=null,tvKeyboardMode=false,modalRevision=0;
 const tvViewFocusMemory=new Map();
 const addDetailsCache=new Map(),seasonDetailsCache=new Map();
 const playbackSourceDrafts=new Map();
@@ -1394,20 +1394,29 @@ function toggleFav(id){state.pins=state.pins||[];state.pins=state.pins.includes(
 function toggleWatched(id){state.watched=state.watched||[];const next=!state.watched.includes(id),it=byId(id);state.watched=next?[...state.watched,id]:state.watched.filter(x=>x!==id);if(it)b17MakeMark(it,0,0,next,'manual');saveState();rebuild()}
 function openModal(html,options={}){
   if($('#catalogDiscoveryResults'))catalogDiscoveryRequest?.abort();
-  const wasHidden=$('#modalBg').classList.contains('hidden');
-  if(wasHidden&&isTvFocusable(document.activeElement))tvModalReturnFocus=document.activeElement;
+  const revision=++modalRevision,wasHidden=$('#modalBg').classList.contains('hidden');
+  const trigger=document.activeElement;
+  if(wasHidden&&isTvFocusable(trigger)){
+    tvModalReturnFocus={trigger,root:trigger.closest('.view,.desktop-side,.nav'),descriptor:tvFocusDescriptor(trigger)};
+  }
   const tvAutofocus=tvKeyboardMode;
   modalBackdropPointerId=null;modalDismissible=options.dismissible!==false;$('#modal').innerHTML=`${modalDismissible?'<button class="small-btn close" aria-label="Закрыть" onclick="closeModal()">✕</button>':''}${html}`;$('#modalBg').classList.remove('hidden');$('#modal').scrollTop=0;tvfixSetModalLock(true);rc5InstallKeyboardButtons();rc7Layout();
-  if(tvAutofocus)requestAnimationFrame(()=>{if(!$('#modalBg').classList.contains('hidden')&&!$('#modal').contains(document.activeElement))focusTvElement(initialModalFocus())});
+  if(tvAutofocus)requestAnimationFrame(()=>{if(revision===modalRevision&&!$('#modalBg').classList.contains('hidden')&&!$('#modal').contains(document.activeElement))focusTvElement(initialModalFocus())});
 }
 function closeModal(options={}){
-  if(!modalDismissible&&!options.force)return;const returnFocus=tvModalReturnFocus;tvModalReturnFocus=null;modalBackdropPointerId=null;modalDismissible=true;
+  if(!modalDismissible&&!options.force)return;const revision=++modalRevision,returnFocus=tvModalReturnFocus;tvModalReturnFocus=null;modalBackdropPointerId=null;modalDismissible=true;
   if($('#catalogDiscoveryResults'))catalogDiscoveryRequest?.abort();$('#modalBg').classList.add('hidden');tvfixSetModalLock(false);const profileSection=activeProfileRouteSection;activeProfileRouteSection='';
   if(profileSection&&options.route!==false&&!appRouteApplying&&appRouteReady){
     if(history.state?.watchlistRoute===appRouteHash('profile',{section:profileSection})&&history.state?.parentRoute==='#profile')history.back();
     else{showView('profile',{restore:true,scrollTop:false,route:false});writeAppRoute('#profile',{replace:true})}
   }
-  requestAnimationFrame(()=>{if($('#modalBg').classList.contains('hidden')&&isTvFocusable(returnFocus))focusTvElement(returnFocus)});
+  requestAnimationFrame(()=>{
+    if(revision!==modalRevision||!returnFocus||!$('#modalBg').classList.contains('hidden'))return;
+    const {trigger,root,descriptor}=returnFocus;
+    if(focusTvElement(trigger)||!root?.isConnected)return;
+    const replacement=findTvFocusDescriptor(root,descriptor);
+    if(root.contains(replacement))focusTvElement(replacement);
+  });
 }
 window.closeModal=closeModal;$('#modalBg').addEventListener('pointerdown',e=>{modalBackdropPointerId=e.target===$('#modalBg')&&modalDismissible?e.pointerId:null});$('#modalBg').addEventListener('pointerup',e=>{const dismiss=e.target===$('#modalBg')&&modalDismissible&&modalBackdropPointerId===e.pointerId;modalBackdropPointerId=null;if(dismiss)closeModal()});$('#modalBg').addEventListener('pointercancel',()=>{modalBackdropPointerId=null});
 
