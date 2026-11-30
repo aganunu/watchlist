@@ -130,3 +130,4 @@ jobs:
           java -cp "$classes" PlayerOverlayPolicyTest
           node android/tests/test_tv_patch.cjs
           python -B -m unittest discover -s android/tests -p test_verify_update.py
+          python -B -m unittest discover -s tests -p test_share_apk.py
