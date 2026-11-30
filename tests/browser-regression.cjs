@@ -449,7 +449,7 @@ async function main() {
     });
 
     await run('native journal delivers once, ignores old or foreign checkpoints, and persists deliberate zero',async()=>{
-      const app=await playerApp();
+      const app=await playerApp({stateRaw:null});
       try{
         const actual=await app.page.evaluate(()=>{
           const target=window.fixtureEpisode,key=playbackProgressKey(target);
