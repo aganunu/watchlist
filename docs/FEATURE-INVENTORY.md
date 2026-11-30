@@ -1,5 +1,9 @@
 # Feature inventory
 
+## Beta 22 additions
+
+Home opens on-demand personalised and thematic Discovery. Detail can open related titles, display separate ratings, and resume the latest unfinished episode. Tonight seasons use layered dialogs. Retry can renew a signed URL for an unchanged paired Companion file.
+
 ## Beta 21+
 
 The candidate supports display-only renaming, confirmed duplicate consolidation, and a separate release calendar for favourite series. It retains viewing history, Organizer, layout, Discovery and the Player.

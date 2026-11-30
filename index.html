@@ -2948,7 +2948,7 @@ function discoveryProfile(library=items){
     for(const genre of discoveryGenresFor(item))weights.set(genre,(weights.get(genre)||0)+weight);
     if(year>=1900&&year<=2100){const decade=Math.floor(year/10)*10;decades.set(decade,(decades.get(decade)||0)+weight)}
     if(runtime&&weight>=3)durations.push(runtime);
-    if(ref&&Number.isSafeInteger(Number(ref.id))&&Number(ref.id)>0)seeds.push({id:Number(ref.id),media:ref.type,title:item.title,weight});
+    if(ref&&Number.isSafeInteger(Number(ref.id))&&Number(ref.id)>0)seeds.push({id:Number(ref.id),media:ref.type,title:item.title,weight,liked:isFav(item)||(rating!==null&&rating>=7)});
   }
   const highest=map=>[...map].sort((a,b)=>b[1]-a[1]||a[0]-b[0]);
   const ordered=durations.sort((a,b)=>a-b),median=ordered[Math.floor(ordered.length/2)];
@@ -3012,7 +3012,7 @@ function openExternalDiscovery(seed=null){
     if(seed)add({operation:'catalog/related',relation:'similar',id:seed.id},{kind:'seed',label:'Похожие на «'+seed.title+'» по TMDB'});
     else if(kind==='personal'){
       const selected=profile.seeds.find(seed=>seed.media===media);
-      if(selected)add({operation:'catalog/related',relation:'recommendations',id:selected.id},{kind:'seed',label:'Понравилось «'+selected.title+'»'});
+      if(selected)add({operation:'catalog/related',relation:'recommendations',id:selected.id},{kind:'seed',label:(selected.liked?'Понравилось «':'По просмотрам «')+selected.title+'»'});
       const genre=profile.genreOrder.find(id=>DISCOVERY_THEME_IDS[media].has(id));
       if(genre)add({operation:'catalog/theme',genre,...(media==='movie'&&profile.maxMinutes?{max_minutes:profile.maxMinutes}:{})},
         {kind:'theme',label:'Подборка TMDB · '+DISCOVERY_GENRES.get(genre)[0]+(media==='movie'&&profile.maxMinutes?' · до '+profile.maxMinutes+' мин':'')});

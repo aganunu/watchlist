@@ -1,5 +1,7 @@
 # Watchlist project status
 
+Beta 22 candidate `codex/beta22-media-experience` is stacked on the exact Beta 21+ HEAD in #40. Companion stays in #41. The candidate combines Discovery, detail styling, the first managed nested flow and source renewal in one release.
+
 Beta 21+ uses one integration branch, `codex/beta21-plus`, with exact ancestry from #36–39. The published Staging remains Beta 20 until the authenticated synthetic-account gate passes.
 
 Beta 21 Integration incorporates the complete Beta 20 stack through #34 and the Layout change from #35. The stack remains separate from production. Both Discovery and Layout are present in the same application.

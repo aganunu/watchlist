@@ -1,5 +1,9 @@
 # Staging build and isolation
 
+## Beta 22 hosted gate
+
+The unified local marker is `beta22-staging-media-1`. The existing opt-in staging smoke also requires authenticated related and thematic operations on the staging Edge Function. Keep the published Beta 20 build until the authorized synthetic-account test, SQL compatibility and rollback prove the staging backend safe.
+
 ## Beta 21+ hosted smoke
 
 Use two dedicated confirmed accounts named `watchlist-smoke-a@…` and `watchlist-smoke-b@…` exclusively on the staging project. Register them in Staging and confirm each address using the usual email link. Set `WATCHLIST_STAGE_A_EMAIL`, `WATCHLIST_STAGE_A_PASSWORD`, `WATCHLIST_STAGE_B_EMAIL` and `WATCHLIST_STAGE_B_PASSWORD` in a local secret manager or terminal environment. Set the staging publishable key as `WATCHLIST_STAGING_PUBLISHABLE_KEY` and opt in with `WATCHLIST_STAGE_RUN_WRITE=1`. Run `node tools/staging_smoke.mjs`. The script refuses an existing snapshot without the fixture marker, and never prints sessions or payloads.

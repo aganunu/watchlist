@@ -1603,6 +1603,13 @@ async function main() {
         assert.ok(calls.some(call=>call.operation==='catalog/related'&&call.id===700&&call.relation==='recommendations'));
         assert.ok(calls.some(call=>call.operation==='catalog/theme'&&call.genre===18));
         assert.doesNotMatch(JSON.stringify(calls),/Favorite synthetic title|ratings|history|watched|notes/);
+        const coverage=await page.evaluate(()=>{
+          const dramas=Array.from({length:8},(_,i)=>({id:100+i,title:'Drama '+i,genre_ids:[18],vote_average:8}));
+          const choice={id:1000,title:'Comedy',genre_ids:[35],vote_average:8};
+          const pages=[{media:'movie',reason:{kind:'theme',label:'Fixture theme'},response:{results:[...dramas,choice]}}];
+          return rankDiscoveryCandidates(pages,{weights:new Map([[18,4]])},new Set(),5).map(row=>row.genre);
+        });
+        assert.ok(coverage.includes(35),'a diverse alternative should appear before repetitive results');
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       }finally{await app.close()}
     });
