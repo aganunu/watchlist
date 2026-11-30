@@ -36,12 +36,15 @@ final class PlaybackJournal {
         if (identity.endsWith(":") || identity.contains("://") || identity.codePoints().anyMatch(Character::isISOControl)) return null;
         JSONObject normalized = new JSONObject().put("kind",kind).put("mediaType",media).put("identityKey",identity);
         if (!tmdb.isEmpty()) normalized.put("tmdbId",tmdb);
+        String libraryId=target.optString("libraryId");
+        if(!libraryId.isEmpty()&&libraryId.length()<=700&&!libraryId.contains("://")&&
+            libraryId.codePoints().noneMatch(Character::isISOControl))normalized.put("libraryId",libraryId);
         if ("episode".equals(kind)) {
             int season = target.optInt("seasonNumber"), episode = target.optInt("episodeNumber");
             if (season < 1 || season > 10000 || episode < 1 || episode > 10000) return null;
             normalized.put("seasonNumber",season).put("episodeNumber",episode);
         }
-        return new JSONObject().put("owner",owner).put("target",normalized);
+        return new JSONObject().put("owner",owner).put("target",normalized).put("startedAt",input.optLong("startedAt"));
     }
 
     private JSONObject row(String value) {
@@ -57,7 +60,7 @@ final class PlaybackJournal {
             previous.optBoolean("ended") == ended && previous.optBoolean("deliberate") == deliberate) return true;
         try {
             JSONObject value = new JSONObject().put("session",session).put("owner",request.getString("owner"))
-                .put("target",request.getJSONObject("target")).put("positionMs",Math.min(position,duration))
+                .put("target",request.getJSONObject("target")).put("startedAt",request.optLong("startedAt")).put("positionMs",Math.min(position,duration))
                 .put("durationMs",duration).put("ended",ended).put("deliberate",deliberate)
                 .put("recordedAt",now).put("revision",previous == null ? 1 : previous.getInt("revision") + 1);
             SharedPreferences.Editor edit = store.edit();

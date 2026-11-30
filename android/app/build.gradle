@@ -6,14 +6,16 @@ android {
         applicationId 'io.github.aganunu.watchlistnative.staging'
         minSdk 24
         targetSdk 34
-        versionCode 30001
-        versionName '30.0-native-staging.1'
+        testInstrumentationRunner 'io.github.aganunu.watchlistnative.UpdateVerifierFixture'
+        versionCode 31001
+        versionName '31.0-native-staging.1'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
     implementation 'androidx.media3:media3-exoplayer:1.5.1'
     implementation 'androidx.media3:media3-ui:1.5.1'
+    implementation 'com.android.tools.build:apksig:8.7.3'
     implementation 'androidx.media3:media3-exoplayer-hls:1.5.1'
 }
 
@@ -32,8 +34,8 @@ if (watchlistBundle.isPresent()) {
             for (String name : ['index.html', 'staging-base.js', 'qrcode-generator-1.4.4.js', 'icon-180.png', 'icon-512.png']) {
                 if (!new File(source, name).isFile()) throw new GradleException("Missing staging bundle asset: " + name)
             }
-            if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-build" content="beta30-staging-playback-1"')) {
-                throw new GradleException('The native bundle must be built from the canonical Beta 30 staging entry.')
+            if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-build" content="beta31-staging-media-1"')) {
+                throw new GradleException('The native bundle must be built from the canonical Beta 31 staging entry.')
             }
         }
     }

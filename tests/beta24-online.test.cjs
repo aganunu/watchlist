@@ -32,3 +32,18 @@ test('provider endpoint identity survives lookup even for equal host paths',asyn
 test('expanded open films match only exact movie IDs and retain credits',()=>{for(const [id,file] of [[45745,'Sintel'],[133701,'TearsOfSteel']]){const rows=B.openFilms({...movie,tmdbId:id});assert.equal(rows.length,1);assert.ok(rows[0].url.endsWith('/'+file+'.mp4'));assert.match(rows[0].attribution,/CC BY 3.0/);assert.equal(B.openFilms({...episode,tmdbId:id}).length,0)}assert.equal(B.openFilms({...movie,tmdbId:999}).length,0)});
 
 test('canonical decimal TMDB IDs from saved progress normalize without losing identity',()=>{assert.deepEqual(json(B.identity({...movie,tmdbId:'10378'})),json(B.identity(movie)));assert.deepEqual(json(B.identity({...episode,tmdbId:'1396'})),json(B.identity(episode)));for(const id of [' 10378','+10378','10378.0','1e4','9007199254740992','0','',true])assert.equal(B.identity({...movie,tmdbId:id}),null);assert.equal(B.openFilms({...movie,tmdbId:'10378'}).length,1)});
+test('provider progress yields a usable variant before the last catalogue returns',async()=>{
+  let release;
+  const slow=new Promise(resolve=>{release=resolve});
+  let first;
+  const progress=new Promise(resolve=>{first=resolve});
+  const all=B.lookupAll(['https://fast.example/','https://slow.example/'],movie,async u=>{
+    if(u.includes('slow.example'))await slow;
+    return response(envelope(movie,[{...src,url:u.includes('slow.example')?'https://v.example/slow.mp4':'https://v.example/fast.mp4'}]));
+  },undefined,(snapshot,count)=>{if(count===1)first(snapshot)});
+  const observed=await progress;
+  assert.equal(observed.rows.length,1);
+  assert.equal(observed.rows[0].provider,'fast.example');
+  release();
+  assert.equal((await all).rows.length,2);
+});

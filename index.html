@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta30-native-playback-1">
-<title>Watchlist Beta 30</title>
+<meta name="watchlist-build" content="beta31-media-experience-1">
+<title>Watchlist Beta 31</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -1975,8 +1975,25 @@ function storePlaybackCheckpoint(session,snapshot,{force=false,ended=false,now=D
   const previous=normalizePlaybackProgress(state)[key];if(force&&previous&&Math.abs(previous.currentTime-snapshot.currentTime)<.5&&Math.abs(previous.duration-snapshot.duration)<.5&&previous.completed===completed&&now-previous.updatedAt<1200)return false;
   state.playbackProgress[key]={...playbackProgressEntry(session.target,snapshot.currentTime,snapshot.duration,{completed}),updatedAt:recordedAt};session.lastStoredAt=now;session.completed=completed;if(completed&&!previous?.completed)b17RecordCompletion(session.target);saveState({origin:SYNC_ORIGINS.PLAYBACK,reason:'playback-progress'});renderContinueWatching();if(completed&&!previous?.completed){updateStats();b16RenderHome()}updatePlayerEpisodeProgress();return true;
 }
+const NATIVE_RESET_KEY='watchlist_native_reset_v1';
+const nativeResetMemory=new Map();
+function nativeResetScopes(owner,key){return owner&&key?JSON.stringify([owner,key]):''}
+function markNativeReset(key){
+  const scope=nativeResetScopes(nativePlaybackOwner(),key);
+  if(!scope)return;
+  const now=Date.now(),rows=b16Load(NATIVE_RESET_KEY,{});
+  nativeResetMemory.set(scope,now);
+  while(nativeResetMemory.size>200)nativeResetMemory.delete(nativeResetMemory.keys().next().value);
+  const entries=Object.entries(isPlainObject(rows)?rows:{}).filter(([id,value])=>id!==scope&&Number.isSafeInteger(value)&&now-value<7*86400000);
+  b16Save(NATIVE_RESET_KEY,Object.fromEntries([[scope,now],...entries.sort((a,b)=>b[1]-a[1]).slice(0,199)]));
+}
+function nativeResetAt(owner,key){
+  const scope=nativeResetScopes(owner,key),stored=b16Load(NATIVE_RESET_KEY,{});
+  return Math.max(nativeResetMemory.get(scope)||0,Number(stored?.[scope])||0);
+}
 function clearPlayerTargetProgress(key,reason){
   const progress=normalizePlaybackProgress(state);
+  if(reason==='playback-reset')markNativeReset(key);
   if(!Object.hasOwn(progress,key))return;
   delete progress[key];
   saveState({origin:SYNC_ORIGINS.PLAYBACK,reason});
@@ -2063,11 +2080,13 @@ function preparePlayerEpisodeNavigation(target,attempt){
   const controls=$('#playerEpisodeActions');controls.replaceChildren();controls.classList.add('hidden');
   if(target.kind!=='episode')return;
   attempt.next=nextEpisodeTarget(target).catch(()=>undefined);
-  for(const [promise,label,direction] of [[previousEpisodeTarget(target).catch(()=>undefined),'← Предыдущая серия','previous'],[attempt.next,'Следующая серия →','next']]){
+  attempt.previous=previousEpisodeTarget(target).catch(()=>undefined);
+  for(const [promise,label,direction] of [[attempt.previous,'← Предыдущая серия','previous'],[attempt.next,'Следующая серия →','next']]){
     const button=document.createElement('button');button.type='button';button.className='small-btn hidden';button.textContent=label;button.dataset.episodeDirection=direction;
     controls.append(button);
     promise.then(episode=>{
       if(!episode||playerAttempt!==attempt||attempt.request!==playerRequestToken)return;
+      attempt[direction+'Available']=true;
       button.onclick=()=>openPlaybackSourceSetup(episode);button.classList.remove('hidden');controls.classList.remove('hidden');
     });
   }
@@ -2966,16 +2985,22 @@ window.watchlistNativeApplyCheckpoints=rows=>{
     const raw=row.target,id=raw?.identityKey;
     if(typeof id!=='string'||(!id.startsWith('library:')&&!/^tmdb:(tv|movie):[1-9]\d*$/.test(id)))continue;
     const target={...raw,...(id.startsWith('library:')?{libraryId:id.slice(8)}:{})},key=playbackProgressKey(target);
+    const started=Number.isSafeInteger(row.startedAt)&&row.startedAt>0?row.startedAt:recordedAt;
+    const library=target.libraryId?byId(target.libraryId):null;
+    if(started<=nativeResetAt(owner,key)||(target.libraryId&&!library)){
+      acks.push({session:row.session,revision:row.revision});
+      continue;
+    }
     const currentTime=Math.min(positionMs,durationMs)/1000,duration=durationMs/1000;
     const disk=readStoredJSON(STORAGE_KEY);
     const fromDisk=normalizePlaybackProgress({playbackProgress:disk?.playbackProgress})[key],previous=playbackProgressForTarget(target);
     const newest=Math.max(fromDisk?.updatedAt||0,previous?.updatedAt||0);
     if(recordedAt>newest&&(row.deliberate===true||row.ended===true||currentTime>=playbackResumeMinimum(duration))){
       const previousState=cloneJSON(state);
-      const library=b17TargetItem(target);
+      const item=library||b17TargetItem(target);
       const tmdb=target.tmdbId&&addDetailsCache.get(tmdbDetailsCacheKey(target.mediaType,target.tmdbId));
-      Object.assign(target,{title:library?.title||previous?.title||tmdb?.title||tmdb?.name||(target.kind==='episode'?'Сериал':'Фильм'),
-        poster:library?posterOf(library):previous?.poster||'',year:library?.year||previous?.year||'',episodeTitle:previous?.episodeTitle||''});
+      Object.assign(target,{title:item?.title||previous?.title||tmdb?.title||tmdb?.name||(target.kind==='episode'?'Сериал':'Фильм'),
+        poster:item?posterOf(item):previous?.poster||'',year:item?.year||previous?.year||'',episodeTitle:previous?.episodeTitle||''});
       try{storePlaybackCheckpoint({key,target},{currentTime,duration},{ended:row.ended===true,
         recordedAt,allowSmall:row.deliberate===true})}catch(_){state=previousState;continue}
     }
@@ -2983,12 +3008,16 @@ window.watchlistNativeApplyCheckpoints=rows=>{
   }
   return acks;
 };
-function offerNativePlayback(source,target,attempt,options){
+async function offerNativePlayback(source,target,attempt,options){
   if(options.skipNative||typeof window.watchlistNativeOffer!=='function'||!source.src)return false;
   const owner=organizerOwner(),request=attempt.request,sourceRef=activePlaybackSourceRef;
+  if(target.kind==='episode'&&attempt.next&&attempt.previous){
+    await Promise.race([Promise.all([attempt.next,attempt.previous]),new Promise(resolve=>setTimeout(resolve,250))]);
+    if(request!==playerRequestToken||owner!==organizerOwner())return true;
+  }
   const startAt=attempt.recoveryPosition??(attempt.decision.mode==='resume'?attempt.decision.position:0);
   const format=source.type==='application/x-mpegurl'||source.kind==='hls'?'hls':source.type==='video/mp4'?'mp4':source.type==='video/webm'?'webm':'auto';
-  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000),owner:nativePlaybackOwner(),target:{kind:target.kind,identityKey:target.identityKey,tmdbId:target.tmdbId,seasonNumber:target.seasonNumber,episodeNumber:target.episodeNumber},restart:attempt.decision.mode==='restart'&&attempt.recoveryPosition==null},reply=>{
+  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000),owner:nativePlaybackOwner(),startedAt:Date.now(),target:{kind:target.kind,identityKey:target.identityKey,libraryId:target.libraryId,tmdbId:target.tmdbId,seasonNumber:target.seasonNumber,episodeNumber:target.episodeNumber},restart:attempt.decision.mode==='restart'&&attempt.recoveryPosition==null,previous:!!attempt.previousAvailable,next:!!attempt.nextAvailable,autoNext:b23AutoNextEnabled()},async reply=>{
     if(request!==playerRequestToken||currentView!=='player'||owner!==organizerOwner())return;
     if(reply.fallback){const position=reply.ready&&Number.isFinite(reply.positionMs)&&reply.positionMs>=0?reply.positionMs/1000:attempt.recoveryPosition;startPlayer(target,sourceRef,attempt.decision,position,{...options,skipNative:true,prepared:sourceRef.kind==='torrserver'});return}
     const key=playbackProgressKey(target);
@@ -2998,6 +3027,23 @@ function offerNativePlayback(source,target,attempt,options){
       }
       const currentTime=Math.min(reply.positionMs,reply.durationMs)/1000,duration=reply.durationMs/1000;
       storePlaybackCheckpoint({key,target},{currentTime,duration},{force:true,ended:reply.ended===true});
+    }
+    if(target.kind==='episode'&&['previous','next','continue'].includes(reply.episodeAction)){
+      const next=await attempt[reply.episodeAction==='previous'?'previous':'next'];
+      if(request!==playerRequestToken||currentView!=='player'||owner!==organizerOwner())return;
+      if(next){
+        if(reply.episodeAction==='continue'){
+          attempt.phase='ended';
+          renderPlayerState('Серия завершена',target.title);
+          await offerPlayerCompletion(target,request);
+        }else{
+          renderPlayerState('Выбор серии',playbackTargetLabel(next),'<button type="button" class="small-btn gold" id="playerAdjacentSource">Выбрать источник</button>');
+          const showSource=()=>openPlaybackSourceSetup(next);
+          $('#playerAdjacentSource').onclick=showSource;
+          showSource();
+        }
+        return;
+      }
     }
     backFromPlayer();
   });
@@ -3043,13 +3089,13 @@ async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosi
       await resolvePlaybackSource(sourceRef,target);
       if(request!==playerRequestToken||attempt.phase!=='loading')return;
       attempt.b252Stage='attach';
-      if(offerNativePlayback(source,target,attempt,b252Options))return;
+      if(await offerNativePlayback(source,target,attempt,b252Options))return;
       if(attempt.b252Engine==='html5'){
         if(decision.mode==='fresh')attempt.decision={...decision,autoplay:true};
         startNativeLocalFile(null,request,source);addLoadingOverlay();return;
       }
     }
-    if(sourceRef.kind!=='torrserver'&&offerNativePlayback(source,target,attempt,b252Options))return;
+    if(sourceRef.kind!=='torrserver'&&await offerNativePlayback(source,target,attempt,b252Options))return;
     const host=document.createElement('div');host.className='player-media-host';
     const created=await playerBackend.create(host,target,{onError:error=>handlePlayerBackendError(request,error)});
     if(request!==playerRequestToken||!created)return;
@@ -5235,11 +5281,19 @@ const B24Online = (() => {
     const result=[...new Set(lines.map(v=>String(v).trim()).filter(Boolean).map(endpoint))];
     if(result.length>3)throw Error('Можно подключить не более трёх каталогов.');return result;
   }
-  async function lookupAll(values,t,fetcher=globalThis.fetch,signal){
-    const providers=endpoints(values);const replies=await Promise.allSettled(providers.map(async ep=>{
-      const rows=await lookup(ep,t,fetcher,signal);return rows.map(r=>({...r,provider:new URL(ep).hostname,providerEndpoint:ep}));
+  async function lookupAll(values,t,fetcher=globalThis.fetch,signal,onProgress=null){
+    const providers=endpoints(values),batches=providers.map(()=>[]);
+    let settled=0,failed=0;
+    const snapshot=()=>({rows:merge(batches.flat()),failed,total:providers.length});
+    await Promise.all(providers.map(async(ep,index)=>{
+      try{
+        const rows=await lookup(ep,t,fetcher,signal);
+        batches[index]=rows.map(r=>({...r,provider:new URL(ep).hostname,providerEndpoint:ep}));
+      }catch(_){failed++}
+      settled++;
+      if(!signal?.aborted&&onProgress)onProgress(snapshot(),settled);
     }));
-    return {rows:merge(replies.flatMap(r=>r.status==='fulfilled'?r.value:[])),failed:replies.filter(r=>r.status==='rejected').length,total:providers.length};
+    return snapshot();
   }
   function autoCandidate(result,previous,now=Date.now()){
     if(!result||result.failed!==0||result.total<1||!Array.isArray(result.rows)||result.rows.length!==1||!previous?.providerEndpoint)return null;
@@ -5306,16 +5360,22 @@ function b24HasProvider(target){return !!(B24Online.identity(target)&&(B24Online
 function b24MountOnline(target,pane,backFn){
   pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label></div><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><button type="button" class="small-btn b24-online-refresh">Обновить источники</button><details class="b24-provider-config"><summary>Подключить онлайн-каталоги</summary><p class="b16-muted">Только доверенный HTTPS API с разрешённым видео. Каталог получает идентификатор TMDB и номер серии, без аккаунта и истории.</p><label>До трёх адресов API, каждый на новой строке<textarea rows="3" class="b24-online-url" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></textarea></label><button type="button" class="small-btn b24-online-save">Подключить</button> <button type="button" class="small-btn b24-online-clear">Отключить</button></details>';
   const q=s=>pane.querySelector(s),results=q('.b24-online-results'),status=q('.b24-online-status'),refresh=q('.b24-online-refresh'),input=q('.b24-online-url');
-  input.value=b24Endpoints().join('\n');let generation=0,controller=null,started=false,allRows=[];const quality=q('.b24-quality'),audio=q('.b24-audio'),filters=q('.b24-variant-filters');const modal=pane.closest('#modalBg'),visible=()=>pane.isConnected&&!pane.hidden&&!modal?.classList.contains('hidden');const observer=new MutationObserver(()=>{if(!pane.isConnected||modal?.classList.contains('hidden')){cancel();observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
+  input.value=b24Endpoints().join('\n');let generation=0,controller=null,started=false,allRows=[];
+  const preferenceKey='watchlist_online_filters_v1',record=b16Load(preferenceKey,{});
+  const preferred={quality:typeof record?.quality==='string'?record.quality:'',audio:typeof record?.audio==='string'?record.audio:''};
+  const keys=new WeakMap(),variantKey=r=>JSON.stringify([r.providerEndpoint||'',r.format,r.url,r.quality,r.audio]);const quality=q('.b24-quality'),audio=q('.b24-audio'),filters=q('.b24-variant-filters');const modal=pane.closest('#modalBg'),visible=()=>pane.isConnected&&!pane.hidden&&!modal?.classList.contains('hidden');const observer=new MutationObserver(()=>{if(!pane.isConnected||modal?.classList.contains('hidden')){cancel();observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
   function cancel(){generation++;controller?.abort();controller=null;refresh.disabled=false}
-  function render(rows){results.replaceChildren();for(const r of B24Online.ordered(rows,b23EFormatPreference())){const button=document.createElement('button');button.type='button';button.className='b18-source-card';const title=document.createElement('b'),meta=document.createElement('small');title.textContent=r.label;meta.textContent=[r.provider,r.format.toUpperCase(),r.quality,r.audio,r.attribution].filter(Boolean).join(' · ');button.append(title,meta);button.onclick=()=>{if(!visible())return;const safe=B24Online.row(r,r.provider);if(!safe){status.textContent='Срок ссылки истёк. Обновите источники.';return}choosePlaybackPosition(target,{kind:'online-provider',targetKey:playbackProgressKey(target),...safe,providerEndpoint:r.providerEndpoint},backFn)};results.append(button)}if(!rows.length&&allRows.length){const p=document.createElement('p');p.textContent='Нет вариантов с выбранными параметрами.';results.append(p)}}
-  function updateRows(rows){allRows=rows;for(const [el,field] of [[quality,'quality'],[audio,'audio']]){const before=el.value;el.replaceChildren(new Option('Любое',''));for(const v of B24Diagnostics.values(rows,field))el.add(new Option(v,v));el.value=[...el.options].some(o=>o.value===before)?before:''}filters.hidden=!rows.some(r=>r.quality||r.audio);drawVariants()}
-  function drawVariants(){render(B24Diagnostics.filter(allRows,quality.value,audio.value))}quality.onchange=audio.onchange=drawVariants;
+  function render(rows){const focus=keys.get(document.activeElement);results.replaceChildren();for(const r of B24Online.ordered(rows,b23EFormatPreference())){const button=document.createElement('button');button.type='button';button.className='b18-source-card';keys.set(button,variantKey(r));const title=document.createElement('b'),meta=document.createElement('small');title.textContent=r.label;meta.textContent=[r.provider,r.format.toUpperCase(),r.quality,r.audio,r.attribution].filter(Boolean).join(' · ');button.append(title,meta);button.onclick=()=>{if(!visible())return;const safe=B24Online.row(r,r.provider);if(!safe){status.textContent='Срок ссылки истёк. Обновите источники.';return}choosePlaybackPosition(target,{kind:'online-provider',targetKey:playbackProgressKey(target),...safe,providerEndpoint:r.providerEndpoint},backFn)};results.append(button)}if(focus){const same=[...results.children].find(el=>keys.get(el)===focus);(same||results.firstElementChild||refresh).focus({preventScroll:true})}if(!rows.length&&allRows.length){const p=document.createElement('p');p.textContent='Нет вариантов с выбранными параметрами.';results.append(p)}}
+  function updateRows(rows){allRows=rows;for(const [el,field] of [[quality,'quality'],[audio,'audio']]){const before=preferred[field];el.replaceChildren(new Option('Любое',''));for(const v of B24Diagnostics.values(rows,field))el.add(new Option(v,v));el.value=[...el.options].some(o=>o.value===before)?before:''}filters.hidden=!rows.some(r=>r.quality||r.audio);drawVariants()}
+  function drawVariants(){render(B24Diagnostics.filter(allRows,quality.value,audio.value))}for(const [el,field] of [[quality,'quality'],[audio,'audio']])el.onchange=()=>{preferred[field]=el.value;b16Save(preferenceKey,preferred);drawVariants()};
   async function load(){started=true;cancel();const request=generation;controller=new AbortController();const local=controller;const alive=()=>visible()&&generation===request&&!local.signal.aborted;const built=B24Online.openFilms(target);updateRows(built);
     if(!B24Online.identity(target)){status.textContent='Для поиска нужна подтверждённая карточка TMDB.';controller=null;return}
     const ep=b24Endpoints();if(!ep.length){status.textContent=built.length?'Найден открытый фильм. Наличие видео в сети проверяется при запуске.':'Для этой позиции нет встроенного источника. Подключите свой каталог или используйте другие вкладки.';controller=null;return}
     refresh.disabled=true;status.textContent='Поиск онлайн-источников…';
-    try{const result=await B24Online.lookupAll(ep,target,globalThis.fetch,local.signal);if(!alive())return;const all=B24Online.merge([...built,...result.rows]);updateRows(all);status.textContent=(all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.':'Подходящих источников нет.')+(result.failed?' Недоступно каталогов: '+result.failed+' из '+result.total+'. Повторите поиск позже.':'')}
+    try{const result=await B24Online.lookupAll(ep,target,globalThis.fetch,local.signal,(partial,settled)=>{
+      if(!alive()||settled===partial.total)return;
+      const some=B24Online.merge([...built,...partial.rows]);updateRows(some);status.textContent='Проверено каталогов: '+settled+' из '+partial.total+'. Найдено: '+some.length+'.';
+    });if(!alive())return;const all=B24Online.merge([...built,...result.rows]);updateRows(all);status.textContent=(all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.':'Подходящих источников нет.')+(result.failed?' Недоступно каталогов: '+result.failed+' из '+result.total+'. Повторите поиск позже.':'')}
     catch(_){if(alive())status.textContent='Каталог не ответил или вернул неверные данные. Можно повторить поиск или выбрать другой источник.'}
     finally{if(generation===request){refresh.disabled=false;controller=null}}
   }
@@ -5928,7 +5988,7 @@ function b19OpenCollectionBackup(){const key=b19Key();openModal(`<h2>Копия 
 function b19SetupExtras(){const bulk=$('#b19Bulk');if(bulk)bulk.onclick=b19OpenBulkCollection;const backup=$('#b19CollectionsBackup');if(backup)backup.onclick=b19OpenCollectionBackup}
 function b19UpdateStatus(){const host=$('#b19UpdateStatus');if(!host)return;if(!('serviceWorker' in navigator)){host.textContent='Service Worker не поддерживается.';return}host.textContent=navigator.serviceWorker.controller?'Офлайн-оболочка активна.':'Офлайн-оболочка пока не управляет страницей.'}
 async function b19CheckUpdate(){const host=$('#b19UpdateStatus'),button=$('#b19CheckUpdate');if(!host||!button)return;button.disabled=true;try{if(!('serviceWorker' in navigator))throw Error('Service Worker не поддерживается.');const reg=await navigator.serviceWorker.getRegistration();if(!reg)throw Error('Регистрация ещё не готова.');await reg.update();if(host.isConnected)host.textContent=reg.installing||reg.waiting?'Новая версия загружается. После завершения откройте приложение заново.':'Проверка завершена. Если версия была опубликована только что, повторите позже.'}catch(err){if(host.isConnected)host.textContent='Проверка недоступна: '+err.message}finally{if(button.isConnected)button.disabled=false}}
-function b19OpenUpdate(){openModal(`<h2>Обновление приложения</h2><p class="b16-muted">Версия: ${esc(document.querySelector('meta[name="watchlist-build"]')?.content||'—')}</p><p id="b19UpdateStatus" role="status"></p><button type="button" class="small-btn gold" id="b19CheckUpdate">Проверить обновление</button><p class="b16-muted">Проверка не удаляет кэш, библиотеку или данные. Перезагрузка не выполняется автоматически.</p>`);b19UpdateStatus();$('#b19CheckUpdate').onclick=b19CheckUpdate}
+function b19OpenUpdate(){if(typeof window.watchlistNativeUpdates==='function'){window.watchlistNativeUpdates();return}openModal(`<h2>Обновление приложения</h2><p class="b16-muted">Версия: ${esc(document.querySelector('meta[name="watchlist-build"]')?.content||'—')}</p><p id="b19UpdateStatus" role="status"></p><button type="button" class="small-btn gold" id="b19CheckUpdate">Проверить обновление</button><p class="b16-muted">Проверка не удаляет кэш, библиотеку или данные. Перезагрузка не выполняется автоматически.</p>`);b19UpdateStatus();$('#b19CheckUpdate').onclick=b19CheckUpdate}
 
 b19Setup();b19SetupExtras();window.b19Ready=true;
 $('#b19Update').onclick=b19OpenUpdate;
@@ -6243,7 +6303,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta30-native-playback-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta31-media-experience-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

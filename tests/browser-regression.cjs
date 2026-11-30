@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta30-native-playback-1';
+const BUILD_MARKER = 'beta31-media-experience-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -445,6 +445,40 @@ async function main() {
         assert.equal(await page.evaluate(()=>activePlayerElement().tagName),'VIDEO');assert.equal(preloadCount,1);assert.ok(streamCount>=1);
         assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c|watchlist_b252_player_mode/);
         await page.evaluate(()=>backFromPlayer());assert.equal(await page.evaluate(()=>nativeLocalFileSession),null);
+      }finally{await app.close()}
+    });
+
+    await run('native episode actions lead to the existing exact episode source picker',async()=>{
+      const app=await playerApp();
+      try{
+        const attrs=await app.page.evaluate(async()=>{
+          let offer,complete;
+          window.watchlistNativeOffer=(value,callback)=>{offer=value;complete=callback;return true};
+          await startPlayer(window.fixtureEpisode,{kind:'user-url',url:'https://media.example.test/series.mp4',format:'mp4'});
+          await complete({episodeAction:'next',ready:true,positionMs:43000,durationMs:120000});
+          return {next:offer.next,previous:offer.previous,label:document.querySelector('#playbackSetupTarget')?.textContent};
+        });
+        assert.equal(attrs.next,true);
+        assert.equal(attrs.previous,false);
+        assert.match(attrs.label,/S01E03/);
+      }finally{await app.close()}
+    });
+
+    await run('a delayed native checkpoint cannot resurrect reset progress or a deleted library card',async()=>{
+      const app=await playerApp({stateRaw:null});
+      try{
+        const result=await app.page.evaluate(()=>{
+          const target=window.fixtureEpisode,key=playbackProgressKey(target),at=Date.now()-2000;
+          const row={owner:'local',session:'c'.repeat(32),revision:1,target,startedAt:at,
+            recordedAt:at,positionMs:45000,durationMs:120000};
+          window.watchlistNativeApplyCheckpoints([row]);
+          clearPlayerTargetProgress(key,'playback-reset');
+          const cleared=window.watchlistNativeApplyCheckpoints([{...row,revision:2,recordedAt:Date.now()+50}]);
+          const dead={...target,libraryId:'deleted-fixture-id'};
+          const removed=window.watchlistNativeApplyCheckpoints([{...row,session:'d'.repeat(32),target:dead,startedAt:Date.now()+90,recordedAt:Date.now()+100}]);
+          return {cleared:cleared.length,removed:removed.length,value:playbackProgressForTarget(target)};
+        });
+        assert.deepEqual(result,{cleared:1,removed:1,value:null});
       }finally{await app.close()}
     });
 
@@ -2382,7 +2416,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});
@@ -2428,7 +2462,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta30-native-playback-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta31-media-experience-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

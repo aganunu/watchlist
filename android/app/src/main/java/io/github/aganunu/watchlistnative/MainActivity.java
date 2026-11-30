@@ -59,7 +59,7 @@ public final class MainActivity extends Activity {
         patch=basePatch==null||layoutPatch==null?null:(playbackAdapter==null?"":playbackAdapter+";\n")+basePatch+";\n"+layoutPatch;
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.rgb(16,21,26));
         LinearLayout top = new LinearLayout(this); top.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this); title.setText("Watchlist 30 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
+        TextView title = new TextView(this); title.setText("Watchlist 31 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
         top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         sample = new Button(this);sample.setId(View.generateViewId()); sample.setText("Тест Media3"); sample.setOnClickListener(v -> showTests()); top.addView(sample);
         reload = new Button(this);reload.setId(View.generateViewId()); reload.setText("Обновить страницу"); reload.setOnClickListener(v -> web.reload()); top.addView(reload);
@@ -148,6 +148,7 @@ public final class MainActivity extends Activity {
             if(id!=null&&id.matches("[0-9a-f]{32}"))requestNativePlayback(id);
             return;
         }
+        if("updates".equals(uri.getHost())&&uri.getQuery()==null){startActivity(new Intent(this,UpdateActivity.class));return;}
         if("journal".equals(uri.getHost())&&uri.getQuery()==null){deliverNativeJournal();return;}
         if("toolbar".equals(uri.getHost())&&uri.getQuery()==null){sample.requestFocus();return;}
         if("play".equals(uri.getHost())&&uri.getQueryParameterNames().size()==2&&uri.getQueryParameters("url").size()==1&&uri.getQueryParameters("format").size()==1){
@@ -175,6 +176,7 @@ public final class MainActivity extends Activity {
                 Intent i=new Intent(this,PlayerActivity.class);
                 i.putExtra("stream",valid);i.putExtra("format",StreamPolicy.normalizeFormat(data.optString("format")));
                 i.putExtra("title",title);i.putExtra("label",label);i.putExtra("positionMs",position);i.putExtra("tv",tv);i.putExtra("nativeOffer",true);
+                for(String action:new String[]{"previous","next","autoNext"})i.putExtra(action,data.optBoolean(action));
                 JSONObject checkpoint=PlaybackJournal.request(data);
                 if(checkpoint!=null){
                     i.putExtra("checkpoint",checkpoint.toString());i.putExtra("checkpointSession",id);
@@ -224,6 +226,7 @@ public final class MainActivity extends Activity {
                 reply.put("ended",result.getBooleanExtra("ended",false));
                 reply.put("journaled",result.getBooleanExtra("journaled",false));
                 reply.put("fallback",result.getBooleanExtra("fallback",false));
+                reply.put("episodeAction",result.getStringExtra("episodeAction"));
                 reply.put("positionMs",result.getLongExtra("positionMs",0));
                 reply.put("durationMs",result.getLongExtra("durationMs",0));
             }
@@ -256,7 +259,7 @@ public final class MainActivity extends Activity {
             else if(w==1)confirmPlayback(MP4,"mp4",false);
             else if(w==2)confirmPlayback(HLS,"hls",false);
             else if(w==3)confirmPlayback(TORRENT,"auto",false);
-            else new AlertDialog.Builder(this).setTitle("Watchlist 30 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
+            else new AlertDialog.Builder(this).setTitle("Watchlist 31 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
         }).setNegativeButton("Назад",null).show();
     }
     private void confirmPlayback(String url,String format,boolean stopWebPlayer){
