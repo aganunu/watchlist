@@ -1,5 +1,7 @@
 # Staging build and isolation
 
+Beta 31 candidate marker is `beta31-staging-media-1`. Prepare Android artifacts with `android/prepare_update.py` after verifying the previous and new APKs. Publish the APK to the separate staging site before the manifest. Keep both routes on their fixed HTTPS origin.
+
 Beta 30 candidate marker is `beta30-staging-playback-1`. The locally bundled Android artifact stays on the existing staging WebView namespace. Public Pages remains Beta 25.2 until authenticated synthetic-account acceptance.
 
 Published source `8c3bf3f20e8bef112c3b5af9e23039af237eee60` reports `beta252-staging-playback-1`. The local Beta 29 candidate uses `beta29-staging-native-1`. Keep the web publication gate and apply the new remote RPC exclusively to an isolated backend before its hosted acceptance.

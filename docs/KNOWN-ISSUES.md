@@ -1,5 +1,7 @@
 # Known issues and release gates
 
+The Android updater currently uses the staging channel only. The public staging update manifest still must be published. Native Media3 quality controls appear only for supported adaptive tracks. Native source-origin restrictions continue to apply.
+
 Beta 30 Media3 requires same-origin HLS resources and rejects redirects. Media3 errors can fall back explicitly to the browser player. Hosted Auth and device-RPC acceptance are still pending. The LAN APK helper starts only on demand.
 
 Beta 29 browser control requires the scoped remote RPC in staging. The Android bridge reports a checkpoint on Activity return. Process-death recovery, hosted cloud checks and Android TV physical acceptance remain separate gates.

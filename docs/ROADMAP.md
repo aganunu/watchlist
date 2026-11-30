@@ -1,5 +1,7 @@
 # Roadmap
 
+Next gates include hosted publication of the staged APK channel, physical update confirmation, a unified source picker, native phone control and a persistent trust registry.
+
 Next gates include Android phone control, a persistent trust registry, hosted staging acceptance, authenticated Companion/Jellyfin playback and an in-app updater with a trusted distribution channel. Keep Media3 and browser progress on the existing CAS snapshot.
 
 Next gates are signed APK update acceptance, Media3 process-death checkpoints, native phone control, staging hosted SQL/Auth tests, and a verified device registry. Keep the existing browser Player v2 and Companion lifecycle.

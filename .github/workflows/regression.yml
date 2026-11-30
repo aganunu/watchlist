@@ -121,7 +121,7 @@ jobs:
           test -f "${ANDROID_HOME:?Android SDK missing}/platforms/android-35/android.jar"
           (
             cd android
-            bash ./gradlew --no-daemon :app:assembleDebug
+            bash ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
           )
           src=android/app/src/main/java/io/github/aganunu/watchlistnative
           classes="$(mktemp -d)"
@@ -129,5 +129,5 @@ jobs:
           java -cp "$classes" StreamPolicyTest
           java -cp "$classes" PlayerOverlayPolicyTest
           node android/tests/test_tv_patch.cjs
-          python -B -m unittest discover -s android/tests -p test_verify_update.py
+          python -B -m unittest discover -s android/tests -p 'test_*update.py'
           python -B -m unittest discover -s tests -p test_share_apk.py

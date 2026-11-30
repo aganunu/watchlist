@@ -2,6 +2,7 @@
   'use strict';
   if (window.watchlistNativeOffer) return;
   let pending = null;
+  window.watchlistNativeUpdates = () => {location.href = "watchlist-native://updates";};
   window.watchlistNativeOffer = (payload, callback) => {
     if (pending) return false;
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
