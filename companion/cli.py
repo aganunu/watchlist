@@ -7,10 +7,11 @@ import json
 import os
 import ssl
 import sys
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .library import folder_path, read_config, scan, valid_target, write_config
+from .library import ScanCancelled, folder_path, read_config, scan, valid_target, write_config
 from .server import Catalogue, CompanionServer, MAX_CATALOGUE_BYTES, local_address, strict_origin, tls_context, validate_host
 
 
@@ -94,12 +95,36 @@ def diagnose(args):
         raise ValueError("Не удалось разобрать JSON-каталог.") from None
 
 
+def refresh_catalogue(server, config_path, previous, stop, interval):
+    while not stop.wait(interval):
+        try:
+            config = read_config(config_path)
+            indexed = scan(config["roots"], previous=previous, cancelled=stop.is_set)
+            replacement = server.catalogue.refreshed(indexed, config["mappings"])
+            replacement.render(server.base)
+            if stop.is_set():
+                return
+            added = len(indexed.keys() - previous.keys())
+            removed = len(previous.keys() - indexed.keys())
+            changed = sum(indexed[key] is not previous[key] for key in indexed.keys() & previous.keys())
+            server.catalogue = replacement
+            previous = indexed
+            if added or removed or changed:
+                print(f"Каталог обновлён: новых {added}, изменённых {changed}, удалённых {removed}.", flush=True)
+        except ScanCancelled:
+            return
+        except (OSError, ValueError, UnicodeError):
+            print("Не удалось обновить каталог. Проверьте выбранные папки и конфигурацию.", file=sys.stderr, flush=True)
+
+
 def serve(args, config):
     address = local_address(args.listen)
     host = validate_host(args.host or address)
     origins = {strict_origin(value) for value in args.origin}
     if not 0 <= args.port <= 65535 or not 1 <= args.media_ttl_minutes <= 1440:
         raise ValueError("Проверьте порт и срок действия видео (1–1440 минут).")
+    if args.rescan_seconds and not 10 <= args.rescan_seconds <= 3600:
+        raise ValueError("Интервал обновления должен быть от 10 до 3600 секунд.")
     items = scan(config["roots"])
     catalogue = Catalogue(items, config["mappings"], args.media_ttl_minutes * 60)
     try:
@@ -116,7 +141,18 @@ def serve(args, config):
             print("Скопируйте приватный адрес в Watchlist. Перезапуск меняет доступ.", flush=True)
             print(server.catalogue_url, flush=True)
             print("Ctrl+C останавливает сервис.", flush=True)
-            server.serve_forever()
+            stop = threading.Event()
+            worker = None
+            if args.rescan_seconds:
+                worker = threading.Thread(target=refresh_catalogue, daemon=True,
+                    args=(server, args.config, items, stop, args.rescan_seconds))
+                worker.start()
+            try:
+                server.serve_forever()
+            finally:
+                stop.set()
+                if worker is not None:
+                    worker.join(timeout=2)
     except KeyboardInterrupt:
         print("\nHome Engine остановлен.")
 
@@ -141,6 +177,7 @@ def parser():
     server.add_argument("--host", help="DNS-имя или IPv4 из SAN сертификата")
     server.add_argument("--port", default=8766, type=int)
     server.add_argument("--media-ttl-minutes", default=120, type=int)
+    server.add_argument("--rescan-seconds", default=0, type=int, help="Локальное обновление каталога каждые 10–3600 секунд (0 выключает)")
     doctor = commands.add_parser("doctor", help="Проверить сеть, TLS, CORS, JSON и Range")
     doctor.add_argument("--origin", required=True)
     doctor.add_argument("--ca", type=Path, help="Файл доверенного CA для локальной проверки")

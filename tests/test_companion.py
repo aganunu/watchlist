@@ -12,7 +12,8 @@ import time
 import unittest
 from urllib.parse import urlsplit
 
-from companion.library import folder_path, scan, valid_target, write_config
+from companion.cli import refresh_catalogue
+from companion.library import ScanCancelled, folder_path, scan, valid_target, write_config
 from companion.server import Catalogue, CompanionServer, local_address, strict_origin, tls_context
 
 ORIGIN = "https://watchlist.example.test"
@@ -112,6 +113,64 @@ class CompanionTest(unittest.TestCase):
         self.assertTrue(valid_target("movie|library:M::Тестовый фильм::2024"))
         with self.assertRaises(ValueError):
             folder_path(Path(self.root.anchor))
+
+    def test_incremental_scan_reuses_valid_matches_and_cancels_without_mutating_previous(self):
+        original = scan([self.root])
+        current = scan([self.root], previous=original)
+        self.assertTrue(all(original[key] is value for key, value in current.items()))
+        self.film.write_bytes(self.video + b"changed")
+        self.show.unlink()
+        new = self.root / "Example.S02E03.webm"
+        new.write_bytes(self.video)
+        current = scan([self.root], previous=original)
+        self.assertEqual({item.relative.name for item in current.values()}, {self.film.name, new.name})
+        old_film = next(item for item in original.values() if not item.season)
+        self.assertNotEqual(current[old_film.key].fingerprint, old_film.fingerprint)
+        with self.assertRaises(ScanCancelled):
+            scan([self.root], previous=current, cancelled=lambda: True)
+        self.assertEqual(len(current), 2)
+
+    def test_refreshed_catalogue_preserves_unchanged_routes_and_rejects_retired_urls(self):
+        server = self.start()
+        first = self.sources(server)
+        old_catalogue = server.catalogue
+        self.film.write_bytes(self.video + b"changed")
+        current = scan([self.root])
+        mapping = {item.key: "episode|tmdb:tv:8|1|2" if item.season else "movie|tmdb:movie:7"
+                   for item in current.values()}
+        server.catalogue = old_catalogue.refreshed(current, mapping)
+        latest = self.sources(server)
+        self.assertEqual(urlsplit(first["episode|tmdb:tv:8|1|2"]).path,
+                         urlsplit(latest["episode|tmdb:tv:8|1|2"]).path)
+        self.assertEqual(self.request(first["movie|tmdb:movie:7"])[0], 404)
+        self.assertEqual(self.request(latest["movie|tmdb:movie:7"], headers={"Range": "bytes=2-4"})[0], 206)
+        self.assertEqual(self.request(first["episode|tmdb:tv:8|1|2"])[0], 200)
+        server.catalogue = server.catalogue.refreshed({}, {})
+        self.assertEqual(json.loads(self.request(server.catalogue_url)[2])["sources"], [])
+        self.assertEqual(self.request(latest["movie|tmdb:movie:7"])[0], 404)
+
+    def test_refresh_worker_uses_latest_local_configuration_without_rotating_catalogue_access(self):
+        server = self.start()
+        prior_url = server.catalogue_url
+        items = scan([self.root])
+        config = self.directory / "config.json"
+        write_config(config, {"roots": [str(self.root)], "mappings": {}})
+
+        class OnePass:
+            pending = True
+
+            def wait(self, _seconds):
+                if not self.pending:
+                    return True
+                self.pending = False
+                return False
+
+            def is_set(self):
+                return False
+
+        refresh_catalogue(server, config, items, OnePass(), 10)
+        self.assertEqual(server.catalogue_url, prior_url)
+        self.assertEqual(json.loads(self.request(prior_url)[2])["sources"], [])
 
     def test_https_catalogue_media_seek_head_and_failure_responses(self):
         server = self.start()

@@ -69,6 +69,7 @@ class MediaFile:
     title: str
     season: int | None
     episode: int | None
+    fingerprint: tuple = ()
 
     @property
     def format(self):
@@ -79,15 +80,27 @@ class MediaFile:
         return VIDEO_TYPES[self.relative.suffix.lower()][1]
 
 
-def scan(roots):
+class ScanCancelled(Exception):
+    """The caller must retain the previous complete snapshot."""
+
+
+def scan(roots, *, previous=None, cancelled=lambda: False):
     indexed, visited = {}, set()
+    cached = {(item.root, item.relative): item for item in (previous or {}).values()}
+
+    def check_cancel():
+        if cancelled():
+            raise ScanCancelled
     for value in roots:
+        check_cancel()
         root = folder_path(value)
         root_id = file_identity(root.lstat())
         for directory, folders, files in os.walk(root, followlinks=False):
+            check_cancel()
             directory = Path(directory)
             allowed = []
             for name in sorted(folders):
+                check_cancel()
                 try:
                     info = (directory / name).lstat()
                     if not is_link(info) and info.st_dev == root_id[0]:
@@ -96,6 +109,7 @@ def scan(roots):
                     pass
             folders[:] = allowed
             for name in sorted(files):
+                check_cancel()
                 full_path = directory / name
                 if full_path in visited or full_path.suffix.lower() not in VIDEO_TYPES:
                     continue
@@ -106,9 +120,16 @@ def scan(roots):
                 if is_link(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_dev != root_id[0]:
                     continue
                 relative = full_path.relative_to(root)
-                key = hashlib.sha256(os.fsencode(full_path)).hexdigest()[:24]
-                indexed[key] = MediaFile(key, root, relative, root_id, file_identity(info), *title_hint(relative))
+                identity = file_identity(info)
+                stamp = (info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                prior = cached.get((root, relative))
+                if prior and prior.root_identity == root_id and prior.identity == identity and prior.fingerprint == stamp:
+                    indexed[prior.key] = prior
+                else:
+                    key = hashlib.sha256(os.fsencode(full_path)).hexdigest()[:24]
+                    indexed[key] = MediaFile(key, root, relative, root_id, identity, *title_hint(relative), stamp)
                 visited.add(full_path)
+    check_cancel()
     return indexed
 
 
