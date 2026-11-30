@@ -85,3 +85,57 @@ test('Postgres enforces owner isolation, server expiry, revocation and single co
     await db.close();
   }
 });
+test('TV remote isolates accounts and capabilities, requires approval, and delivers each command once', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create role anon; create role authenticated;
+      create schema auth; create table auth.users (id uuid primary key);
+      insert into auth.users values ('${alice}'), ('${bob}');
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      grant usage on schema auth to authenticated;`);
+    await db.exec(readFileSync(path.join(__dirname,'../supabase/migrations/20261130123000_device_remote_control.sql'),'utf8'));
+    const use = async (role,user='')=>{
+      await db.exec(`reset role;set role ${role}`);
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]);
+    };
+    const run = async (action,payload={})=>(await db.query('select public.watchlist_remote_control($1,$2) as data',[action,payload])).rows[0].data;
+    await use('anon');
+    await assert.rejects(run('create'),{code:'42501'});
+    await use('authenticated',alice);
+    await assert.rejects(db.query('select * from watchlist_device.remote_sessions'),{code:'42501'});
+    const tv=await run('create');
+    const receiver={id:tv.id,key:tv.key,ready:true};
+    await use('authenticated',bob);
+    assert.equal((await run('join',{id:tv.id})).status,'unavailable');
+    assert.deepEqual(await run('list'),{status:'ok',sessions:[]});
+    await use('authenticated',alice);
+    const phone=await run('join',{id:tv.id});
+    const sender={id:tv.id,key:phone.key};
+    assert.notEqual(phone.key,tv.key);
+    assert.equal((await run('join',{id:tv.id})).status,'unavailable');
+    assert.equal((await run('send',{...sender,seq:1,command:'play'})).status,'pending');
+    assert.equal((await run('approve',sender)).status,'pending');
+    assert.equal((await run('approve',receiver)).status,'approved');
+    assert.equal((await run('send',{...receiver,seq:1,command:'play'})).status,'invalid');
+    assert.equal((await run('send',{...sender,seq:1,command:'exec',text:'invalid'})).status,'invalid');
+    assert.equal((await run('send',{...sender,seq:1,command:'seek',seconds:-1})).status,'invalid');
+    assert.equal((await run('send',{...sender,seq:1,command:'open',mediaType:'tv',tmdbId:25,ignored:'fixture'})).status,'sent');
+    assert.equal((await run('send',{...sender,seq:2,command:'pause'})).status,'busy');
+    assert.equal((await run('poll',{...receiver,ready:false})).command,null);
+    assert.deepEqual((await run('poll',{...receiver,position:34,duration:100,playing:true})).command,{name:'open',mediaType:'tv',tmdbId:25});
+    assert.equal((await run('status',sender)).playback.position,34);
+    assert.equal((await run('poll',receiver)).command,null);
+    assert.equal((await run('send',{...sender,seq:1,command:'pause'})).status,'replayed');
+    const listing=await run('list');
+    assert.equal(listing.sessions.length,1);
+    assert.ok(listing.sessions[0].approvedAt);
+    assert.ok(!JSON.stringify(listing).includes(phone.key));
+    await db.exec("reset role; update watchlist_device.remote_sessions set expires_at=now()-interval '1 second'");
+    await use('authenticated',alice);
+    assert.equal((await run('poll',receiver)).status,'unavailable');
+    assert.deepEqual(await run('list'),{status:'ok',sessions:[]});
+    const other=await run('create');
+    assert.equal((await run('revoke_own',{id:other.id})).status,'revoked');
+    assert.equal((await run('join',{id:other.id})).status,'unavailable');
+  } finally {await db.close()}
+});

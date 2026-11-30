@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta252-playback-candidate-1';
+const BUILD_MARKER = 'beta29-native-media-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -445,6 +445,80 @@ async function main() {
         assert.equal(await page.evaluate(()=>activePlayerElement().tagName),'VIDEO');assert.equal(preloadCount,1);assert.ok(streamCount>=1);
         assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c|watchlist_b252_player_mode/);
         await page.evaluate(()=>backFromPlayer());assert.equal(await page.evaluate(()=>nativeLocalFileSession),null);
+
+    await run('phone controls a separate TV browser only after receiver approval, with a selector-only QR',async()=>{
+      const {PGlite}=require('@electric-sql/pglite'),db=new PGlite(),user='00000000-0000-4000-a000-000000000001',normalSession=session({...USERS.normal,id:user});
+      const tv=await playerApp({normalSession,autoSync:false});
+      const phone=await openApp({normalSession,autoSync:false,viewport:{width:390,height:844}});
+      try{
+        await db.exec("create role authenticated; create role anon; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$");
+        await db.query("insert into auth.users values ($1)",[user]);
+        await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations/20261130123000_device_remote_control.sql'),'utf8'));
+        await db.exec('set role authenticated');
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]);
+        const requests=[];
+        for(const app of [tv,phone])await app.page.route('**/rest/v1/rpc/watchlist_remote_control',async route=>{
+          const {p_action,p_payload}=route.request().postDataJSON();requests.push({role:app===tv?'tv':'phone',action:p_action,payload:p_payload});
+          const rows=(await db.query('select public.watchlist_remote_control($1,$2) as result',[p_action,p_payload])).rows;
+          try{await route.fulfill({json:rows[0].result})}catch(error){if(!/abort|closed/i.test(error.message))throw error}
+        });
+        await tv.page.evaluate(()=>openDeviceRemotePanel());
+        await capturePairingQr(tv.page);
+        await tv.page.locator('#deviceRemoteCreate').click();
+        const code=tv.page.locator('#deviceRemoteCode');
+        await tv.page.locator('#deviceRemoteQr canvas').waitFor();
+        const url=await tv.page.evaluate(()=>window.fixtureQrPayload);
+        assert.equal(new URL(url).hash,'#tv-remote/'+await code.innerText());
+        assert.notEqual(await code.innerText(),await tv.page.evaluate(()=>deviceRemote.key));
+        await phone.page.goto(url);await phone.page.waitForFunction(()=>currentView==='profile');
+        assert.equal(new URL(phone.page.url()).hash,'#profile');
+        await phone.page.locator('#profileDeviceRemote').click();
+        await phone.page.locator('#deviceRemoteJoin').click();
+        await tv.page.locator('#deviceRemoteApprove').waitFor();
+        assert.equal(await phone.page.locator('[data-remote-command="seek"]').isVisible(),false);
+        await tv.page.locator('#deviceRemoteApprove').click();
+        await tv.page.locator('#modal .close').click();
+        await tv.page.evaluate(async()=>{
+          await startPlayer(window.fixtureTarget,{kind:'user-url',url:'https://media.example.test/synthetic.mp4',format:'mp4'});
+          const player=activePlayerElement();player.addEventListener('media-seek-request',e=>{player.currentTime=e.detail});
+          window.fixtureSignal('can-play',34);
+        });
+        await phone.page.locator('#deviceRemoteSeconds').fill('64');
+        await phone.page.locator('[data-remote-command="seek"]').click();
+        await tv.page.waitForFunction(()=>activePlayerElement()?.currentTime===64);
+        assert.match(await phone.page.locator('#deviceRemoteStatus').innerText(),/Подключено|Команда отправлена/);
+        assert.equal(requests.filter(x=>x.action==='send').length,1);
+        const stored=await phone.page.evaluate(()=>JSON.stringify({snapshot:cloudPayload(),storage:{...localStorage},session:{...sessionStorage}}));
+        const key=requests.find(x=>x.action==='send').payload.key;
+        assert.ok(!stored.includes(key));
+        await tv.page.evaluate(()=>storeCloudSession(null));
+        assert.equal(await tv.page.evaluate(()=>deviceRemote),null);
+        await phone.page.locator('#deviceRemoteRevoke').click();
+        await phone.page.getByText('Пульт отключён.',{exact:true}).waitFor();
+      }finally{
+        await Promise.all([tv.close(),phone.close()]);
+        await db.close();
+      }
+    });
+
+    await run('nested settings restore parent DOM, scroll and focus across rapid rerender and keyboard Back',async()=>{
+      const app=await openApp({viewport:{width:390,height:844}});
+      try{
+        await app.page.evaluate(()=>{showView('profile');openTechPanel();const target=document.querySelector('#b16HomeSettings');target.scrollIntoView();target.focus();window.fixtureParent=target;window.fixtureY=document.querySelector('#modal').scrollTop});
+        await app.page.keyboard.press('Enter');
+        await app.page.locator('#tvxShelfPage').waitFor();
+        await app.page.locator('#modal [data-b16-toggle]').first().click();
+        await app.page.locator('#modal [data-b16-toggle]').first().click();
+        assert.equal(await app.page.evaluate(()=>modalFrames.length),1);
+        await app.page.keyboard.press('Escape');
+        await app.page.waitForFunction(()=>document.activeElement===window.fixtureParent);
+        assert.equal(await app.page.evaluate(()=>document.querySelector('#modal').scrollTop),await app.page.evaluate(()=>window.fixtureY));
+        assert.equal(await app.page.evaluate(()=>modalFrames.length),0);
+        await app.page.locator('#tmdbTokenManage').click();
+        await app.page.locator('#tokenInput').waitFor();
+        await app.page.locator('#modalBack').click();
+        await app.page.locator('#tmdbTokenManage').waitFor();
+        assert.ok(await app.page.evaluate(()=>document.querySelector('#b16HomeSettings')===window.fixtureParent));
       }finally{await app.close()}
     });
 
@@ -2301,7 +2375,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta252-playback-candidate-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta29-native-media-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
