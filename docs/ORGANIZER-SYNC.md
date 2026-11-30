@@ -1,0 +1,9 @@
+# Organizer sync contract
+
+Signed-in Organizer data is stored locally under the active account key in `watchlist_v3.organizerAccounts`. Cloud and full backup export only that account's typed `organizerV1` snapshot. Signed-out collections, queue and hides continue to use their existing local keys. Import never replaces the account vault. Old account-local collections and queue migrate lazily and remain intact as a compatibility source. Neither recovery data, source credentials nor device preferences belong in the Organizer snapshot.
+
+The Organizer anchors a movie or series to its base library ID before TMDB enrichment. Legacy TMDB references resolve via current or historical identity links; unmatched references stay visible as missing until they can be resolved. Existing watch marks, playback progress, ratings and notes retain their formats. An Organizer key does not yet solve arbitrary library renames or duplicate consolidation.
+
+Collections and each membership, queue entry and recommendation exclusion have their own IDs. Removing one produces a tombstone. Re-adding a membership or queue item explicitly creates a new record. Tombstones win over a stale copy of the same record without comparing wall clocks. Collections and independent records merge separately. Different concurrent reorderings of existing queue items open conflict resolution; disjoint additions can coexist. Legacy portable exports contain visible entries and represent an explicit import, while versioned full backups carry record IDs and tombstones.
+
+The existing CAS revision remains authoritative. A stale request cannot replace the cloud snapshot, and metadata, rollback, leases and retries stay with Safe Auto Sync. No database migration is needed. Deletion guarantees apply to versioned records on upgraded clients. Full replacement from an older client can discard an unknown field. Do not expire tombstones based solely on age.

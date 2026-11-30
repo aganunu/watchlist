@@ -1,10 +1,23 @@
 # Lean physical acceptance
 
+## Beta 21 integration additions
+
+1. Update the installed iPhone PWA from Beta 20 with synthetic state. Check the offline shell, a retained queue and two dated viewings.
+2. At TV width, switch poster size, navigate Discovery into a detail card and verify Back and focus. Repeat the previously unresolved shelf-editor scroll test on the physical TV.
+3. On two synthetic accounts and isolated browser contexts, verify Organizer CAS, a conflict, account isolation, rewatch events and a one-use QR. Test Companion seek and expiry only with approved synthetic media.
+
+- Verify Popular and Weekly Trends on hosted staging after the matching Edge deploy. Check filtering, an expired account session and focus return from Detail on TV.
+- On TV and iPhone, change Home poster size and library spacing, exercise D-pad or touch, and verify the chosen sizes after restart.
+
+- On two synthetic accounts/devices, update in place from Beta 20. Add a film to two collections, move it offline, remove it on another device and reconnect. Check that independent edits combine, two different reorders require a choice, and signing out or switching accounts hides the prior Organizer.
+
 Prior user reports on Opera GX, iPhone PWA and Xiaomi Android TV are retained as evidence for the original staging builds. Chromium emulation and mocked Auth are recorded as automated checks only.
 
 1. TV on the isolated staging build. Open **Настроить главную**, navigate down with the remote/cursor and confirm only the modal scrolls. Reorder a shelf, close and verify exact focus return. Briefly check the keyboard, source tabs, one queue action and one collection action.
 2. One TV and one phone on the same trusted LAN. Pair in each QR direction using synthetic accounts and an approved Companion folder. Seek and retry a signed source, verify expiry and restore through a refreshed catalogue. Stop Companion and confirm access ends.
 3. On installed iPhone staging PWA, update in place with saved synthetic data. Verify online and offline launch, library, session, progress, and the manual update control.
 4. On two test devices, round-trip ratings, notes, latest episode marks and progress. Verify CAS with concurrent changes and account isolation. Verify collections and queue through their own backups. Repeat the cross-device test if their future cloud migration lands.
+
+- On the Viewing Events build, replay one film and one episode, edit a date, remove an incorrect event and check the calendar and two-device sync without changing the watched flag.
 
 Perform production rollout only after the separate release approval described in [the RC guide](BETA15-RELEASE-CANDIDATE.md).

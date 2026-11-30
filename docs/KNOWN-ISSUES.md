@@ -1,8 +1,14 @@
 # Known issues and release gates
 
+Hosted authenticated acceptance requires dedicated synthetic accounts. The merged feature set is available for automated acceptance. The public staging site is still on Beta 20.
+
+The TMDB Discovery Edge quota is per isolate. It does not provide a global project-wide cap and resets when the isolate restarts.
+
+The Organizer tombstones protect upgraded clients using CAS and stable record IDs. A pre-upgrade client explicitly replacing the entire snapshot can still remove an unknown field. The app keeps tombstones and does not garbage-collect them without a safe retention policy. Title/year edits and duplicate consolidation still need a general identity alias model.
+
 - A physical Xiaomi TV previously scrolled the page behind the home shelf editor. The integrated modal freezes its backdrop, keeps focus inside, and exposes pagination and explicit scroll actions. Repeat only that changed route during physical acceptance.
 - The earlier manifest HTTP 401 belonged to the private preview host. The two GitHub Pages paths serve different manifests. The managed runtime still needs a real-device update test.
 - The built-in keyboard, themes and PWA behaviors have prior physical staging reports. Those reports do not verify the integrated build.
-- Collections, queue and recommendation settings stay local. Cross-tab writes and identity changes can need explicit reconciliation. Cloud deletion/tombstone rules and complete rewatch logs are future work.
+- Viewing-event retention and cross-device duplicate detection remain open. The staged implementation suppresses repeated local completion signals for one target within a minute.
 - The next-episode view uses known seasons and counts. Actual release date and playable source must be checked separately.
 - Use trusted certificates and exact origins for Companion. Android TV trust stores, browser Local Network Access and native codecs can restrict use.

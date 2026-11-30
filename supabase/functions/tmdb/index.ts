@@ -4,7 +4,31 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 }
 
+type CatalogRequest = { operation: "catalog/list"; media: "movie" | "tv"; list: "popular" | "trending"; page: number }
+
+const CATALOG_WINDOW_MS = 60_000
+const CATALOG_MAX_PER_ACCOUNT = 20
+const CATALOG_MAX_PER_ISOLATE = 300
+const catalogBudget = new Map<string, number>()
+let catalogWindowEnds = 0
+let catalogCalls = 0
+
+function spendCatalogBudget(userId: string) {
+  const now = Date.now()
+  if (now >= catalogWindowEnds) {
+    catalogBudget.clear()
+    catalogCalls = 0
+    catalogWindowEnds = now + CATALOG_WINDOW_MS
+  }
+  const userCalls = catalogBudget.get(userId) ?? 0
+  if (userCalls >= CATALOG_MAX_PER_ACCOUNT || catalogCalls >= CATALOG_MAX_PER_ISOLATE) return false
+  catalogCalls++
+  catalogBudget.set(userId, userCalls + 1)
+  return true
+}
+
 type TmdbRequest =
+  | CatalogRequest
   | { operation: "search/multi"; query: string }
   | { operation: "movie/details"; id: number }
   | { operation: "tv/details"; id: number }
@@ -22,19 +46,25 @@ function jsonResponse(body: unknown, status = 200, extraHeaders: HeadersInit = {
   })
 }
 
-async function isAuthenticatedUser(request: Request) {
+async function authenticatedUser(request: Request) {
   const authorization = request.headers.get("Authorization")
   const apiKey = request.headers.get("apikey")
   const supabaseUrl = Deno.env.get("SUPABASE_URL")
-  if (!authorization?.startsWith("Bearer ") || !apiKey || !supabaseUrl) return false
+  if (!authorization?.startsWith("Bearer ") || !apiKey || !supabaseUrl) return null
 
   const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
     headers: { Authorization: authorization, apikey: apiKey, accept: "application/json" },
   })
-  return response.ok
+  if (!response.ok) return null
+  const user = await response.json()
+  return typeof user?.id === "string" && user.id ? user.id : null
 }
 
 function tmdbPath(payload: TmdbRequest) {
+  if (payload.operation === "catalog/list") {
+    const path = payload.list === "popular" ? `/3/${payload.media}/popular` : `/3/trending/${payload.media}/week`
+    return `${path}?${new URLSearchParams({ language: "ru-RU", page: String(payload.page) })}`
+  }
   if (payload.operation === "search/multi") {
     const query = payload.query.trim()
     if (!query || query.length > 200) return null
@@ -53,6 +83,12 @@ function tmdbPath(payload: TmdbRequest) {
 function parseRequest(value: unknown): TmdbRequest | null {
   if (!value || typeof value !== "object") return null
   const payload = value as Record<string, unknown>
+  if (payload.operation === "catalog/list" && (payload.media === "movie" || payload.media === "tv") &&
+      (payload.list === "popular" || payload.list === "trending") && typeof payload.page === "number" &&
+      Number.isInteger(payload.page) && payload.page >= 1 && payload.page <= 10 &&
+      Object.keys(payload).every(key => ["operation", "media", "list", "page"].includes(key))) {
+    return { operation: payload.operation, media: payload.media, list: payload.list, page: payload.page }
+  }
   if (payload.operation === "search/multi" && typeof payload.query === "string") {
     return { operation: payload.operation, query: payload.query }
   }
@@ -70,7 +106,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "POST, OPTIONS" })
 
   try {
-    if (!(await isAuthenticatedUser(request))) return jsonResponse({ error: "Unauthorized" }, 401)
+    const userId = await authenticatedUser(request)
+    if (!userId) return jsonResponse({ error: "Unauthorized" }, 401)
 
     let rawPayload: unknown
     try {
@@ -82,6 +119,10 @@ Deno.serve(async (request) => {
     const payload = parseRequest(rawPayload)
     const path = payload && tmdbPath(payload)
     if (!payload || !path) return jsonResponse({ error: "Unsupported TMDB operation" }, 400)
+
+    if (payload.operation === "catalog/list" && !spendCatalogBudget(userId)) {
+      return jsonResponse({ error: "Catalog rate limit" }, 429, { "Retry-After": "60" })
+    }
 
     const tmdbToken = Deno.env.get("TMDB_READ_ACCESS_TOKEN")
     if (!tmdbToken) {

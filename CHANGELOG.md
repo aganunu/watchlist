@@ -1,5 +1,25 @@
 # Changelog
 
+## Beta 21 Integration
+
+- Combine Organizer, Viewing Events, TMDB Discovery and Layout in one release candidate with a single PWA build marker.
+
+## Beta 21 TMDB Discovery
+
+- Add paged Popular and Weekly Trends lists for movies and series, backed by authenticated, rate-limited Edge requests.
+## Beta 21 Layout
+
+- Personalize Home poster sizes and library row spacing with local device preferences.
+
+## Beta 21 Viewing Events
+
+- Add rewatch events, date correction and deletion to the calendar without changing watched flags or progress.
+
+## Beta 21 Organizer
+
+- Sync signed-in collections, memberships, queue order and recommendation exclusions through the existing CAS operation.
+- Keep device preferences local, preserve legacy records and retain tombstones against stale snapshots.
+
 ## Beta 20 integration
 
 - Combined the Beta 15 RC with verified staging work on Discovery, Watch History, Media and TV UX, Organizer and Experience.

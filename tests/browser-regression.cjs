@@ -8,8 +8,9 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta20-integration-1';
+const BUILD_MARKER = 'beta21-integration-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
+const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
 const SESSION_KEY = 'watchlist_supabase_session';
 const STATE_KEY = 'watchlist_v3';
@@ -58,10 +59,10 @@ function contentType(file) {
   return 'application/octet-stream';
 }
 
-function createServer({pwaGeneration=null}={}) {
+function createServer({pwaGeneration=null,baseline=PRODUCTION_BASELINE}={}) {
   const allowed = new Set(['index.html', 'v6-beta15.html', 'manifest.webmanifest', 'sw.js', 'icon-180.png', 'icon-512.png', 'qrcode-generator-1.4.4.js']);
   const previous = pwaGeneration && Object.fromEntries(['index.html','sw.js'].map(name=>
-    [name,execFileSync('git',['show',`${PRODUCTION_BASELINE}:${name}`],{cwd:ROOT,encoding:'utf8'})]));
+    [name,execFileSync('git',['show',`${baseline}:${name}`],{cwd:ROOT,encoding:'utf8'})]));
   return http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const name = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
@@ -937,7 +938,9 @@ async function main() {
       await page.keyboard.press('ArrowLeft');assert.equal(await page.locator('video').evaluate(video=>video.currentTime),0);
       assert.equal(await page.evaluate(()=>playbackProgressSession.checkpoint.currentTime),0);
       await page.keyboard.press('f');await page.locator('.native-local-pseudo-fullscreen').waitFor();
+      await page.evaluate(()=>{window.fixturePerformanceNow=performance.now;performance.now=()=>1});
       await page.keyboard.press('Escape');await page.locator('.native-local-pseudo-fullscreen').waitFor({state:'detached'});
+      await page.evaluate(()=>{performance.now=window.fixturePerformanceNow;delete window.fixturePerformanceNow});
       await page.locator('#playerChangeSource').focus();await page.keyboard.press('Enter');
       await page.locator('#playbackUrl').waitFor();await page.keyboard.press('Escape');
       await page.locator('#modalBg').waitFor({state:'hidden'});
@@ -1449,6 +1452,165 @@ async function main() {
       await app.close();
     });
 
+    await run('TMDB catalog scopes requests, removes known titles, ignores stale responses and caches pages',async()=>{
+      const app=await openApp({pathName:'/#search',normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      const calls=[];
+      try{
+        await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
+          const body=route.request().postDataJSON();
+          if(body.operation!=='catalog/list'){await route.fulfill({json:{id:612,name:'Series fixture'}});return}
+          calls.push(body);
+          if(body.media==='movie'&&body.list==='trending')await new Promise(resolve=>setTimeout(resolve,400));
+          const results=body.media==='tv'?[{id:612,name:'Series fixture'}]:[
+            {id:611,title:'Movie fixture '+body.page},{id:611,title:'Duplicate'},{id:613,title:'Adult',adult:true}];
+          try{await route.fulfill({json:{total_pages:2,results}})}catch(error){if(!/abort|closed/i.test(error.message))throw error}
+        });
+        await page.locator('#catalogDiscovery').click();
+        const results=page.locator('#catalogDiscoveryResults');
+        await results.getByRole('button',{name:'Movie fixture 1'}).waitFor();
+        assert.equal(await results.getByRole('button').count(),1);
+        await page.locator('#catalogDiscoveryNext').click();
+        await results.getByRole('button',{name:'Movie fixture 2'}).waitFor();
+        await page.locator('#catalogDiscoveryPrevious').click();
+        await results.getByRole('button',{name:'Movie fixture 1'}).waitFor();
+        assert.equal(calls.filter(req=>req.media==='movie'&&req.page===1).length,1);
+        await page.locator('#catalogDiscoveryList').selectOption('trending');
+        await page.waitForFunction(()=>document.querySelector('#catalogDiscoveryStatus').textContent==='Загрузка…');
+        await page.locator('#catalogDiscoveryMedia').selectOption('tv');
+        await results.getByRole('button',{name:'Series fixture'}).waitFor();
+        await page.waitForTimeout(450);
+        assert.equal(await results.getByRole('button',{name:/Movie/}).count(),0);
+        await page.evaluate(()=>{
+          b20Write({queue:[],hidden:['tmdb:tv:612']});
+        });
+        await page.locator('#catalogDiscoveryMedia').selectOption('movie');
+        await page.locator('#catalogDiscoveryMedia').selectOption('tv');
+        await page.waitForFunction(()=>document.querySelector('#catalogDiscoveryStatus').textContent.includes('Нет новых позиций'));
+        assert.equal(await results.locator('button').count(),0);
+      }finally{await app.close()}
+    });
+
+    await run('Organizer migrates legacy rows, preserves library identity, and exports only the active account',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      try{
+        const result=await page.evaluate(other=>{
+          const item=items.find(x=>x.type==='M'),key=organizerItemKey(item);
+          localStorage.setItem(b19Key(),JSON.stringify([{id:'c-legacy',name:'Legacy',keys:[homeLibraryIdentity(item)]}]));
+          localStorage.setItem(b20Key(),JSON.stringify({queue:[homeLibraryIdentity(item)],hidden:[]}));
+          const old=b19Read()[0].keys[0];
+          const wrote=b20Write({queue:[key],hidden:[key]});
+          state.identities[idFor(item)]={tmdb_id:777,tmdb_type:'movie',status:'confirmed'};
+          rebuild();
+          const stable=b20Item(key)?.title===item.title,backup=makeFullBackup(),payload=cloudPayload();
+          storeCloudSession(other);
+          return {old,key,wrote,stable,backup,payload,other:b20Read(),otherPayload:cloudPayload()};
+        },session(USERS.existing));
+        assert.equal(result.old,result.key);
+        assert.equal(result.wrote,true);
+        assert.equal(result.stable,true);
+        assert.equal(result.payload.organizerV1.owner,USERS.normal.id);
+        assert.equal(result.backup.state.organizerV1.owner,USERS.normal.id);
+        assert.equal('organizerAccounts' in result.backup.state,false);
+        assert.equal('organizerAccounts' in result.payload,false);
+        assert.equal('organizerV1' in result.otherPayload,false);
+        assert.deepEqual(result.other,{queue:[],hidden:[]});
+      }finally{await app.close()}
+    });
+
+    await run('Organizer merges independent collection changes and preserves deletions against stale snapshots',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      try{
+        const result=await page.evaluate(()=>{
+          const owner=organizerOwner(),base=emptyOrganizer(owner);
+          const key=n=>'library:M::Synthetic '+n+'::2024';
+          base.collections['c-shared']={name:'Shared',members:{'r-a':{key:key(1)}}};
+          base.queue={'r-a':{key:key(1)},'r-b':{key:key(2)},'r-c':{key:key(3)}};
+          base.order=['r-a','r-b','r-c'];
+          const local=cloneJSON(base),remote=cloneJSON(base),conflicts=[];
+          local.collections['c-shared'].members['r-local']={key:key(2)};
+          local.collections['c-shared'].members['r-a']={deleted:true};
+          remote.collections['c-shared'].members['r-remote']={key:key(3)};
+          const merged=mergeOrganizerSnapshots(base,local,remote,conflicts);
+          state.organizerAccounts={[owner]:merged};
+          const restore=attachOrganizerSnapshot({organizerV1:base}).organizerAccounts[owner];
+          local.order=['r-b','r-a','r-c'];remote.order=['r-a','r-c','r-b'];
+          const reorder=[];mergeOrganizerSnapshots(base,local,remote,reorder);
+          const unsafe=cloneJSON(base);unsafe.queue['r-secret']={key:'library:M::https://example.test/private::2020'};
+          return {conflicts,reorder,merged,restore,clean:normalizeOrganizer(unsafe,owner)};
+        });
+        assert.deepEqual(result.conflicts,[]);
+        assert.deepEqual(result.reorder,['organizerV1.order']);
+        const members=result.merged.collections['c-shared'].members;
+        assert.deepEqual(members['r-a'],{deleted:true});
+        assert.ok(members['r-local']&&members['r-remote']);
+        assert.deepEqual(result.restore.collections['c-shared'].members['r-a'],{deleted:true});
+        assert.equal('r-secret' in result.clean.queue,false);
+      }finally{await app.close()}
+    });
+
+    await run('Organizer uploads by CAS and pulls on a second synthetic device without an echo push',async()=>{
+      const options={stateRaw:JSON.stringify(SYNC_STATE_FIXTURE),normalSession:session(USERS.normal),autoSync:false};
+      const first=await openApp(options);
+      let record;
+      try{
+        await first.page.evaluate(()=>{
+          const key=organizerItemKey(items.find(item=>item.type==='M'));
+          b19Write([{id:'c-one',name:'One',keys:[key]},{id:'c-two',name:'Two',keys:[key]}]);
+          b20Write({queue:[key],hidden:[key]});
+          return runCloudSync({manual:true});
+        });
+        assert.equal(first.counters.rpc,1);
+        assert.equal(first.counters.rpcBodies[0].p_expected_revision,0);
+        record=first.cloud.record;
+        assert.equal(Object.keys(record.state.organizerV1.collections).length,2);
+        assert.doesNotMatch(JSON.stringify(record),/fixture-tmdb-token|fresh-access|organizerAccounts/);
+      }finally{await first.close()}
+      const second=await openApp({...options,cloudRecord:record});
+      try{
+        await second.page.evaluate(()=>runCloudSync({manual:true}));
+        const values=await second.page.evaluate(()=>({collections:b19Read(),experience:b20Read()}));
+        assert.equal(values.collections.length,2);
+        assert.equal(values.experience.queue.length,1);
+        assert.equal(values.experience.hidden.length,1);
+        assert.equal(second.counters.rpc,0);
+      }finally{await second.close()}
+    });
+
+    await run('Viewing events preserve rewatches, edits and deletion separately from watched and progress',async()=>{
+      const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+      try{
+        const prepared=await page.evaluate(()=>{
+          const item=items.find(it=>it.type==='M'),id=idFor(item),key=b17Key(id);
+          const now=new Date(),at=+new Date(now.getFullYear(),now.getMonth(),1,1);
+          state.watched=[id];
+          state.b17Marks={[key]:{id,type:'M',season:0,episode:0,at,title:item.title,source:'manual',watched:true}};
+          const legacy=b21ViewingEvents(state);
+          const added=b21AddViewing({...Object.values(legacy)[0],at:at+3600000,source:'player'});
+          const duplicate=b21AddViewing({...Object.values(legacy)[0],at:at+3600050,source:'player'});
+          saveState();b17OpenJournal();
+          return {legacy,added,duplicate,id};
+        });
+        assert.equal(Object.keys(prepared.legacy).length,1);
+        assert.equal(prepared.added,true);
+        assert.equal(prepared.duplicate,false);
+        await page.waitForFunction(()=>document.querySelectorAll('[data-viewing-edit]').length===2);
+        await page.evaluate(()=>{const now=new Date();window.prompt=()=>b17DateKey(+new Date(now.getFullYear(),now.getMonth(),2));window.confirm=()=>true});
+        await page.locator('[data-viewing-edit]').first().click();
+        const before=await page.evaluate(()=>({events:b21ViewingEvents(state),backup:makeFullBackup().state.viewingEvents}));
+        assert.deepEqual(before.events,before.backup);
+        assert.equal(new Date(Object.values(before.events).find(row=>row.source==='player').at).getDate(),2);
+        await page.locator('[data-viewing-delete]').first().click();
+        const result=await page.evaluate(({stale,id})=>{
+          const local=b21ViewingEvents(state),merge=b21MergeViewingEvents(stale,local,stale,[]);
+          return {local,merge,watched:state.watched.includes(id),progress:state.playbackProgress};
+        },{stale:before.events,id:prepared.id});
+        assert.ok(Object.values(result.local).some(row=>row.deleted));
+        assert.deepEqual(result.local,result.merge);
+        assert.equal(result.watched,true);
+        assert.deepEqual(result.progress,{});
+      }finally{await app.close()}
+    });
+
     await run('Beta 20 history and personal data round-trip while account-local queues and public exports stay isolated',async()=>{
       const app=await openApp({normalSession:session(USERS.normal),autoSync:false}),{page}=app;
       const data=await page.evaluate(()=>{
@@ -1493,6 +1655,32 @@ async function main() {
       assert.equal(await page.evaluate(()=>document.querySelector('main').inert),false);
       assert.equal(await page.evaluate(()=>scrollY),initial.window);
       await app.close();
+    });
+
+    await run('device poster size and list density persist independently on mobile, desktop and TV',async()=>{
+      for(const viewport of [{width:390,height:844},{width:1024,height:768},{width:1920,height:1080}]){
+        const app=await openApp({pathName:'/#profile/settings',viewport,normalSession:session(USERS.normal),autoSync:false}),{page}=app;
+        try{
+          await page.locator('#watchlistPosterSize').selectOption('small');
+          await page.locator('#watchlistListDensity').selectOption('compact');
+          await page.reload();
+          assert.equal(await page.locator('#watchlistPosterSize').inputValue(),'small');
+          assert.equal(await page.locator('#watchlistListDensity').inputValue(),'compact');
+          await page.keyboard.press('Escape');
+          await page.locator('[data-view="home"]:visible').first().click();
+          const small=await page.locator('#view-home .carousel:visible').first().evaluate(node=>parseFloat(getComputedStyle(node).gridAutoColumns));
+          await page.evaluate(()=>applyDeviceLayout({posterSize:'large',listDensity:'comfortable'}));
+          const large=await page.locator('#view-home .carousel:visible').first().evaluate(node=>parseFloat(getComputedStyle(node).gridAutoColumns));
+          assert.ok(large>small);
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          await page.locator('[data-view="list"]:visible').first().click();
+          assert.equal(await page.locator('#list').evaluate(node=>getComputedStyle(node).gap),'16px');
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          const data=await page.evaluate(()=>[cloudPayload(),makeFullBackup(),devicePreferencesBackup()]);
+          assert.doesNotMatch(JSON.stringify(data.slice(0,2)),/posterSize|listDensity/);
+          assert.deepEqual(data[2].layout,{posterSize:'small',listDensity:'compact'});
+        }finally{await app.close()}
+      }
     });
 
     await run('device settings transfer is explicit and leaves library and session untouched',async()=>{
@@ -1546,9 +1734,10 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    await run('production PWA upgrades to RC offline with saved state, session and isolated cache cleanup',async()=>{
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1']]){
+    await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
-      const pwaServer=createServer({pwaGeneration:()=>generation});
+      const pwaServer=createServer({pwaGeneration:()=>generation,baseline});
       await new Promise(resolve=>pwaServer.listen(0,'127.0.0.1',resolve));
       const pwaOrigin=`http://127.0.0.1:${pwaServer.address().port}`;
       const context=await browser.newContext({viewport:{width:1280,height:720},serviceWorkers:'allow'});
@@ -1569,7 +1758,13 @@ async function main() {
         page.on('pageerror',error=>errors.push(error.message));
         await page.goto(pwaOrigin+'/#home');
         await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-        assert.equal(await page.locator('meta[name="watchlist-build"]').getAttribute('content'),'beta15-pwa-1');
+        assert.equal(await page.locator('meta[name="watchlist-build"]').getAttribute('content'),oldMarker);
+        if(baseline===BETA20_BASELINE){
+          await page.evaluate(()=>{
+            const key=homeLibraryIdentity(items.find(item=>item.type==='M'));
+            localStorage.setItem(b20Key(),JSON.stringify({queue:[key],hidden:[key]}));
+          });
+        }
         await page.evaluate(async()=>{
           await caches.open('watchlist-v5-6-3');await caches.open('unrelated-site-cache');
         });
@@ -1585,7 +1780,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta20-integration-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta21-integration-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
@@ -1593,12 +1788,14 @@ async function main() {
         assert.equal(await page.locator('#homeInvitePhoneApprove').isVisible(),false);
         assert.deepEqual(await page.evaluate(keys=>Object.fromEntries(keys.map(key=>[key,localStorage.getItem(key)])),Object.keys(entries)),entries);
         assert.equal(await page.evaluate(()=>state.notes.film),'Сохранено до RC');
+        if(baseline===BETA20_BASELINE)assert.deepEqual(await page.evaluate(()=>[b20Read().queue.length,b20Read().hidden.length]),[1,1]);
         assert.deepEqual(errors,[]);
       }finally{
         await context.close();
         await new Promise(resolve=>pwaServer.close(resolve));
       }
     });
+    }
 
     console.log(`\n${passed} browser regression checks passed.`);
   } finally {

@@ -1,5 +1,14 @@
 # Watchlist project status
 
+Beta 21 Integration incorporates the complete Beta 20 stack through #34 and the Layout change from #35. The stack remains separate from production. Both Discovery and Layout are present in the same application.
+
+TMDB Discovery is stacked on Viewing Events. It needs a matching Edge version on the isolated staging backend before hosted acceptance.
+The Layout branch is stacked on Viewing Events and can be reviewed independently of the proposed TMDB Edge change.
+
+The Viewing Events branch is stacked on Organizer and tracks dated events separately from watched and progress.
+
+Beta 21 Organizer is developed on a branch stacked on Beta 20 (#31). Collections, queue and recommendation exclusions now use the existing account CAS snapshot. Production and the published Beta 20 staging build are separate release gates.
+
 Verified 2026-11-29.
 
 | Line | Verified baseline | State |

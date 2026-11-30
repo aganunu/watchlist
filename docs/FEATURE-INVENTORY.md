@@ -1,5 +1,24 @@
 # Feature inventory
 
+## Beta 21 Integration
+
+The same build provides signed-in Organizer sync, rewatch events, external TMDB catalog discovery and local layout preferences. The Companion remains independently released.
+
+## Beta 21 TMDB Discovery
+
+Global Search offers independent lists for Popular and Weekly Trends without changing the library search. The matching Edge operation is required.
+## Beta 21 Layout
+
+Settings include Home poster size and library row spacing. The values are device-local and transfer only through the explicit device preferences export.
+
+## Beta 21 Viewing Events
+
+The stacked Viewing Events branch adds separate dated viewings, rewatch counts and event-specific date correction/deletion.
+
+## Beta 21 Organizer
+
+On the Organizer branch, signed-in collections, memberships, ordered queue and hidden recommendations sync through the account CAS snapshot. Signed-out records, keyboard and TV/display settings remain on the device.
+
 The original staging implementation was reviewed against the Beta 15 RC application, its inlined CSS and JS, the two manifests and workers, versioned migration files and test harness. Staging has no equivalent CI, migration history or Edge source in its Pages checkout. Runtime API and migration contracts come from the main repository.
 
 | Version | Feature in source | Integrated status and boundaries |

@@ -1,5 +1,18 @@
 # Staging build and isolation
 
+## Beta 21 combined candidate
+
+Build from `codex/beta21-integration` at an explicitly verified SHA. The candidate marker is `beta21-staging-integration-1`. The published Beta 20 source is `c1b43878105144f5b564a8fc6acfa71ec744004f` and the staging Pages rollback commit is `72072be23ed5592378de399ac556c8d4802188e5`.
+
+Run the dry publication script, verify scoped manifest, production namespace exclusion and matching worker marker. Verify the staging Edge Auth and catalog contract with synthetic accounts before publishing. If application rollback is needed, restore the previous staging assets in a new staging commit using a new build marker so existing clients fetch the restored shell. Preserve storage keys and avoid changing production worker or schema.
+
+The Discovery branch produces candidate marker `beta21-staging-discovery-1`. Do not publish it before the matching Edge build and hosted Auth/Discovery checks pass in staging.
+The Layout branch produces candidate marker `beta21-staging-layout-1` and does not require the proposed Discovery Edge operation.
+
+The Viewing Events branch has a separate candidate marker `beta21-staging-viewing-1`. Upgrade checks must preserve existing history and Organizer records.
+
+The Organizer branch builds candidate marker `beta21-staging-organizer-1`. Publishing remains gated on CI and synthetic-account hosted checks. Verify an upgrade from `beta20-staging-integration-1` without clearing keys, including a pre-existing local Organizer and the offline shell.
+
 The existing staging Pages root is [watchlist-staging](https://aganunu.github.io/watchlist-staging/), served by `aganunu/watchlist-staging` with a dedicated Supabase project. Its HTML and Service Worker use a separate marker. A build of the integration branch is generated using `tools/build_staging.cjs` and an explicit staging publishable key, and overlays a staging checkout's application assets. Keep `staging-base.js` and synthetic media in the staging repository only.
 
 ```powershell
