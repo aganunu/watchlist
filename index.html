@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta23-af-candidate-1">
+<meta name="watchlist-build" content="beta23-af-candidate-2">
 <title>Кино-менеджер v6 Beta 15</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -5431,9 +5431,9 @@ function b23CPreviewItem(card){if(!card)return null;if(card.dataset.id)return by
 function b23CVisibleCards(){return $$('#view-home .carousel .media-card').filter(c=>c.getClientRects().length&&!c.closest('.hidden,[hidden]'))}
 function b23CRefreshPreview(preferred){const host=$('#b23FocusPreview');if(!host)return;b23CApplyLayout();if(host.hidden||currentView!=='home')return;
  const cards=b23CVisibleCards(),id=host.dataset.itemId;const card=preferred&&cards.includes(preferred)?preferred:cards.find(c=>{const i=b23CPreviewItem(c);return i&&idFor(i)===id})||cards.find(c=>b23CPreviewItem(c));const it=b23CPreviewItem(card);
- if(!it){host.hidden=true;delete host.dataset.itemId;return}host.dataset.itemId=idFor(it);$('#b23PreviewTitle').textContent=it.title||'Р‘РµР· РЅР°Р·РІР°РЅРёСЏ';
- const r=b16Rating(ratingOf(it)),personal=b20Rating(it),runtime=b16Duration(it),facts=[it.type==='S'?'РЎРµСЂРёР°Р»':'Р¤РёР»СЊРј',it.year,r===null?'':`${b16Rating(it.tmdb_rating)!==null?'TMDB':'Р РµР№С‚РёРЅРі РєР°С‚Р°Р»РѕРіР°'} ${r.toFixed(1)}`,personal===null?'':`РњРѕСЏ РѕС†РµРЅРєР° ${personal}/10`,runtime===null?'':`${runtime} РјРёРЅ`,...(b16Genres(it).slice(0,3))].filter(Boolean);
- $('#b23PreviewFacts').textContent=facts.join(' В· ');$('#b23PreviewDesc').textContent=String(it.desc||'РћРїРёСЃР°РЅРёРµ РїРѕРєР° РѕС‚СЃСѓС‚СЃС‚РІСѓРµС‚.').slice(0,420);const next=it.type==='S'?b20NextEpisode(b17SeasonList(it),b23CEpisodeLookup(it)):null;$('#b23PreviewState').textContent=isWatched(it)?'РџСЂРѕСЃРјРѕС‚СЂРµРЅРѕ':next?.kind==='episode'?'РЎР»РµРґСѓСЋС‰Р°СЏ РЅРµРїСЂРѕСЃРјРѕС‚СЂРµРЅРЅР°СЏ: '+episodeCode(next.season,next.episode):next?.kind==='complete'?'Р’СЃРµ РёР·РІРµСЃС‚РЅС‹Рµ СЃРµСЂРёРё РѕС‚РјРµС‡РµРЅС‹':'РќРµ РїСЂРѕСЃРјРѕС‚СЂРµРЅРѕ';
+ if(!it){host.hidden=true;delete host.dataset.itemId;return}host.dataset.itemId=idFor(it);$('#b23PreviewTitle').textContent=it.title||'Без названия';
+ const r=b16Rating(ratingOf(it)),personal=b20Rating(it),runtime=b16Duration(it),facts=[it.type==='S'?'Сериал':'Фильм',it.year,r===null?'':`${b16Rating(it.tmdb_rating)!==null?'TMDB':'Рейтинг каталога'} ${r.toFixed(1)}`,personal===null?'':`Моя оценка ${personal}/10`,runtime===null?'':`${runtime} мин`,...(b16Genres(it).slice(0,3))].filter(Boolean);
+ $('#b23PreviewFacts').textContent=facts.join(' · ');$('#b23PreviewDesc').textContent=String(it.desc||'Описание пока отсутствует.').slice(0,420);const next=it.type==='S'?b20NextEpisode(b17SeasonList(it),b23CEpisodeLookup(it)):null;$('#b23PreviewState').textContent=isWatched(it)?'Просмотрено':next?.kind==='episode'?'Следующая непросмотренная: '+episodeCode(next.season,next.episode):next?.kind==='complete'?'Все известные серии отмечены':'Не просмотрено';
  // Reuse the already loaded poster on the shelf; never fetch a new artwork URL.
  const poster=card?.querySelector('.poster');const bg=poster?.style.backgroundImage||'';const art=$('#b23PreviewArt');const showArt=!!bg&&!b23CLayout().light&&window.innerWidth>600;art.style.backgroundImage=showArt?bg:'';art.hidden=!showArt;
 }
@@ -5443,7 +5443,7 @@ function b23CSetupPreview(){const host=$('#b23FocusPreview'),home=$('#view-home'
  $('#b23PreviewOpen').onclick=()=>{const it=live();if(it)openLibraryDetail(idFor(it),{trigger:$('#b23PreviewOpen'),itemKey:'control:b23PreviewOpen',triggerRole:'details'})};
  $('#b23PreviewActions').onclick=()=>{const it=live();if(it)openRowActions(idFor(it))};b23CRefreshPreview();
 }
-function b23CSetupSettings(){const status=$('#watchlistLayoutStatus');for(const [id,key] of [['b23PreviewEnabled','preview'],['b23LightMode','light']]){const el=document.getElementById(id);if(!el)continue;el.checked=b23CLayout()[key];el.onchange=()=>{const next={...b23CLayout(),[key]:el.checked};if(!b16Save('watchlist_b23_experience',next)){el.checked=b23CLayout()[key];status.textContent='РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ РЅР°СЃС‚СЂРѕР№РєСѓ.';return}b23CApplyLayout();b23CRefreshPreview()}}}
+function b23CSetupSettings(){const status=$('#watchlistLayoutStatus');for(const [id,key] of [['b23PreviewEnabled','preview'],['b23LightMode','light']]){const el=document.getElementById(id);if(!el)continue;el.checked=b23CLayout()[key];el.onchange=()=>{const next={...b23CLayout(),[key]:el.checked};if(!b16Save('watchlist_b23_experience',next)){el.checked=b23CLayout()[key];status.textContent='Не удалось сохранить настройку.';return}b23CApplyLayout();b23CRefreshPreview()}}}
 // Count only known positive numbered episodes. Unknown counts are not treated as complete.
 function b23CSeasonProgress(seasons,watched){const seen=new Set(),rows=[];for(const raw of Array.isArray(seasons)?seasons:[]){const s=Number(raw?.[0]),n=Number(raw?.[1]);if(!Number.isSafeInteger(s)||s<1||seen.has(s))continue;seen.add(s);if(!Number.isSafeInteger(n)||n<1||n>500){rows.push({season:s,total:null,watched:null});continue}let count=0;for(let e=1;e<=n;e++)if(watched(s,e))count++;rows.push({season:s,total:n,watched:count})}return rows.sort((a,b)=>a.season-b.season)}
 // Match Beta22 precedence: explicit direct mark, newest aliased mark, then completed progress.
@@ -5452,20 +5452,20 @@ function b23CEpisodeLookup(it){const id=idFor(it),marks=state.b17Marks||{},alias
  const ref=tmdbReferenceFor(it),identity=ref?`tmdb:tv:${ref.id}`:`library:${id}`;for(const p of Object.values(state.playbackProgress||{}))if(p.kind==='episode'&&p.completed&&(p.libraryId===id||p.identityKey===identity))completed.add(key(p.seasonNumber,p.episodeNumber));
  return (s,e)=>{const direct=marks[b17Key(id,s,e)],old=prior.get(key(s,e));return direct?direct.watched:old?old.watched:completed.has(key(s,e))};
 }
-function b23CDetailProgress(it){if(!it||it.type!=='S')return '';const rows=b23CSeasonProgress(b17SeasonList(it),b23CEpisodeLookup(it));if(!rows.length)return '';const known=rows.filter(x=>x.total!==null),total=known.reduce((n,x)=>n+x.total,0),watched=known.reduce((n,x)=>n+x.watched,0);if(!total)return '<p class="detail-viewing-note">Р§РёСЃР»Рѕ СЃРµСЂРёР№ РїРѕРєР° РЅРµРёР·РІРµСЃС‚РЅРѕ.</p>';return `<div class="b23c-series-progress"><b>РћС‚РјРµС‡РµРЅРѕ ${watched} РёР· ${total} РёР·РІРµСЃС‚РЅС‹С… СЃРµСЂРёР№</b>${known.length!==rows.length?'<small>Р§Р°СЃС‚СЊ СЃРµР·РѕРЅРѕРІ Р±РµР· РґР°РЅРЅС‹С… Рѕ С‡РёСЃР»Рµ СЃРµСЂРёР№.</small>':''}<progress max="${total}" value="${watched}" aria-label="РћС‚РјРµС‡РµРЅРѕ ${watched} РёР· ${total} РёР·РІРµСЃС‚РЅС‹С… СЃРµСЂРёР№"></progress><details><summary>РџРѕ СЃРµР·РѕРЅР°Рј</summary>${rows.map(x=>`<div>РЎРµР·РѕРЅ ${x.season}: ${x.total===null?'С‡РёСЃР»Рѕ СЃРµСЂРёР№ РЅРµРёР·РІРµСЃС‚РЅРѕ':`${x.watched} / ${x.total}`}</div>`).join('')}</details></div>`}
+function b23CDetailProgress(it){if(!it||it.type!=='S')return '';const rows=b23CSeasonProgress(b17SeasonList(it),b23CEpisodeLookup(it));if(!rows.length)return '';const known=rows.filter(x=>x.total!==null),total=known.reduce((n,x)=>n+x.total,0),watched=known.reduce((n,x)=>n+x.watched,0);if(!total)return '<p class="detail-viewing-note">Число серий пока неизвестно.</p>';return `<div class="b23c-series-progress"><b>Отмечено ${watched} из ${total} известных серий</b>${known.length!==rows.length?'<small>Часть сезонов без данных о числе серий.</small>':''}<progress max="${total}" value="${watched}" aria-label="Отмечено ${watched} из ${total} известных серий"></progress><details><summary>По сезонам</summary>${rows.map(x=>`<div>Сезон ${x.season}: ${x.total===null?'число серий неизвестно':`${x.watched} / ${x.total}`}</div>`).join('')}</details></div>`}
 // Page-local filters only: do not advertise global catalogue sorting or send preferences to TMDB.
 function b23DFilterRanked(rows,{rating=0,sort='rank',hidden=new Set(),previous=new Set()}={}){return rows.filter(r=>!hidden.has(r.key)&&!previous.has(r.key)&&(!rating||(Number.isFinite(r.rating)&&r.rating>=rating))).sort((a,b)=>sort==='rating'?(b.rating??-1)-(a.rating??-1)||b.score-a.score:sort==='newest'?(b.year||0)-(a.year||0)||b.score-a.score:sort==='title'?a.title.localeCompare(b.title,'ru'):0)}
 function b23DHiddenKey(){return 'watchlist_b23_external_hidden:'+b16HistoryKey().slice(B16_HISTORY_PREFIX.length)}
 function b23DHidden(){const raw=b16Load(b23DHiddenKey(),[]);return new Set(Array.isArray(raw)?raw.filter(x=>typeof x==='string'&&/^tmdb:(movie|tv):[1-9]\d{0,14}$/.test(x)).slice(0,500):[])}
 function b23DHide(key,owner){if(owner!==organizerOwner()||loadCloudRecoverySession()||!/^tmdb:(movie|tv):[1-9]\d{0,14}$/.test(key))return false;const hidden=b23DHidden();if(hidden.size>=500&&!hidden.has(key))return false;hidden.add(key);return b16Save(b23DHiddenKey(),[...hidden])}
 function b23DResetHidden(owner){return owner===organizerOwner()&&!loadCloudRecoverySession()&&b16Save(b23DHiddenKey(),[])}
-function b23DHideButton(row,key,owner,active,onHide){const button=document.createElement('button');button.type='button';button.className='small-btn';button.textContent='РќРµ РёРЅС‚РµСЂРµСЃСѓРµС‚';const status=document.createElement('small');status.setAttribute('role','status');row.append(button,status);button.onclick=()=>{if(!active()||!row.isConnected)return;if(b23DHide(key,owner)){onHide();const next=row.nextElementSibling?.querySelector('button')||row.previousElementSibling?.querySelector('button')||$('#externalDiscoveryResetHidden')||$('#externalDiscoveryMore');row.remove();if(next)focusTvElement(next)}else status.textContent='РќРµ СѓРґР°Р»РѕСЃСЊ СЃРєСЂС‹С‚СЊ РєР°СЂС‚РѕС‡РєСѓ.'};return row}
+function b23DHideButton(row,key,owner,active,onHide){const button=document.createElement('button');button.type='button';button.className='small-btn';button.textContent='Не интересует';const status=document.createElement('small');status.setAttribute('role','status');row.append(button,status);button.onclick=()=>{if(!active()||!row.isConnected)return;if(b23DHide(key,owner)){onHide();const next=row.nextElementSibling?.querySelector('button')||row.previousElementSibling?.querySelector('button')||$('#externalDiscoveryResetHidden')||$('#externalDiscoveryMore');row.remove();if(next)focusTvElement(next)}else status.textContent='Не удалось скрыть карточку.'};return row}
 function b23DPreviousKeys(ledger,page){const keys=new Set();for(const [n,rows] of ledger)if(n<page)for(const key of rows)keys.add(key);return keys}
 // In-memory cache bound for settled detail metadata. Never evict in-flight entries here.
 function b23FBoundCache(map,key,value,limit){map.delete(key);map.set(key,value);while(map.size>limit)map.delete(map.keys().next().value);return value}
 
 function b23EFormatPreference(){const v=b16Load('watchlist_b23_source_format','any');return ['mp4','hls','webm'].includes(v)?v:'any'}
-function b23ESetupPreference(){const el=$('#b23SourcePreference');if(!el)return;el.value=b23EFormatPreference();el.onchange=()=>{if(!b16Save('watchlist_b23_source_format',el.value)){el.value=b23EFormatPreference();$('#watchlistLayoutStatus').textContent='РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ РїСЂРµРґРїРѕС‡С‚РµРЅРёРµ РёСЃС‚РѕС‡РЅРёРєР°.'}}}
+function b23ESetupPreference(){const el=$('#b23SourcePreference');if(!el)return;el.value=b23EFormatPreference();el.onchange=()=>{if(!b16Save('watchlist_b23_source_format',el.value)){el.value=b23EFormatPreference();$('#watchlistLayoutStatus').textContent='Не удалось сохранить предпочтение источника.'}}}
 
 b23CSetupPreview();
 function updateWatchlistNetworkStatus(){
@@ -5474,7 +5474,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta23-af-candidate-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta23-af-candidate-2',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>
