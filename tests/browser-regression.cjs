@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta22-media-1';
+const BUILD_MARKER = 'beta23-af-candidate-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -1452,7 +1452,13 @@ async function main() {
       });
       const result=await page.evaluate(async()=>{
         const results=await tmdbSearch('Тест импорта');
-        const added=await addTmdbSelection('movie',results.results[0].id,document.createElement('button'),{closeOnSuccess:false});
+        const button=document.createElement('button');
+        const rejected=await addTmdbSelection('movie',results.results[0].id,button,{closeOnSuccess:false});
+        if(rejected!==false)throw new Error('Detached add button must be rejected');
+        document.body.append(button);
+        let added;
+        try{added=await addTmdbSelection('movie',results.results[0].id,button,{closeOnSuccess:false});}
+        finally{button.remove();}
         const season=await tmdbSeasonDetails(8,1);
         fixtureSeed(fixtureTarget,42);
         return {added,season,backup:makeFullBackup(false)};
@@ -1492,7 +1498,11 @@ async function main() {
         await page.locator('#catalogDiscovery').click();
         const results=page.locator('#catalogDiscoveryResults');
         await results.getByRole('button',{name:'Movie fixture 1'}).waitFor();
-        assert.equal(await results.getByRole('button').count(),1);
+        const cards=results.locator('.b23-discovery-row');
+        assert.equal(await cards.count(),1);
+        assert.equal(await cards.getByRole('button',{name:'Movie fixture 1',exact:true}).count(),1);
+        assert.equal(await cards.getByRole('button',{name:'В список',exact:true}).count(),1);
+        assert.equal(await cards.getByRole('button',{name:'В очередь',exact:true}).count(),1);
         await page.locator('#catalogDiscoveryNext').click();
         await results.getByRole('button',{name:'Movie fixture 2'}).waitFor();
         await page.locator('#catalogDiscoveryPrevious').click();
@@ -2081,7 +2091,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta22-media-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta23-af-candidate-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

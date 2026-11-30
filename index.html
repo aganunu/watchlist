@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta22-media-1">
+<meta name="watchlist-build" content="beta23-af-candidate-1">
 <title>Кино-менеджер v6 Beta 15</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -262,6 +262,15 @@ html.tvx-frozen body>main,html.tvx-frozen body>.desktop-side,html.tvx-frozen bod
 .external-discovery-card{display:flex;min-height:88px;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;white-space:normal;overflow-wrap:anywhere;scroll-snap-align:start}
 .external-discovery-card small{color:var(--muted);margin-top:5px;font-weight:500}
 @media(max-width:520px){.detail-page-shell{padding:12px;border-radius:14px}.detail-page-backdrop img{opacity:.28}.detail-primary-actions #detailPlay{width:100%}.external-discovery-rows{grid-auto-columns:minmax(210px,82%)}}
+
+.b23-discovery-row{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;min-width:0}.b23-discovery-row>button{text-align:left;width:100%;min-width:0;white-space:normal}.b23-discovery-actions{display:flex;flex-wrap:wrap;gap:8px}.b23-discovery-actions button{min-height:44px}.b23-discovery-row>small{color:var(--muted);overflow-wrap:anywhere}#b23MediaTracks{display:flex;flex-wrap:wrap;gap:8px}#b23MediaTracks h3{flex-basis:100%}#b23MediaTracks button[aria-pressed="true"]{outline:2px solid var(--gold2)}
+
+.b23b-queue-row{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 0;border-bottom:1px solid var(--line,#444);min-width:0}.b23b-queue-row b,.b23b-queue-row small{overflow-wrap:anywhere}.b23b-queue-row button{min-height:44px;white-space:normal}.b23b-card-facts{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.b23b-card-tag{font-size:.75rem;padding:2px 6px;border:1px solid var(--line,#555);border-radius:8px;white-space:normal;overflow-wrap:anywhere}
+/* Optional focus preview, restrained and device-local. No new remote assets. */
+#b23FocusPreview{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,26%);gap:clamp(12px,2vw,28px);padding:clamp(12px,2vw,24px);margin:16px 0;border:1px solid var(--line,#444);border-radius:16px;background:var(--card,#181b21);min-width:0}
+#b23FocusPreview[hidden],#b23PreviewArt[hidden]{display:none!important}#b23PreviewTitle{font-size:clamp(1.25rem,3vw,2.1rem);margin:0;overflow-wrap:anywhere;line-height:1.15}#b23PreviewDesc{color:var(--muted,#aaa);line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}#b23PreviewFacts,#b23PreviewState{overflow-wrap:anywhere;font-size:.9rem}#b23PreviewArt{background-position:center;background-size:contain;background-repeat:no-repeat;min-height:120px;max-height:230px;align-self:stretch;border-radius:10px}#b23FocusPreview .b16-actions{flex-wrap:wrap}#b23FocusPreview button{min-height:44px;white-space:normal}.b23c-series-progress{display:grid;gap:6px;margin:12px 0;max-width:560px}.b23c-series-progress progress{width:100%;height:10px;accent-color:var(--gold,#d9aa50)}.b23c-series-progress summary{cursor:pointer;min-height:44px}.b23d-controls{display:flex;flex-wrap:wrap;gap:10px}.b23d-controls label{min-width:0;flex:1 1 140px}.b23d-controls select{max-width:100%}.b23c-light #view-home .media-card,.b23c-light .detail-page-shell,.b23c-light .carousel,.b23c-light #modal{animation:none!important;transition:none!important;scroll-behavior:auto!important}.b23c-light .detail-page-backdrop{display:none!important}@media(prefers-reduced-motion:reduce){#b23FocusPreview,.b23c-series-progress{animation:none!important;transition:none!important}}@media(max-width:600px){#b23FocusPreview{grid-template-columns:minmax(0,1fr);margin:10px 0}#b23PreviewArt{display:none!important}#b23PreviewDesc{-webkit-line-clamp:2}}@media(max-height:400px){#b23PreviewDesc{-webkit-line-clamp:2}#b23FocusPreview{padding:10px}#b23PreviewArt{max-height:135px}}
+#b23PreviewEnabled,#b23LightMode{width:auto;min-width:18px;min-height:18px;vertical-align:middle}
+
 </style>
 
 </head>
@@ -298,6 +307,7 @@ html.tvx-frozen body>main,html.tvx-frozen body>.desktop-side,html.tvx-frozen bod
     <button class="quick-action" id="doubleAction"><b>🎬+📺 Двойной сеанс</b><span>Случайный фильм + сериал</span></button>
   </div>
   <div class="b16-toolbar"><button type="button" class="small-btn gold" id="b16PickBtn">Умный подбор</button> <button type="button" class="small-btn" id="seriesReleaseCalendar">Календарь серий</button> <button type="button" class="small-btn" id="personalDiscovery">Найти новое для меня</button></div>
+  <section id="b23FocusPreview" hidden aria-label="Выбранная карточка"><div><small>В фокусе</small><h2 id="b23PreviewTitle"></h2><p id="b23PreviewFacts"></p><p id="b23PreviewDesc"></p><p id="b23PreviewState"></p><div class="b16-actions"><button type="button" class="small-btn gold" id="b23PreviewOpen">Открыть карточку</button><button type="button" class="small-btn" id="b23PreviewActions">Действия</button></div></div><div id="b23PreviewArt" aria-hidden="true"></div></section>
   <div id="b16Shelves"><div id="tonightSlot"></div>
 
   <section class="section continue-section hidden" id="continueSection"><div class="section-head"><h2>Продолжить просмотр</h2><div class="section-actions"><button type="button" class="carousel-nav" data-carousel-nav="continueCarousel" data-dir="-1" aria-label="Прокрутить продолжение просмотра влево">←</button><button type="button" class="carousel-nav" data-carousel-nav="continueCarousel" data-dir="1" aria-label="Прокрутить продолжение просмотра вправо">→</button></div></div><div class="carousel-shell"><div class="carousel" id="continueCarousel" aria-label="Продолжить просмотр"></div></div></section>
@@ -343,7 +353,7 @@ html.tvx-frozen body>main,html.tvx-frozen body>.desktop-side,html.tvx-frozen bod
     <div class="player-header">
       <button type="button" class="small-btn" id="playerBack">← Назад</button>
       <div class="player-header-main"><b class="player-title" id="playerTitle">Плеер</b><span class="player-subtitle" id="playerSubtitle"></span><div id="playerEpisodeActions" class="player-episode-actions hidden"></div></div>
-      <button type="button" class="small-btn" id="playerChangeSource">Источник</button>
+      <button type="button" class="small-btn" id="playerChangeSource">Источник</button><button type="button" class="small-btn" id="b23MediaInfo" aria-label="Информация о видео">ⓘ Видео</button><button type="button" class="small-btn" id="b23PlaybackQueue">Очередь</button>
     </div>
     <div class="player-stage" id="playerStage"><div class="player-state"><p>Выберите источник для просмотра.</p></div></div>
     <aside class="player-content-panel" id="playerContentPanel" aria-label="Информация и выбор эпизода"></aside>
@@ -431,7 +441,7 @@ function resetModalWork(){
   return modalWork.signal;
 }
 const tvViewFocusMemory=new Map();
-const addDetailsCache=new Map(),seasonDetailsCache=new Map();
+const addDetailsCache=new Map(),seasonDetailsCache=new Map(),b23DetailsPending=new Map();
 const playbackSourceDrafts=new Map();
 let playerAttempt=null;
 let playerSourceRefresh=null;
@@ -546,9 +556,11 @@ function setIdentity(it,data,kind='manual'){
   state.identityHistory.unshift({at:Date.now(),kind,id:key,title:it.title,before,after:JSON.parse(JSON.stringify(next))});
   state.identityHistory=state.identityHistory.slice(0,50);
 }
+const b23bSearchMemo=new WeakMap();
 function searchableText(it){
-  const ident=identityFor(it);
-  return norm([it.title,ident.original_title||'',...aliasesFor(it),it.desc||'',...(it.genres||[])].join(' '));
+  const ident=identityFor(it),raw=[it.title,ident.original_title||'',...aliasesFor(it),it.desc||'',...(it.genres||[])].join(' ');
+  const cached=b23bSearchMemo.get(it);if(cached?.raw===raw)return cached.value;
+  const value=norm(raw);b23bSearchMemo.set(it,{raw,value});return value;
 }
 function normalizedTextMap(text){
   let value='';const map=[];
@@ -1243,6 +1255,7 @@ function showView(name,options={}){
   if(name==='list'){ $('#listSearch').value=libraryQuery;if(!restore)applyFilters(); }
   if(name==='search'){ $('#search').value=globalSearchQuery;if(!restore){setTimeout(()=>$('#search')?.focus(),60);renderSearch()} }
   if(name==='home'&&!restore)requestAnimationFrame(resetCarouselPositions);
+  if(name==='home')requestAnimationFrame(()=>{if(currentView==='home')b23CRefreshPreview()});
   if(!restore&&options.scrollTop!==false)scrollTo({top:0,behavior:options.behavior||'smooth'});
   if(options.route!==false&&name!=='player')writeAppRoute(appRouteHash(name));
   if(options.tvFocus)requestAnimationFrame(()=>restoreTvViewFocus(name));
@@ -1294,7 +1307,7 @@ function rowHTML(it){
   const p=posterOf(it),r=ratingOf(it),id=esc(idFor(it)),genres=(it.genres||[]).slice(0,3).filter(Boolean);
   return `<article class="row" data-id="${id}">
     <button type="button" class="row-poster detail-trigger detail-poster" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}" style="${p?`background-image:url('${esc(p)}')`:''}"></button>
-    <div><h3><button type="button" class="detail-trigger detail-title" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}">${esc(it.title)}</button></h3>${identityFor(it).original_title&&norm(identityFor(it).original_title)!==norm(it.title)?`<div class="original-line">${esc(identityFor(it).original_title)}</div>`:''}<div class="row-meta">${esc(it.year||'Год не указан')} · ${it.type==='M'?'Фильм':'Сериал'}${genres.length?` · <span class="row-genres">${genres.map(esc).join(', ')}</span>`:''}</div>${isWatched(it)?'<div class="row-watched-badge">✓ Просмотрено</div>':''}<div class="row-rating-mobile">${r!=null?'★ '+Number(r).toFixed(1):'★ —'}</div><div class="row-desc">${esc(it.desc||'Описание пока отсутствует')}</div></div>
+    <div><h3><button type="button" class="detail-trigger detail-title" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}">${esc(it.title)}</button></h3>${identityFor(it).original_title&&norm(identityFor(it).original_title)!==norm(it.title)?`<div class="original-line">${esc(identityFor(it).original_title)}</div>`:''}<div class="row-meta">${esc(it.year||'Год не указан')} · ${it.type==='M'?'Фильм':'Сериал'}${genres.length?` · <span class="row-genres">${genres.map(esc).join(', ')}</span>`:''}</div>${isWatched(it)?'<div class="row-watched-badge">✓ Просмотрено</div>':''}<div class="row-rating-mobile">${r!=null?'★ '+Number(r).toFixed(1):'★ —'}</div>${b23BCardFacts(it)}<div class="row-desc">${esc(it.desc||'Описание пока отсутствует')}</div></div>
     <div class="row-actions"><span class="rating">${r!=null?'★ '+Number(r).toFixed(1):'★ —'}</span>
       <button class="small-btn more-toggle" aria-label="Действия">•••</button>
     </div>
@@ -1316,8 +1329,8 @@ function bindDetailTriggers(root=document){
   });
 }
 
-function applyFilters(){const query=norm(libraryQuery.trim());const availability=b18LibraryFilter.catalogueOnly?b18AvailableIdentities(homeEngineSources.values(),homeEngineAvailability):null;filtered=items.filter(it=>{if(query&&!searchableText(it).includes(query))return false;if(typeFilter!=='all'&&it.type!==typeFilter)return false;if(stateFilter==='watched'&&!isWatched(it))return false;if(stateFilter==='unwatched'&&isWatched(it))return false;if(stateFilter==='favorite'&&!isFav(it))return false;return b18FilterItem(it,b18LibraryFilter,availability)});filtered.sort((a,b)=>b18SortItems(a,b,sortMode));renderLimit=30;renderList();b18FilterBadge()}
-function cardHTML(it){const p=posterOf(it),r=ratingOf(it),id=esc(idFor(it));return `<article class="media-card" data-id="${id}"><button type="button" class="poster detail-trigger detail-poster" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}" style="${p?`background-image:url('${esc(p)}')`:''}">${isWatched(it)?'<span class="poster-watched-badge" aria-hidden="true">✓</span>':''}<span class="poster-title">${esc(it.title)}</span></button><div class="card-info"><b><button type="button" class="detail-trigger detail-title" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}">${esc(it.title)}</button></b>${identityFor(it).original_title&&norm(identityFor(it).original_title)!==norm(it.title)?`<span class="original-line">${esc(identityFor(it).original_title)}</span>`:''}<span>${esc(it.year||'—')} · ${it.type==='M'?'Фильм':'Сериал'}</span><span class="r">${r!=null?'★ '+Number(r).toFixed(1):'★ —'}</span></div></article>`}
+function applyFilters(){const query=norm(libraryQuery.trim());const availability=b18LibraryFilter.catalogueOnly?b18AvailableIdentities(homeEngineSources.values(),homeEngineAvailability):null;filtered=items.filter(it=>{if(typeFilter!=='all'&&it.type!==typeFilter)return false;if(stateFilter==='watched'&&!isWatched(it))return false;if(stateFilter==='unwatched'&&isWatched(it))return false;if(stateFilter==='favorite'&&!isFav(it))return false;if(query&&!searchableText(it).includes(query))return false;return b18FilterItem(it,b18LibraryFilter,availability)});filtered.sort((a,b)=>b18SortItems(a,b,sortMode));renderLimit=30;renderList();b18FilterBadge()}
+function cardHTML(it){const p=posterOf(it),r=ratingOf(it),id=esc(idFor(it));return `<article class="media-card" data-id="${id}"><button type="button" class="poster detail-trigger detail-poster" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}" style="${p?`background-image:url('${esc(p)}')`:''}">${isWatched(it)?'<span class="poster-watched-badge" aria-hidden="true">✓</span>':''}<span class="poster-title">${esc(it.title)}</span></button><div class="card-info"><b><button type="button" class="detail-trigger detail-title" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}">${esc(it.title)}</button></b>${identityFor(it).original_title&&norm(identityFor(it).original_title)!==norm(it.title)?`<span class="original-line">${esc(identityFor(it).original_title)}</span>`:''}<span>${esc(it.year||'—')} · ${it.type==='M'?'Фильм':'Сериал'}</span><span class="r">${r!=null?'★ '+Number(r).toFixed(1):'★ —'}</span>${b23BCardFacts(it)}</div></article>`}
 function playbackTargetFromProgressEntry(entry){
   const libraryId=entry.libraryId||(entry.identityKey.startsWith('library:')?entry.identityKey.slice(8):'');
   const library=(libraryId?byId(libraryId):null)||(entry.tmdbId!=null?findTmdbLibraryItem(entry.mediaType,entry.tmdbId):null);
@@ -1394,7 +1407,9 @@ function renderContinueWatching(){
   renderHomeLibraryShelf($('#favoritesCarousel'),favorites,'Пока нет других карточек для этой полки. Все избранные доступны в списке.');
   renderHomeLibraryShelf($('#topCarousel'),top,'Других карточек с рейтингом пока нет.');
   const left=carousel.scrollLeft;
-  section.classList.toggle('hidden',!entries.length);carousel.innerHTML=entries.map(([key,entry],index)=>continueProgressCard(key,entry,index)).join('');
+  section.classList.toggle('hidden',!entries.length);const markup=entries.map(([key,entry],index)=>continueProgressCard(key,entry,index)).join('');
+  if(homeShelfMarkup.get(carousel)===markup){updateCarouselNavigation(carousel);if(focus&&!active.isConnected)focusContinuePlayback(focus);return}
+  homeShelfMarkup.set(carousel,markup);carousel.innerHTML=markup;
   carousel.scrollLeft=left;
   const keyboardActivate=button=>button.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();button.click()}};
   carousel.querySelectorAll('.continue-open').forEach(button=>{button.onclick=()=>openContinuePlayback(button.closest('.continue-card').dataset.progressKey,button);keyboardActivate(button)});carousel.querySelectorAll('.continue-reset').forEach((button,index)=>{button.onclick=()=>resetPlaybackProgress(button.closest('.continue-card').dataset.progressKey,Math.min(index,Math.max(0,entries.length-2)));keyboardActivate(button)});bindCarouselNavigation(carousel);
@@ -1432,7 +1447,7 @@ function renderHomeLibraryShelf(carousel,entries,emptyText){
   carousel.scrollLeft=left;
   bindDetailTriggers(carousel);bindCarouselNavigation(carousel);
 }
-function renderCarousels(){renderContinueWatching();b16RenderHome()}
+function renderCarousels(){renderContinueWatching();b16RenderHome();b23CRefreshPreview()}
 function renderList(){const show=filtered.slice(0,renderLimit),box=$('#list');$('#resultCount').textContent=`Найдено: ${filtered.length}`;box.innerHTML=show.length?show.map(rowHTML).join(''):'<div class="empty">Ничего не найдено</div>';$('#sentinel').textContent=renderLimit<filtered.length?'Показать ещё':'';highlightLibrarySearch(box,libraryQuery);bindRowsIn(box)}
 function bindRows(){}
 function updateStats(){const watched=items.filter(isWatched).length,fav=items.filter(isFav).length,rs=items.map(ratingOf).filter(x=>x!=null);$('#heroCount').textContent=`${items.length} позиций в вашем списке`;$('#favNum').textContent=fav;$('#avgNum').textContent=rs.length?(rs.reduce((a,b)=>a+b,0)/rs.length).toFixed(1):'—';$('#watchedNum').textContent=watched;$('#watchedSub').textContent=`из ${items.length}`;$('#status').textContent=`TMDB: ${Object.keys(state.tmdbMeta||{}).length} карточек в локальном кэше · токен ${localStorage.getItem(TOKEN_KEY)?'сохранён':'не задан'}`}
@@ -1450,7 +1465,7 @@ function openModal(html,options={}){
     const frame={nodes,scrollTop:modal.scrollTop,focus:modal.contains(trigger)?trigger:null,dismissible:modalDismissible};
     while(modal.firstChild)nodes.append(modal.firstChild);
     modalFrames.push(frame);
-  }else modalFrames.length=0;
+  }else if(options.replaceTop!==true||wasHidden) modalFrames.length=0;
   if(wasHidden&&isTvFocusable(trigger)){
     tvModalReturnFocus={trigger,root:trigger.closest('.view,.desktop-side,.nav'),descriptor:tvFocusDescriptor(trigger)};
   }
@@ -1703,7 +1718,7 @@ function renderDetailPageModel(model,{preserveInteraction=false,focusId=''}={}){
   const hero=model.backdrop?`<div class="detail-page-backdrop" aria-hidden="true"><img alt="" src="${esc(model.backdrop)}" decoding="async" fetchpriority="low"></div>`:'';
   const playLabel=resume?'▶ Продолжить · '+(resume.kind==='episode'?episodeCode(resume.seasonNumber,resume.episodeNumber)+' · ':'')+playbackClock(resume.currentTime):'▶ Открыть плеер';
   const similar=model.tmdbId!=null&&Number.isSafeInteger(Number(model.tmdbId))&&Number(model.tmdbId)>0?'<button type="button" class="small-btn" id="detailSimilar">Похожие</button>':'';
-  host.innerHTML=`<div class="detail-page-shell">${hero}<div class="detail-page-poster"  role="img" aria-label="Постер: ${esc(model.title)}" style="${model.poster?`background-image:url('${esc(model.poster)}')`:''}"></div><div class="detail-page-main"><h1 tabindex="-1" id="detailTitle">${esc(model.title)}</h1>${model.original&&norm(model.original)!==norm(model.title)?`<div class="detail-page-original">${esc(model.original)}</div>`:''}<div class="detail-page-meta"><span>${esc(model.year||'Год не указан')} · ${model.mediaType==='tv'?'Сериал':'Фильм'}</span><span class="detail-fact-chip">${esc(model.ratingLabel)} ★ ${model.rating!=null?Number(model.rating).toFixed(1):'—'}</span>${personal!=null?`<span class="detail-fact-chip">Моя оценка ${personal}/10</span>`:''}${model.mediaStatus?`<span class="detail-fact-chip">${esc(model.mediaStatus)}</span>`:''}${identityBadge}</div>${facts?`<div class="detail-page-facts">${facts}</div>`:''}${tonightNote}${model.extendedHtml||''}<p class="detail-page-overview">${esc(model.overview||'Описание пока не добавлено.')}</p>${model.nextRelease?`<p class="detail-viewing-note">Ближайший эпизод по TMDB · ${esc(model.nextRelease)}</p>`:''}${watchEvents?`<p class="detail-viewing-note">Датированных просмотров: ${watchEvents}</p>`:''}<div class="detail-page-actions detail-primary-actions"><button type="button" class="small-btn gold" id="detailPlay">${esc(playLabel)}</button><button type="button" class="small-btn" id="detailWatch">Где смотреть ↗</button>${similar}</div><div class="detail-page-actions">${libraryActions}${isInLibrary?'<button type="button" class="small-btn" id="b19DetailCollection">В коллекции</button>':''}${isInLibrary&&library.type==='S'?'<button type="button" class="small-btn" id="b17EpisodeMarks">Учёт серий</button>':''}</div></div></div>`;
+  host.innerHTML=`<div class="detail-page-shell">${hero}<div class="detail-page-poster"  role="img" aria-label="Постер: ${esc(model.title)}" style="${model.poster?`background-image:url('${esc(model.poster)}')`:''}"></div><div class="detail-page-main"><h1 tabindex="-1" id="detailTitle">${esc(model.title)}</h1>${model.original&&norm(model.original)!==norm(model.title)?`<div class="detail-page-original">${esc(model.original)}</div>`:''}<div class="detail-page-meta"><span>${esc(model.year||'Год не указан')} · ${model.mediaType==='tv'?'Сериал':'Фильм'}</span><span class="detail-fact-chip">${esc(model.ratingLabel)} ★ ${model.rating!=null?Number(model.rating).toFixed(1):'—'}</span>${personal!=null?`<span class="detail-fact-chip">Моя оценка ${personal}/10</span>`:''}${model.mediaStatus?`<span class="detail-fact-chip">${esc(model.mediaStatus)}</span>`:''}${identityBadge}</div>${facts?`<div class="detail-page-facts">${facts}</div>`:''}${tonightNote}${model.extendedHtml||''}${b23CDetailProgress(library)}<p class="detail-page-overview">${esc(model.overview||'Описание пока не добавлено.')}</p>${model.nextRelease?`<p class="detail-viewing-note">Ближайший эпизод по TMDB · ${esc(model.nextRelease)}</p>`:''}${watchEvents?`<p class="detail-viewing-note">Датированных просмотров: ${watchEvents}</p>`:''}<div class="detail-page-actions detail-primary-actions"><button type="button" class="small-btn gold" id="detailPlay">${esc(playLabel)}</button><button type="button" class="small-btn" id="detailWatch">Где смотреть ↗</button>${similar}</div><div class="detail-page-actions">${libraryActions}${isInLibrary?'<button type="button" class="small-btn" id="b19DetailCollection">В коллекции</button>':''}${isInLibrary&&library.type==='S'?'<button type="button" class="small-btn" id="b17EpisodeMarks">Учёт серий</button>':''}</div></div></div>`;
   $('#detailPlay').onclick=()=>{
     if(resume?.kind==='episode'){capturePlayerOrigin();openPlaybackSourceSetup(playbackTargetFromDetail(model,resume));return}
     openPlaybackForDetail(model);
@@ -2031,6 +2046,7 @@ async function offerPlayerCompletion(target,request){
   if(primary)primary.onclick=()=>next?openPlaybackSourceSetup(next):startPlayer(target,activePlaybackSourceRef,{mode:'restart',autoplay:true});
   prompt.querySelector('#playerCompletionClose').onclick=()=>{if(!episode){backFromPlayer();return}prompt.remove();activePlayerElement()?.focus({preventScroll:true})};
   if($('#modalBg').classList.contains('hidden'))(primary||prompt.querySelector('button')).focus({preventScroll:true});
+  b23ScheduleNext(prompt,next,attempt,request);
 }
 function destroyNativeLocalFileSession(){
   const session=nativeLocalFileSession;if(!session||!session.active){nativeLocalFileSession=null;document.body.classList.remove('player-theater-active');return}clearTimeout(session.controlsTimer);session.active=false;session.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){} });try{session.video.pause();session.video.removeAttribute('src');session.video.load()}catch(_){}session.frame.classList.remove('native-local-pseudo-fullscreen');document.body.classList.remove('player-theater-active');session.host.remove();URL.revokeObjectURL(session.objectUrl);nativeLocalFileSession=null;
@@ -2650,26 +2666,28 @@ function choosePlaybackPosition(target,sourceRef,backFn){
   $('#playerRestart').onclick=()=>startPlayer(target,sourceRef,{mode:'restart',autoplay:true});
   resume.focus();
 }
-function openPlayerEpisodeSelector(model,{initialFocusId=''}={}){
+function openPlayerEpisodeSelector(model,{initialFocusId='',backFn=closeModal}={}){
   const seasons=playbackSeasonsForDetail(model),buttons=seasons.map(x=>`<button type="button" class="small-btn player-season-choice" id="playerSeason${Number(x.season_number)}" data-season="${Number(x.season_number)}"><span class="episode-choice-main">Сезон ${Number(x.season_number)}</span><span class="episode-choice-meta">${esc(x.episode_count??'—')} серий</span></button>`).join('');
-  openSubModal('Выберите эпизод',`<p class="watch-query"><b>${esc(model.title)}</b></p><div class="player-episode-list" id="playerSeasonList">${buttons||'<div class="empty">Список сезонов пока недоступен.</div>'}</div>`,closeModal);
-  $$('#playerSeasonList .player-season-choice').forEach(button=>button.onclick=()=>openPlayerSeasonEpisodes(model,Number(button.dataset.season),button.id));
+  openSubModal('Выберите эпизод',`<p class="watch-query"><b>${esc(model.title)}</b></p><div class="player-episode-list" id="playerSeasonList">${buttons||'<div class="empty">Список сезонов пока недоступен.</div>'}</div>`,backFn);
+  $$('#playerSeasonList .player-season-choice').forEach(button=>button.onclick=()=>openPlayerSeasonEpisodes(model,Number(button.dataset.season),button.id,{stack:true,selectorBack:backFn}));
   if($('#playerSeasonList'))bindTonightSelectorNavigation($('#playerSeasonList'));
   requestAnimationFrame(()=>{const focus=initialFocusId&&$('#'+initialFocusId)||$('#playerSeasonList .player-season-choice');focus?.focus()});
 }
-async function openPlayerSeasonEpisodes(model,seasonNumber,returnFocusId=''){
+async function openPlayerSeasonEpisodes(model,seasonNumber,returnFocusId='',{stack=false,selectorBack=closeModal}={}){
   const season=Number(seasonNumber);if(!Number.isSafeInteger(season)||season<=0)return;
   const request=++playerEpisodeRequest,key=`${model.tmdbId}:${season}`;
-  openSubModal(`Сезон ${season}`,`<p class="watch-query"><b>${esc(model.title)}</b> · ${episodeCode(season)}</p><div class="player-episode-list" id="playerEpisodeList" data-key="${esc(key)}"><div class="tmdb-preview-loading">Загружаю эпизоды…</div></div>`,()=>openPlayerEpisodeSelector(model,{initialFocusId:returnFocusId||`playerSeason${season}`}));
+  openSubModal(`Сезон ${season}`,`<p class="watch-query"><b>${esc(model.title)}</b> · ${episodeCode(season)}</p><div class="player-episode-list" id="playerEpisodeList" data-key="${esc(key)}"><div class="tmdb-preview-loading">Загружаю эпизоды…</div></div>`,stack?()=>closeModal():()=>openPlayerEpisodeSelector(model,{initialFocusId:returnFocusId||`playerSeason${season}`,backFn:selectorBack}),{stack});
+  const signal=modalWork.signal,owner=organizerOwner(),revision=modalRevision;
+  const active=()=>!signal.aborted&&owner===organizerOwner()&&revision===modalRevision&&request===playerEpisodeRequest;
   if(!model.tmdbId){$('#playerEpisodeList').innerHTML='<div class="empty">Эпизоды недоступны без TMDB-привязки.</div>';return}
   try{
-    const details=await getTmdbSeasonDetailsCached(model.tmdbId,season);if(request!==playerEpisodeRequest||$('#modalBg').classList.contains('hidden'))return;
+    const details=await getTmdbSeasonDetailsCached(model.tmdbId,season);if(!active()||$('#modalBg').classList.contains('hidden'))return;
     const host=$('#playerEpisodeList');if(!host||host.dataset.key!==key)return;
     const episodes=(details.episodes||[]).filter(x=>Number.isSafeInteger(Number(x.episode_number))&&Number(x.episode_number)>0).sort((a,b)=>Number(a.episode_number)-Number(b.episode_number));
     host.innerHTML=episodes.map(x=>{const episode=Number(x.episode_number),title=typeof x.name==='string'?x.name.trim():'';return `<button type="button" class="small-btn player-episode-choice" data-episode="${episode}" data-title="${esc(title)}"><span class="episode-choice-main">${episodeCode(season,episode)}${title?' · '+esc(title):''}</span>${x.air_date?`<span class="episode-choice-meta">${esc(x.air_date)}</span>`:''}</button>`}).join('')||'<div class="empty">TMDB не вернул список эпизодов.</div>';
-    host.querySelectorAll('.player-episode-choice').forEach(button=>button.onclick=()=>{const episodeNumber=Number(button.dataset.episode),episodeTitle=button.dataset.title||'',target=playbackTargetFromDetail(model,{seasonNumber:season,episodeNumber,episodeTitle});openPlaybackSourceSetup(target,{backFn:()=>openPlayerSeasonEpisodes(model,season,returnFocusId)})});
+    host.querySelectorAll('.player-episode-choice').forEach(button=>button.onclick=()=>{const episodeNumber=Number(button.dataset.episode),episodeTitle=button.dataset.title||'',target=playbackTargetFromDetail(model,{seasonNumber:season,episodeNumber,episodeTitle});openPlaybackSourceSetup(target,{backFn:()=>openPlayerSeasonEpisodes(model,season,returnFocusId,{selectorBack})})});
     bindTonightSelectorNavigation(host);host.querySelector('.player-episode-choice')?.focus();
-  }catch(err){if(request===playerEpisodeRequest&&$('#playerEpisodeList')?.dataset.key===key)$('#playerEpisodeList').innerHTML=`<div class="empty">Эпизоды пока недоступны: ${esc(err.message)}</div>`}
+  }catch(err){if(active()&&$('#playerEpisodeList')?.dataset.key===key)$('#playerEpisodeList').innerHTML=`<div class="empty">Эпизоды пока недоступны: ${esc(err.message)}</div>`}
 }
 function openPlaybackForDetail(model){capturePlayerOrigin();if(model.mediaType==='tv')openPlayerEpisodeSelector(model);else openPlaybackSourceSetup(playbackTargetFromDetail(model))}
 function renderPlayerState(title,message,actions=''){$('#playerStage').innerHTML=`<div class="player-state"><h1>${esc(title)}</h1><p>${esc(message)}</p>${actions?`<div class="player-state-actions">${actions}</div>`:''}</div>`}
@@ -2820,7 +2838,7 @@ const playerRemoteController={
     }
     if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
       if(!$('#modalBg').classList.contains('hidden'))return;
-      const controls=[$('#playerBack'),...$$('#playerEpisodeActions button:not(.hidden)'),$('#playerChangeSource'),player,...$$('#playerStage .player-state-actions button,#playerStage .player-next-prompt button')].filter(Boolean),index=controls.indexOf(document.activeElement);if(index<0)return;e.preventDefault();const step=e.key==='ArrowRight'||e.key==='ArrowDown'?1:-1;controls[(index+step+controls.length)%controls.length].focus();
+      const controls=[$('#playerBack'),...$$('#playerEpisodeActions button:not(.hidden)'),$('#playerChangeSource'),$('#b23MediaInfo'),$('#b23PlaybackQueue'),player,...$$('#playerStage .player-state-actions button,#playerStage .player-next-prompt button')].filter(Boolean),index=controls.indexOf(document.activeElement);if(index<0)return;e.preventDefault();const step=e.key==='ArrowRight'||e.key==='ArrowDown'?1:-1;controls[(index+step+controls.length)%controls.length].focus();
     }
   }
 };
@@ -2893,7 +2911,7 @@ function openCatalogDiscovery(){
         const releaseLabel=collection==='upcoming'?' · Дата премьеры по TMDB':'';
         button.textContent=title.slice(0,200)+(suffix?' · '+suffix:'')+releaseLabel;
         button.onclick=()=>{if(isCurrent())openTmdbDetail(kind,id,{itemKey:'control:catalogDiscovery',triggerRole:'details'})};
-        host.append(button);
+        host.append(b23DiscoveryActions(button,kind,id,isCurrent));
       }
       status.textContent=`Страница ${page}${seen.size?'':' · Нет новых позиций'}`;
       next.disabled=page>=catalogDiscoveryLimit||page>=Number(response.total_pages||0);
@@ -2974,7 +2992,7 @@ function rankDiscoveryCandidates(pages,profile,blocked,limit=12){
       const genreScore=liked.reduce((total,id)=>total+Math.min(10,profile.weights.get(id)),0);
       const score=genreScore+(matchedDecade?3:0)+(reason.kind==='seed'?4:0)+Math.max(0,Math.min(10,Number(item.vote_average)||0))/3;
       const explanation=[reason.label,liked.length?'Любимый жанр: '+DISCOVERY_GENRES.get(liked[0])[0]:'',matchedDecade?'Любимое десятилетие: '+profile.decade+'-е':''].filter(Boolean);
-      const entry={id,key,title:title.trim().slice(0,180),media,year,score,genre:liked[0]||genres[0]||0,explanation};
+      const entry={id,key,title:title.trim().slice(0,180),media,year,rating:b16Rating(item.vote_average),score,genre:liked[0]||genres[0]||0,explanation};
       if(!candidates.has(key)||score>candidates.get(key).score)candidates.set(key,entry);
     }
   }
@@ -2998,12 +3016,12 @@ function openExternalDiscovery(seed=null){
     ${!seed&&!canPersonalize?'<p>Пока мало данных для персональной подборки. Попробуйте тему или отметьте интересные произведения в библиотеке.</p>':''}
     <div class="b16-actions"><label>Подборка <select id="externalDiscoveryMode">${modeOptions}</select></label>
     ${seed?'':'<label>Тип <select id="externalDiscoveryMedia"><option value="movie">Фильмы</option><option value="tv">Сериалы</option></select></label>'}</div>
-    <p id="externalDiscoveryStatus" role="status"></p><div id="externalDiscoveryRows" class="external-discovery-rows"></div>
+    <div class="b23d-controls"><label>Рейтинг от <select id="b23DiscoveryRating"><option value="0">Любой</option><option value="7">7</option><option value="8">8</option></select></label><label>Порядок на странице <select id="b23DiscoverySort"><option value="rank">По подбору</option><option value="rating">По рейтингу</option><option value="newest">Сначала новые</option><option value="title">По названию</option></select></label><button type="button" class="small-btn" id="externalDiscoveryResetHidden">Вернуть скрытые внешние рекомендации</button></div><p id="externalDiscoveryStatus" role="status"></p><div id="externalDiscoveryRows" class="external-discovery-rows"></div>
     <div class="b16-actions"><button type="button" id="externalDiscoveryPrev" class="small-btn">Назад по списку</button><button type="button" id="externalDiscoveryMore" class="small-btn">Ещё</button>
     <button type="button" id="externalDiscoveryRetry" class="small-btn hidden">Повторить</button></div>`);
   const mode=$('#externalDiscoveryMode'),type=$('#externalDiscoveryMedia'),status=$('#externalDiscoveryStatus'),host=$('#externalDiscoveryRows');
   const previous=$('#externalDiscoveryPrev'),more=$('#externalDiscoveryMore'),retry=$('#externalDiscoveryRetry');
-  let page=1;
+  const ledger=new Map(),minRating=$('#b23DiscoveryRating'),order=$('#b23DiscoverySort');let page=1;
   const draw=async()=>{
     catalogDiscoveryRequest?.abort();const request=new AbortController();catalogDiscoveryRequest=request;
     const media=seed?.media||type.value,kind=mode.value,number=page;
@@ -3027,21 +3045,23 @@ function openExternalDiscovery(seed=null){
     if(!active())return;
     const pages=replies.filter(result=>result.status==='fulfilled').map(result=>result.value);
     previous.disabled=number<=1;
-    if(!pages.length){status.textContent='Подборка TMDB недоступна. Попробуйте позже.';retry.classList.remove('hidden');return}
+    if(!pages.length){status.textContent=replies.some(r=>r.status==='rejected'&&r.reason?.status===429)?'Лимит TMDB. Повторите позже.':'Подборка TMDB недоступна. Попробуйте позже.';retry.classList.remove('hidden');return}
     const blocked=discoveryExclusions();if(seed)blocked.add('tmdb:'+media+':'+seed.id);
-    const results=rankDiscoveryCandidates(pages,kind==='personal'?profile:{weights:new Map()},blocked);
+    for(const key of b23DHidden())blocked.add(key);
+    const earlier=b23DPreviousKeys(ledger,number);for(const key of earlier)blocked.add(key);
+    const results=b23DFilterRanked(rankDiscoveryCandidates(pages,kind==='personal'?profile:{weights:new Map()},blocked,40),{rating:Number(minRating.value),sort:order.value}).slice(0,12);ledger.set(number,results.map(r=>r.key));for(const n of [...ledger.keys()])if(n>number)ledger.delete(n);
     status.textContent=(results.length?'Страница '+number:'На этой странице нет новых произведений.')+(pages.length<jobs.length?' Часть подборки недоступна.':'');
     more.disabled=number>=5||!pages.some(page=>Number(page.response.total_pages)>number);
     for(const row of results){
       const card=document.createElement('button');card.type='button';card.className='small-btn external-discovery-card';
       const title=document.createElement('strong'),reason=document.createElement('small');
-      title.textContent=row.title+(row.year?' · '+row.year:'');reason.textContent=row.explanation.join(' · ');
+      title.textContent=row.title+(row.year?' · '+row.year:'')+(row.rating===null?'':' · ★ '+row.rating.toFixed(1));reason.textContent=row.explanation.join(' · ');
       card.append(title,reason);
       card.onclick=()=>{if(active())openTmdbDetail(row.media,row.id,{itemKey:seed?'control:detailSimilar':'control:personalDiscovery',triggerRole:'details'})};
-      host.append(card);
+      host.append(b23DHideButton(b23DiscoveryActions(card,row.media,row.id,active),row.key,owner,active,()=>{status.textContent='Рекомендация скрыта на этом устройстве.'}));
     }
   };
-  const reset=()=>{page=1;draw()};mode.onchange=reset;if(type)type.onchange=reset;
+  const reset=()=>{ledger.clear();page=1;draw()};mode.onchange=reset;if(type)type.onchange=reset;minRating.onchange=reset;order.onchange=reset;$('#externalDiscoveryResetHidden').onclick=()=>{if(owner===organizerOwner()&&confirm('Вернуть все скрытые внешние рекомендации на этом устройстве?')&&b23DResetHidden(owner))reset()};
   previous.onclick=()=>{if(page>1){page--;draw()}};
   more.onclick=()=>{if(page<5){page++;draw()}};
   retry.onclick=draw;draw();
@@ -3350,7 +3370,7 @@ function openTokenManager(){
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="small-btn gold" id="tokenSave">Сохранить</button>
       ${current?'<button class="small-btn danger" id="tokenDelete">Удалить токен</button>':''}
-    </div>`,openTechPanel);
+    </div>`,()=>closeModal(),{stack:true});
   $('#tokenEye').onclick=()=>{$('#tokenInput').type=$('#tokenInput').type==='password'?'text':'password'};
   $('#tokenSave').onclick=()=>{
     const v=$('#tokenInput').value.trim();
@@ -3766,7 +3786,7 @@ function openTechPanel(options={}){
   openModal(`<h2>⚙️ Настройки и TMDB</h2><label>Оформление <select id="rc5Theme"><option value="dark">Тёмное</option><option value="warm">Тёплое</option></select></label><label>Клавиатура поиска <select id="rc7KeyboardMode"><option value="auto">Автоматически (TV — встроенная)</option><option value="builtin">Встроенная Watchlist</option><option value="native">Системная / физическая</option></select></label>
     <label>Постеры на главной <select id="watchlistPosterSize"><option value="small">Маленькие</option><option value="normal">Обычные</option><option value="large">Крупные</option></select></label>
     <label>Расстояние между строками списка <select id="watchlistListDensity"><option value="compact">Компактно</option><option value="normal">Обычно</option><option value="comfortable">Просторно</option></select></label>
-    <p id="watchlistLayoutStatus" role="status"></p>
+    <label><input type="checkbox" id="b23PreviewEnabled"> Карточка в фокусе на главной</label><label><input type="checkbox" id="b23LightMode"> Облегчённое оформление (меньше эффектов)</label><label>Предпочтительный формат домашнего видео <select id="b23SourcePreference"><option value="any">Без предпочтения</option><option value="mp4">MP4</option><option value="hls">HLS</option><option value="webm">WebM</option></select></label><p id="watchlistLayoutStatus" role="status"></p><button type="button" class="small-btn" id="b23AutoNext" aria-pressed="false">Автопереход: выкл.</button><p class="b16-muted">Автопереход работает только при одном доступном источнике домашнего каталога.</p>
     <button type="button" class="setting-row tvfix-setting" id="b16HomeSettings"><span style="font-size:26px" aria-hidden="true">⌂</span><span><b>Главный экран</b><small>Порядок и видимость полок</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
     <button type="button" class="setting-row tvfix-setting" id="tmdbTokenManage"><span style="font-size:26px" aria-hidden="true">🔑</span><span><b>TMDB Token</b><small>${hasToken?'Сохранён на этом устройстве':'Не найден'}</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
     <button type="button" class="setting-row tvfix-setting" id="tmdbCacheManage"><span style="font-size:26px" aria-hidden="true">✨</span><span><b>TMDB-кэш</b><small>${Object.keys(state.tmdbMeta||{}).length} карточек</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
@@ -3786,7 +3806,8 @@ function openTechPanel(options={}){
       $('#watchlistLayoutStatus').textContent=saved?'':'Не удалось сохранить настройку устройства.';
     };
   }
-  $('#b16HomeSettings').onclick=()=>b16OpenHomeSettings();
+  const autoNext=$('#b23AutoNext'),refreshAutoNext=()=>{const on=b23AutoNextEnabled();autoNext.setAttribute('aria-pressed',String(on));autoNext.textContent='Автопереход: '+(on?'вкл.':'выкл.')};refreshAutoNext();autoNext.onclick=()=>{if(!b16Save('watchlist_b23_auto_next',!b23AutoNextEnabled()))$('#watchlistLayoutStatus').textContent='Не удалось сохранить автопереход.';refreshAutoNext()};
+  b23CSetupSettings();b23ESetupPreference();$('#b16HomeSettings').onclick=()=>b16OpenHomeSettings();
   $('#tmdbTokenManage').onclick=openTokenManager;
   $('#tmdbCacheManage').onclick=openCacheManager;
   $('#safeRepairTech').onclick=openSafeRepairPanel;$('#b18Diagnostics').onclick=b18OpenDiagnostics;
@@ -3816,9 +3837,10 @@ function tmdbDetailsCacheKey(mediaType,tmdbId){return `${mediaType==='tv'?'tv':'
 async function getTmdbDetailsCached(mediaType,tmdbId){
   const key=tmdbDetailsCacheKey(mediaType,tmdbId);
   if(addDetailsCache.has(key))return addDetailsCache.get(key);
-  const details=await tmdbDetails(mediaType,tmdbId);
-  addDetailsCache.set(key,details);
-  return details;
+  const pendingKey=JSON.stringify([organizerOwner(),key]);
+  if(b23DetailsPending.has(pendingKey))return b23DetailsPending.get(pendingKey);
+  const pending=tmdbDetails(mediaType,tmdbId).then(details=>{if(String(details?.id)!==String(tmdbId)||details.media_type!==mediaType)throw Error('TMDB вернул другую карточку');b23FBoundCache(addDetailsCache,key,details,256);return details});b23DetailsPending.set(pendingKey,pending);
+  try{return await pending}finally{if(b23DetailsPending.get(pendingKey)===pending)b23DetailsPending.delete(pendingKey)}
 }
 function tmdbResultHTML(x,source='add'){
   const title=x.title||x.name||'Без названия',original=x.original_title||x.original_name||'',year=(x.release_date||x.first_air_date||'').slice(0,4);
@@ -3872,20 +3894,21 @@ function renderAddSearchModal(restoreScroll=false){
     e.preventDefault();
     const box=$('#tmdbResults'),q=$('#tmdbQ').value.trim();if(!q)return;
     b16RecordSearch(q);addSearchState.query=q;addSearchState.scrollTop=0;
-    const request=++addSearchState.searchRequest;
+    const request=++addSearchState.searchRequest,signal=modalWork.signal,owner=organizerOwner(),revision=modalRevision;
+    const active=()=>!signal.aborted&&revision===modalRevision&&owner===organizerOwner()&&box.isConnected&&request===addSearchState.searchRequest;
     box.innerHTML='<div class="tmdb-preview-loading">Ищу…</div>';
     try{
-      const d=await tmdbSearch(q);if(request!==addSearchState.searchRequest||!$('#tmdbResults'))return;
+      const d=await tmdbSearch(q);if(!active())return;
       addSearchState.results=(d.results||[]).filter(x=>x.media_type==='movie'||x.media_type==='tv').slice(0,12);
       renderTmdbSearchResults();
-    }catch(err){if(request===addSearchState.searchRequest&&$('#tmdbResults'))box.textContent=err.message}
+    }catch(err){if(active())box.textContent=err.message}
   };
   requestAnimationFrame(()=>{
     $('#modal').scrollTop=restoreScroll?addSearchState.scrollTop:0;
     if(!restoreScroll&&!rc7UseBuiltIn())$('#tmdbQ')?.focus();
   });
 }
-function backFromTmdbPreview(source){if(source==='global')closeModal();else renderAddSearchModal(true)}
+function backFromTmdbPreview(source){if(source==='global'||modalFrames.length)closeModal();else renderAddSearchModal(true)}
 function tmdbDetailPresentation(details){
   const mediaType=details.media_type==='tv'?'tv':'movie',title=details.title||details.name||'Без названия',original=details.original_title||details.original_name||'',releaseDate=details.release_date||details.first_air_date||'',year=releaseDate.slice(0,4),poster=details.poster_path?'https://image.tmdb.org/t/p/w500'+details.poster_path:'',rating=details.vote_average!=null&&Number(details.vote_average)>0?Number(details.vote_average):null,genres=(details.genres||[]).map(g=>g&&g.name).filter(Boolean);
   let countryNames=null;try{if(typeof Intl.DisplayNames==='function')countryNames=new Intl.DisplayNames(['ru'],{type:'region'})}catch(e){}
@@ -3901,7 +3924,7 @@ function renderTmdbPreview(details,source='add'){
       <div class="tmdb-preview-main"><h2>${esc(title)}</h2>${original?`<div class="tmdb-preview-original">${esc(original)}</div>`:''}<div class="tmdb-preview-meta">${year||'—'} · ${mediaType==='tv'?'Сериал':'Фильм'} · ★ ${rating}</div>${genres.length?`<div class="tmdb-preview-genres">Жанры: ${esc(genres.join(', '))}</div>`:''}${countries.length?`<div class="tmdb-preview-genres">Страна: ${esc(countries.join(', '))}</div>`:''}${premiere?`<div class="tmdb-preview-genres">Премьера: ${esc(premiere)}</div>`:''}${extended}</div>
       <p class="tmdb-preview-overview">${esc(model.overview)}</p>
       <div class="tmdb-preview-actions"><button type="button" class="small-btn tmdb-preview-back">${backLabel}</button><button type="button" class="small-btn gold" id="tmdbPreviewAdd" ${already?'disabled':''}>${already?'Уже в списке':source==='global'?'Добавить в мой список':'Добавить в список'}</button></div>
-    </div>`);
+    </div>`,{replaceTop:source==='add'});
   $('#modal').scrollTop=0;
   $$('.tmdb-preview-back').forEach(b=>b.onclick=()=>backFromTmdbPreview(source));
   const add=$('#tmdbPreviewAdd');if(add&&!add.disabled)add.onclick=()=>addTmdbSelection(mediaType,details.id,add,{closeOnSuccess:source==='add',onSuccess:source==='global'?()=>renderTmdbPreview(details,source):null});
@@ -3910,27 +3933,33 @@ async function openTmdbPreview(mediaType,tmdbId,source='add'){
   if(source==='add')addSearchState.scrollTop=$('#modal')?.scrollTop||0;
   const request=++addPreviewRequest;
   const backLabel=source==='global'?'← Назад к поиску':'← Назад к результатам';
-  openModal(`<div id="tmdbPreviewShell"><div class="modal-nav"><button type="button" class="modal-back" id="tmdbPreviewLoadingBack">${backLabel}</button></div><div class="tmdb-preview-loading">Загружаю подробности TMDB…</div></div>`);
+  openModal(`<div id="tmdbPreviewShell"><div class="modal-nav"><button type="button" class="modal-back" id="tmdbPreviewLoadingBack">${backLabel}</button></div><div class="tmdb-preview-loading">Загружаю подробности TMDB…</div></div>`,{stack:source==='add'&&!!$('#tmdbResults')});
+  const revision=modalRevision,signal=modalWork.signal,owner=organizerOwner();
   $('#modal').scrollTop=0;
   $('#tmdbPreviewLoadingBack').onclick=()=>backFromTmdbPreview(source);
   try{
     const details=await getTmdbDetailsCached(mediaType,tmdbId);
-    if(request!==addPreviewRequest||!$('#tmdbPreviewShell'))return;
+    if(signal.aborted||revision!==modalRevision||owner!==organizerOwner()||request!==addPreviewRequest||!$('#tmdbPreviewShell'))return;
     renderTmdbPreview(details,source);
   }catch(err){
-    if(request!==addPreviewRequest||!$('#tmdbPreviewShell'))return;
+    if(signal.aborted||revision!==modalRevision||owner!==organizerOwner()||request!==addPreviewRequest||!$('#tmdbPreviewShell'))return;
     $('#tmdbPreviewShell').innerHTML=`<div class="modal-nav"><button type="button" class="modal-back" id="tmdbPreviewErrorBack">${backLabel}</button></div><div class="warning-box">Не удалось загрузить подробности TMDB: ${esc(err.message)}</div>`;
     $('#tmdbPreviewErrorBack').onclick=()=>backFromTmdbPreview(source);
   }
 }
 async function addTmdbSelection(mediaType,tmdbId,button,{closeOnSuccess=true,onSuccess=null}={}){
   if(isTmdbInLibrary(mediaType,tmdbId)){button.disabled=true;button.textContent='Уже в списке';return false}
-  const label=button.textContent;button.disabled=true;button.textContent='Загружаю данные…';
+  if(button.disabled||!button.isConnected)return false;
+  const label=button.textContent,active=b23AddContext(button);if(!active())return false;
+  button.disabled=true;button.textContent='Загружаю данные…';
   try{
-    const details=await getTmdbDetailsCached(mediaType,tmdbId),it=addedItemFromTmdb(details);
+    const details=await getTmdbDetailsCached(mediaType,tmdbId);
+    if(!active()){if(button.isConnected){button.disabled=false;button.textContent=label}return false}
+    if(String(details?.id)!==String(tmdbId)||details.media_type!==mediaType)throw Error('TMDB вернул другую карточку');
+    const it=addedItemFromTmdb(details);
     if(!saveAddedTmdbItem(it)){button.textContent='Уже в списке';return false}
-    if(closeOnSuccess)closeModal();rebuild();if(onSuccess)onSuccess();return true;
-  }catch(err){button.disabled=false;button.textContent=label;alert('Не удалось загрузить данные TMDB: '+err.message);return false}
+    if(closeOnSuccess)closeModal({all:true});else{button.textContent='В списке'}rebuild();if(onSuccess)onSuccess();return true;
+  }catch(err){if(button.isConnected){button.disabled=false;button.textContent=label;if(active())alert('Не удалось добавить карточку: '+err.message)}return false}
 }
 function openAdd(){
   addSearchState={query:'',results:[],scrollTop:0,searchRequest:addSearchState.searchRequest+1};
@@ -4334,6 +4363,8 @@ $('#sentinel').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault()
 $('#detailBack').onclick=backFromDetailPage;
 $('#playerBack').onclick=backFromPlayer;
 $('#playerChangeSource').onclick=()=>{if(activePlaybackTarget)openPlaybackSourceSetup(activePlaybackTarget,{backFn:closeModal})};
+$('#b23MediaInfo').onclick=b23OpenMediaInfo;
+$('#b23PlaybackQueue').onclick=()=>b23BOpenPlaybackQueue();
 document.addEventListener('fullscreenchange',()=>{if(currentView==='player'&&!document.fullscreenElement)playerFullscreenExitedAt=performance.now()});
 window.addEventListener('pagehide',()=>{
   if(currentView!=='player')return;
@@ -4537,24 +4568,25 @@ function b16ApplyShelves(){const host=$('#b16Shelves');if(!host)return;const nod
 let b16RecSignature='';
 function b16RenderHome(){b16ApplyShelves();const box=$('#b16RecCarousel'),section=$('#b16Recommendations');if(!box||!section||!b16ShelfEnabled('recommend'))return;const rec=b20Recommend(b16Models(items)),markup=rec.length?rec.map(m=>cardHTML(m.item).replace(/<\/div><\/article>$/,`<span class="b16-reason">${esc(m.reason)}</span></div></article>`)).join(''):'<div class="empty">Добавляй фильмы в избранное и отмечай просмотренные. Здесь появятся непросмотренные позиции твоей библиотеки с общими жанрами.</div>';if(b16RecSignature!==markup){b16RecSignature=markup;const old=document.activeElement,focused=box.contains(old)?old.closest('.media-card')?.dataset.id:null,left=box.scrollLeft;box.classList.toggle('favorites-empty',!rec.length);box.innerHTML=markup;box.scrollLeft=left;bindDetailTriggers(box);bindCarouselNavigation(box);if(focused){const card=[...box.querySelectorAll('.media-card')].find(x=>x.dataset.id===focused);(card?.querySelector('.detail-poster')||$('#b16PickBtn'))?.focus({preventScroll:true})}}}
 function b16OpenHomeSettings(focusId='',requestedPage=0){
+  const stack=!!$('#b16HomeSettings')&&tvfixModalOpen(),replaceTop=!!$('#tvxShelfPage')&&tvfixModalOpen();
   const size=tvxShelfPageSize(window.innerHeight),order=b16ShelfPrefs.order,pages=Math.max(1,Math.ceil(order.length/size));
   const selected=order.findIndex(k=>['show','up','down'].some(a=>focusId===`b16-${a}-${k}`));
   const page=Math.max(0,Math.min(pages-1,selected>=0?Math.floor(selected/size):requestedPage));
   const rows=order.slice(page*size,(page+1)*size).map(key=>{const i=order.indexOf(key);return `<div class="b16-config-row tvx-config-row"><span>${i+1}. ${esc(B16_SHELF_NAMES[key])}</span><button type="button" class="small-btn" id="b16-show-${key}" data-b16-toggle="${key}" aria-pressed="${b16ShelfEnabled(key)}">${b16ShelfEnabled(key)?'Видна':'Скрыта'}</button><button type="button" class="small-btn" id="b16-up-${key}" data-b16-move="${key}" data-step="-1" aria-label="Выше: ${esc(B16_SHELF_NAMES[key])}" ${i===0?'disabled':''}>↑</button><button type="button" class="small-btn" id="b16-down-${key}" data-b16-move="${key}" data-step="1" aria-label="Ниже: ${esc(B16_SHELF_NAMES[key])}" ${i===order.length-1?'disabled':''}>↓</button></div>`}).join('');
-  openModal(`<div class="modal-nav"><button type="button" class="modal-back" id="modalBack">← Назад</button></div><h2>Настроить главную</h2><div class="tvx-shelf-page" id="tvxShelfPage"><div class="tvx-pagination"><button type="button" class="small-btn" id="tvxPrevShelf" ${page===0?'disabled':''}>← Полки</button><b aria-live="polite">${page+1} / ${pages}</b><button type="button" class="small-btn" id="tvxNextShelf" ${page===pages-1?'disabled':''}>Полки →</button></div>${rows}<div class="b16-actions"><button type="button" class="small-btn" id="b16ResetShelves">Сбросить</button><button type="button" class="small-btn gold" id="b16FinishShelves">Готово</button></div><p id="b16PrefsStatus" role="status" class="b16-muted">Скрытие полки не удаляет фильмы.</p></div>`);
+  openModal(`<div class="modal-nav"><button type="button" class="modal-back" id="modalBack">← Назад</button></div><h2>Настроить главную</h2><div class="tvx-shelf-page" id="tvxShelfPage"><div class="tvx-pagination"><button type="button" class="small-btn" id="tvxPrevShelf" ${page===0?'disabled':''}>← Полки</button><b aria-live="polite">${page+1} / ${pages}</b><button type="button" class="small-btn" id="tvxNextShelf" ${page===pages-1?'disabled':''}>Полки →</button></div>${rows}<div class="b16-actions"><button type="button" class="small-btn" id="b16ResetShelves">Сбросить</button><button type="button" class="small-btn gold" id="b16FinishShelves">Готово</button></div><p id="b16PrefsStatus" role="status" class="b16-muted">Скрытие полки не удаляет фильмы.</p></div>`,{stack,replaceTop});
   const apply=id=>{const saved=b16Save(B16_SHELF_KEY,b16ShelfPrefs);renderCarousels();b16OpenHomeSettings(id,page);if(!saved)$('#b16PrefsStatus').textContent='Не удалось сохранить: настройка действует до перезагрузки.'};
   $$('#modal [data-b16-toggle]').forEach(b=>b.onclick=()=>{const key=b.dataset.b16Toggle;b16ShelfPrefs.hidden=b16ShelfEnabled(key)?[...b16ShelfPrefs.hidden,key]:b16ShelfPrefs.hidden.filter(x=>x!==key);apply(b.id)});
   $$('#modal [data-b16-move]').forEach(b=>b.onclick=()=>{b16ShelfPrefs=b16MoveShelf(b16ShelfPrefs,b.dataset.b16Move,Number(b.dataset.step));apply(b.id)});
   $('#tvxPrevShelf').onclick=()=>b16OpenHomeSettings('tvxPrevShelf',page-1);$('#tvxNextShelf').onclick=()=>b16OpenHomeSettings('tvxNextShelf',page+1);
   $('#b16ResetShelves').onclick=()=>{b16ShelfPrefs=b16NormalizeShelves(null);apply('b16ResetShelves')};
-  const back=()=>{openTechPanel({route:false});requestAnimationFrame(()=>focusTvElement($('#b16HomeSettings')))};$('#b16FinishShelves').onclick=back;$('#modalBack').onclick=back;
+  const back=()=>{if(modalFrames.length)closeModal();else{openTechPanel({route:false});requestAnimationFrame(()=>focusTvElement($('#b16HomeSettings')))}};$('#b16FinishShelves').onclick=back;$('#modalBack').onclick=back;
   if(focusId)requestAnimationFrame(()=>{if(!$('#tvxShelfPage'))return;const b=document.getElementById(focusId);focusTvElement(b&&!b.disabled?b:$('#modal [data-b16-toggle]')||$('#b16FinishShelves'))});
 }
 const B16_PICK_DEFAULT={type:'M',minutes:120,rating:7.5,genre:'all',mood:'any',unwatched:true,unknown:false};
 let b16Picker={...B16_PICK_DEFAULT},b16PickerRan=false,b16Page=0;
 function b16Fields(){return {type:{label:'Тип',values:[['M','Фильмы'],['S','Сериалы'],['all','Любой']]},minutes:{label:'До',values:[[0,'Без ограничения'],[60,'60 мин'],[90,'90 мин'],[120,'120 мин'],[150,'150 мин'],[180,'180 мин']]},rating:{label:'Рейтинг от',values:[[0,'Любой'],[6,'6.0'],[7,'7.0'],[7.5,'7.5'],[8,'8.0'],[8.5,'8.5'],[9,'9.0']]},genre:{label:'Жанр',values:[['all','Любой'],...[...new Set(items.flatMap(b16Genres))].sort((a,b)=>a.localeCompare(b,'ru')).map(g=>[g,g])]},mood:{label:'Настроение',values:[['any','Любое'],['light','Лёгкое'],['tense','Напряжённое'],['inspire','Вдохновляющее'],['dynamic','Динамичное']]}}}
 function b16PickerChanged(){b16PickerRan=false;b16Page=0}
-function b16ChooseField(key){const field=b16Fields()[key];if(!field)return;openSubModal(esc(field.label),`<div class="b16-choices">${field.values.map(([v,label],i)=>`<button type="button" class="small-btn" data-b16-value="${i}" aria-pressed="${b16Picker[key]===v}">${esc(label)}</button>`).join('')}</div>`,()=>b16RenderPicker('b16-field-'+key));$$('#modal [data-b16-value]').forEach(b=>b.onclick=()=>{b16Picker[key]=field.values[Number(b.dataset.b16Value)][0];b16PickerChanged();b16RenderPicker('b16-field-'+key)});requestAnimationFrame(()=>$('#modal [aria-pressed="true"]')?.focus())}
+function b16ChooseField(key){const field=b16Fields()[key];if(!field)return;openSubModal(esc(field.label),`<div class="b16-choices">${field.values.map(([v,label],i)=>`<button type="button" class="small-btn" data-b16-value="${i}" aria-pressed="${b16Picker[key]===v}">${esc(label)}</button>`).join('')}</div>`,()=>closeModal(),{stack:true});$$('#modal [data-b16-value]').forEach(b=>b.onclick=()=>{b16Picker[key]=field.values[Number(b.dataset.b16Value)][0];b16PickerChanged();b16RenderPicker('b16-field-'+key)});requestAnimationFrame(()=>$('#modal [aria-pressed="true"]')?.focus())}
 function b16RenderPicker(focusId){const fields=b16Fields();if(!fields.genre.values.some(([v])=>v===b16Picker.genre))b16Picker.genre='all';const controls=Object.entries(fields).map(([key,f])=>`<button type="button" class="small-btn b16-filter" id="b16-field-${key}" data-b16-field="${key}"><small>${esc(f.label)}</small><b>${esc(f.values.find(([v])=>v===b16Picker[key])?.[1]||'Любой')}</b></button>`).join('');openModal(`<h2>Что посмотреть сегодня?</h2><p class="b16-muted">Подбор из твоей библиотеки. Настроение приблизительно определяется по жанрам; новые данные из сети не запрашиваются. Для сериалов выбери время без ограничения или покажи неизвестную длительность отдельно.</p><div class="b16-filters">${controls}</div><div class="b16-actions"><button type="button" class="small-btn" id="b16Unwatched" aria-pressed="${b16Picker.unwatched}">${b16Picker.unwatched?'✓ ':'○ '}Только непросмотренные</button><button type="button" class="small-btn" id="b16Unknown" aria-pressed="${b16Picker.unknown}">${b16Picker.unknown?'✓ ':'○ '}Отдельно показать неизвестную длительность</button></div><div class="b16-actions"><button type="button" class="small-btn gold" id="b16Find">Подобрать</button><button type="button" class="small-btn" id="b16ResetPicker">Сбросить</button></div><div id="b16PickerResults" aria-live="polite"></div>`);$$('#modal [data-b16-field]').forEach(b=>b.onclick=()=>b16ChooseField(b.dataset.b16Field));$('#b16Unwatched').onclick=()=>{b16Picker.unwatched=!b16Picker.unwatched;b16PickerChanged();b16RenderPicker('b16Unwatched')};$('#b16Unknown').onclick=()=>{b16Picker.unknown=!b16Picker.unknown;b16PickerChanged();b16RenderPicker('b16Unknown')};$('#b16ResetPicker').onclick=()=>{b16Picker={...B16_PICK_DEFAULT};b16PickerChanged();b16RenderPicker('b16ResetPicker')};$('#b16Find').onclick=()=>{b16PickerRan=true;b16Page=0;b16DrawResults()};if(b16PickerRan)b16DrawResults();if(focusId)requestAnimationFrame(()=>document.getElementById(focusId)?.focus())}
 function b16DrawResults(){const host=$('#b16PickerResults');if(!host)return;const {matches,unknown,counts}=b16Pick(b16Models(items),b16Picker),pageSize=5,pages=Math.max(1,Math.ceil(matches.length/pageSize),Math.ceil(unknown.length/pageSize));b16Page%=pages;const part=matches.slice(b16Page*pageSize,(b16Page+1)*pageSize),other=unknown.slice(b16Page*pageSize,(b16Page+1)*pageSize);const all=[...part,...other],row=(m,i)=>`<div class="b16-result"><div><b>${esc(m.title)}</b><small>${esc([m.type==='S'?'Сериал':'Фильм',m.minutes!==null?m.minutes+' мин':'Длительность неизвестна',m.rating!==null?'★ '+m.rating.toFixed(1):'Без рейтинга',m.watched?'Просмотрено':'Не просмотрено',...m.genres.slice(0,3)].join(' · '))}</small></div><button type="button" class="small-btn" data-b16-detail="${i}">Карточка</button><button type="button" class="small-btn gold" data-b16-tonight="${i}">На вечер</button></div>`;host.innerHTML=`<h3>Подходят: ${matches.length}</h3>${part.map(row).join('')||'<p class="b16-muted">Нет подходящих позиций на этой странице. Измени фильтры или включи неизвестную длительность.</p>'}${counts.unknown?`<p class="b16-muted">Без подтверждённой длительности: ${counts.unknown}. Сериалы не считаются фильмами по хронометражу.</p>`:''}${other.length?`<h3>Длительность неизвестна — отдельно</h3>${other.map((m,i)=>row(m,i+part.length)).join('')}`:''}${!matches.length&&!unknown.length?`<p class="b16-muted">Исключено по очереди: тип ${counts.type}, просмотр ${counts.watched}, жанр ${counts.genre}, настроение ${counts.mood}, рейтинг ${counts.rating}, время ${counts.time}. Фильтры не ослаблены автоматически.</p>`:''}${pages>1?`<button type="button" class="small-btn" id="b16More">Другой вариант · ${b16Page+1}/${pages}</button>`:''}`;host.querySelectorAll('[data-b16-detail]').forEach(b=>b.onclick=()=>{const m=all[Number(b.dataset.b16Detail)];if(m&&byId(m.id))openLibraryDetail(m.id,{itemKey:'control:b16PickBtn',triggerRole:'details'})});host.querySelectorAll('[data-b16-tonight]').forEach(b=>b.onclick=()=>{const m=all[Number(b.dataset.b16Tonight)],it=m&&byId(m.id);if(!it)return;if(it.type==='S')openSeriesTonightSelector(it,{backFn:()=>b16RenderPicker()});else{setTonight(m.id);closeModal()}});if($('#b16More'))$('#b16More').onclick=()=>{b16Page=(b16Page+1)%pages;b16DrawResults();$('#b16More')?.focus()}}
 // Independent row-wise navigation: adjacent row only; keep x anchor during vertical movement.
@@ -4807,9 +4839,9 @@ document.addEventListener('touchmove',tvfixTouchGuard,{capture:true,passive:fals
 new MutationObserver(()=>tvfixSetModalLock(tvfixModalOpen())).observe(document.getElementById('modalBg'),{attributes:true,attributeFilter:['class']});
 tvfixSetModalLock(tvfixModalOpen());
 tvxSetupModal();
-function b18CatalogueRows(entries,available,selectedUrl){
+function b18CatalogueRows(entries,available,selectedUrl,preference='any'){
   const rows=entries.map(([id,source],index)=>({id,source,index:index+1,reason:available(source),label:source.format==='auto'?'Авто':String(source.format).toUpperCase()}));
-  const selected=rows.find(row=>!row.reason&&row.source.url===selectedUrl)||rows.find(row=>!row.reason)||null;
+  const selected=rows.find(row=>!row.reason&&row.source.url===selectedUrl)||rows.find(row=>!row.reason&&row.source.format===preference)||rows.find(row=>!row.reason)||null;
   return {rows,selected};
 }
 function b18SourceMode(count,connected){return count>0||connected?'home':'url'}
@@ -4825,7 +4857,7 @@ function b18SetupSourceTabs(target){
   form.prepend(tabs);choose(selected);return tabs.querySelector(`[data-mode="${selected}"]`);
 }
 function b18RenderCatalogue({select,open,status,entries,selectedUrl,onSelect}){
-  const {rows,selected}=b18CatalogueRows(entries,homeEngineAvailability,selectedUrl);
+  const {rows,selected}=b18CatalogueRows(entries,homeEngineAvailability,selectedUrl,b23EFormatPreference());
   let cards=document.getElementById('b18SourceCards');if(!cards){cards=document.createElement('div');cards.id='b18SourceCards';cards.setAttribute('role','group');cards.setAttribute('aria-label','Источники домашнего каталога');select.before(cards)}
   select.replaceChildren();select.hidden=true;cards.replaceChildren();cards.hidden=!rows.length;
   for(const row of rows){const option=new Option(`Источник ${row.index} · ${row.label}`,String(row.id));option.disabled=!!row.reason;select.add(option);
@@ -4933,7 +4965,7 @@ function openDevicePreferencesBackup(){
 // Read-only local diagnostics, no URLs, tokens, account IDs or personal library data.
 function b18OpenDiagnostics(){
   const rows=()=>[['Версия',document.querySelector('meta[name="watchlist-build"]')?.content||'Не определена'],['Окно',`${window.innerWidth} × ${window.innerHeight}`],['Видимая область',window.visualViewport?`${Math.round(window.visualViewport.width)} × ${Math.round(window.visualViewport.height)}`:'API недоступен'],['Телевизор',rc7IsTV(navigator.userAgent,navigator.maxTouchPoints||0)?'Распознан':'Не распознан'],['Клавиатура поиска',rc7UseBuiltIn()?'Встроенная':'Системная / физическая'],['Запуск',navigator.standalone||matchMedia('(display-mode: standalone)').matches?'Установленное PWA':'Браузер'],['Сеть',navigator.onLine===false?'Офлайн':'Браузер сообщает: онлайн'],['Service Worker','serviceWorker' in navigator?(navigator.serviceWorker.controller?'Управляет текущей страницей':'Пока не управляет страницей'):'Не поддерживается'],['Блокировка фона',tvxLock?'Включена':'Не включена']];
-  openSubModal('Диагностика устройства',`<p class="b16-muted">Информация только об этом устройстве. Не отправляется в сеть.</p><div id="b18DiagnosticRows"></div><button type="button" class="small-btn" id="b18RefreshDiagnostics">Обновить</button>`,()=>openTechPanel({route:false}));
+  openSubModal('Диагностика устройства',`<p class="b16-muted">Информация только об этом устройстве. Не отправляется в сеть.</p><div id="b18DiagnosticRows"></div><button type="button" class="small-btn" id="b18RefreshDiagnostics">Обновить</button>`,()=>closeModal(),{stack:true});
   function draw(){const host=$('#b18DiagnosticRows');if(!host)return;host.innerHTML=rows().map(([name,value])=>`<div class="b18-diagnostic-row"><span>${esc(name)}</span><b>${esc(value)}</b></div>`).join('')}
   $('#b18RefreshDiagnostics').onclick=draw;draw();
 }
@@ -5243,13 +5275,206 @@ function b20Setup(){for(const [id,fn] of [['b20Queue',()=>b20OpenQueue()],['b20R
 
 b20Setup();
 const b20SortOption=document.createElement('option');b20SortOption.value='personal';b20SortOption.textContent='По моей оценке';$('#sort').append(b20SortOption);
+// Beta 23 candidate additions. Inlined by prepare.py into the existing app script.
+function b23AddContext(button){
+  const owner=organizerOwner(),revision=modalRevision,view=currentView;
+  return ()=>button.isConnected&&owner===organizerOwner()&&revision===modalRevision&&view===currentView&&!loadCloudRecoverySession();
+}
+function b23DiscoveryActions(card,media,id,active){
+  const row=document.createElement('div');row.className='b23-discovery-row';
+  const actions=document.createElement('div');actions.className='b23-discovery-actions';
+  const add=document.createElement('button'),queue=document.createElement('button');
+  for(const b of [add,queue]){b.type='button';b.className='small-btn';actions.append(b)}
+  const status=document.createElement('small');status.setAttribute('role','status');row.append(card,actions,status);
+  let busy=false;
+  const refresh=()=>{
+    const item=findTmdbLibraryItem(media,id),inQueue=item&&b20Read().queue.includes(organizerItemKey(item));
+    add.textContent=item?'В списке':'В список';add.disabled=busy||!!item;
+    queue.textContent=inQueue?'В очереди':'В очередь';queue.disabled=busy||!!inQueue;
+  };
+  const handle=async wantQueue=>{
+    if(busy||!active())return;
+    busy=true;status.textContent='';const action=wantQueue?queue:add;
+    (wantQueue?add:queue).disabled=true;
+    try{
+      let item=findTmdbLibraryItem(media,id);
+      if(!item){await addTmdbSelection(media,id,action,{closeOnSuccess:false});if(!active()||!row.isConnected)return;item=findTmdbLibraryItem(media,id)}
+      if(!item){status.textContent='Не удалось добавить карточку.';return}
+      if(wantQueue){
+        const p=b20Read(),key=organizerItemKey(item);
+        if(!p.queue.includes(key)){
+          if(p.queue.length>=1000){status.textContent='Фильм добавлен в библиотеку, но очередь заполнена.';return}
+          if(!b20Write({...p,queue:[...p.queue,key]})){status.textContent='Карточка в библиотеке. Очередь сохранить не удалось.';return}
+        }
+      }
+      status.textContent=wantQueue?'В очереди просмотра.':'В библиотеке.';
+    }catch(_){if(active()&&row.isConnected)status.textContent='Сохранение не удалось.'}
+    finally{busy=false;if(active()&&row.isConnected){refresh();const next=wantQueue?card:queue;requestAnimationFrame(()=>{if(active()&&row.isConnected&&(document.activeElement===action||document.activeElement===document.body)&&action.disabled)focusTvElement(next.disabled?card:next)})}}
+  };
+  add.onclick=()=>handle(false);queue.onclick=()=>handle(true);refresh();return row;
+}
+function b23MediaTracks(media,kind){
+  const list=kind==='audio'?media?.audioTracks:media?.textTracks;
+  if(!list||typeof list.length!=='number'||list.length>200)return [];
+  return Array.from(list).filter(t=>t&&(kind==='audio'||['subtitles','captions'].includes(t.kind)));
+}
+function b23OpenMediaInfo(){
+  if(currentView!=='player')return;
+  let media=nativeLocalFileSession?.video||playerBackend.nativeMedia();const request=playerRequestToken;
+  const valid=()=>currentView==='player'&&request===playerRequestToken&&media===(nativeLocalFileSession?.video||playerBackend.nativeMedia());
+  openModal('<h2>Информация о видео</h2><div id="b23MediaFacts"></div><div id="b23MediaTracks"></div><p id="b23MediaStatus" role="status"></p><button type="button" class="small-btn" id="b23MediaRefresh">Обновить</button>');
+  const facts=$('#b23MediaFacts'),tracks=$('#b23MediaTracks'),status=$('#b23MediaStatus');
+  const draw=()=>{
+    if(!facts.isConnected)return;
+    facts.replaceChildren();tracks.replaceChildren();status.textContent='';
+    if(!valid()||!media){facts.textContent='Видео ещё не загружено или источник изменился.';return}
+    const rows=[['Разрешение',media.videoWidth>0&&media.videoHeight>0?`${media.videoWidth} × ${media.videoHeight}`:'Не определено'],['Длительность',Number.isFinite(media.duration)&&media.duration>0?playbackClock(media.duration):'Не определена'],['Позиция',Number.isFinite(media.currentTime)?playbackClock(media.currentTime):'Не определена']];
+    for(const [name,value] of rows){const p=document.createElement('p');p.textContent=name+': '+value;facts.append(p)}
+    const group=(kind,label)=>{
+      const list=b23MediaTracks(media,kind),heading=document.createElement('h3');heading.textContent=label;tracks.append(heading);
+      if(!list.length){const p=document.createElement('p');p.textContent='Браузер не предоставляет список дорожек. Используйте штатное меню плеера, если доступно.';tracks.append(p);return}
+      const make=(track,index)=>{
+        const b=document.createElement('button');b.type='button';b.className='small-btn';b.textContent=track?(String(track.label||track.language||'Дорожка '+(index+1)).slice(0,100)):'Выключить';
+        const selected=()=>track?(kind==='audio'?track.enabled===true:track.mode==='showing'):!list.some(t=>t.mode==='showing');
+        b.setAttribute('aria-pressed',String(selected()));
+        b.onclick=()=>{
+          if(!valid()||!tracks.isConnected)return;const now=b23MediaTracks(media,kind);if(track&&!now.includes(track)){status.textContent='Список дорожек изменился. Обновите окно.';return}
+          try{
+            if(kind==='audio'){track.enabled=true;for(const t of now)if(t!==track)t.enabled=false}
+            else for(const t of now)t.mode=t===track?'showing':'disabled';
+            draw();status.textContent='Настройка дорожек изменена.';focusTvElement($('#b23MediaRefresh'));
+          }catch(_){status.textContent='Браузер не разрешил переключить дорожку.'}
+        };tracks.append(b);
+      };
+      if(kind==='text')make(null,-1);list.forEach(make);
+    };
+    group('audio','Аудио');group('text','Субтитры');
+  };
+  $('#b23MediaRefresh').onclick=()=>{if(currentView==='player'&&request===playerRequestToken)media=nativeLocalFileSession?.video||playerBackend.nativeMedia();draw()};draw();
+}
+// Device-local opt-in. No auto-start for ambiguous or unconfirmed sources.
+function b23AutoNextEnabled(){return b16Load('watchlist_b23_auto_next',false)===true}
+function b23AutoNextPlan(next){
+  if(next?.kind!=='episode'||activePlaybackSourceRef?.kind!=='home-engine'||!b23AutoNextEnabled())return null;
+  if(resumablePlaybackProgress(next)||playbackProgressForTarget(next)?.completed)return null;
+  const item=b17TargetItem(next);if(item&&b17EpisodeWatched(item,Number(next.seasonNumber),Number(next.episodeNumber)))return null;
+  const matches=[...homeEngineSources].filter(([,source])=>source.key===playbackProgressKey(next)&&!homeEngineAvailability(source));
+  return matches.length===1?{id:matches[0][0],source:matches[0][1]}:null;
+}
+function b23ScheduleNext(prompt,next,attempt,request,seconds=8){
+  const plan=b23AutoNextPlan(next);if(!plan||tvfixModalOpen()||document.hidden)return;
+  const owner=organizerOwner(),revision=modalRevision;
+  let remaining=seconds,timer=0,cancelled=false;
+  const label=document.createElement('span'),cancel=document.createElement('button');cancel.type='button';cancel.className='small-btn';cancel.textContent='Отменить автопереход';label.setAttribute('role','status');prompt.append(label,cancel);
+  const clear=()=>{clearTimeout(timer);cancelled=true;cancel.remove();label.remove()};cancel.onclick=()=>{clear();const primary=prompt.querySelector('#playerCompletionPrimary');primary?.focus({preventScroll:true})};
+  const active=()=>{
+    if(cancelled||!prompt.isConnected||document.hidden||tvfixModalOpen()||modalRevision!==revision||organizerOwner()!==owner||currentView!=='player'||playerAttempt!==attempt||request!==playerRequestToken||attempt.phase!=='ended')return false;
+    const current=b23AutoNextPlan(next);return current?.id===plan.id&&current.source===plan.source;
+  };
+  const tick=()=>{
+    if(!active()){clear();return}
+    if(remaining<=0){clear();startPlayer(next,{kind:'home-engine',sourceId:plan.id},{mode:'fresh',autoplay:true});return}
+    label.textContent=`Следующая серия через ${remaining--} с`;timer=setTimeout(tick,1000);
+  };tick();
+}
+
+// Beta23 B: use the existing Organizer queue, never a parallel list.
+function b23BOpenPlaybackQueue(page=0){
+  if(currentView!=='player'||!activePlaybackTarget)return;
+  const owner=organizerOwner(),accountKey=b20Key(),request=playerRequestToken;
+  const fresh=()=>currentView==='player'&&request===playerRequestToken&&owner===organizerOwner()&&accountKey===b20Key()&&!loadCloudRecoverySession();
+  if(!fresh())return;
+  const keys=b20Read().queue,size=4,pages=Math.max(1,Math.ceil(keys.length/size));
+  page=Math.max(0,Math.min(pages-1,Number.isInteger(page)?page:0));
+  openModal('<h2>Очередь воспроизведения</h2><p class="b16-muted">Выбери позицию из своей очереди. Источник выбирается отдельно; текущий просмотр не останавливается, пока не открыт другой источник.</p><div id="b23QueueRows"></div><p id="b23QueueStatus" role="status"></p><div class="b16-actions"><button type="button" class="small-btn" id="b23QueuePrev">←</button><span id="b23QueuePage"></span><button type="button" class="small-btn" id="b23QueueNext">→</button></div>');
+  const host=$('#b23QueueRows'),status=$('#b23QueueStatus'),revision=modalRevision;
+  const active=()=>fresh()&&revision===modalRevision&&host.isConnected;
+  const back=()=>{if(fresh())b23BOpenPlaybackQueue(page);else closeModal({all:true})};
+  $('#b23QueuePage').textContent=`${page+1} / ${pages} · ${keys.length} позиций`;
+  $('#b23QueuePrev').disabled=page===0;$('#b23QueueNext').disabled=page>=pages-1;
+  $('#b23QueuePrev').onclick=()=>{if(active())b23BOpenPlaybackQueue(page-1)};
+  $('#b23QueueNext').onclick=()=>{if(active())b23BOpenPlaybackQueue(page+1)};
+  if(!keys.length){host.textContent='Очередь пуста. Добавляй произведения из библиотеки или Discovery.';return}
+  for(const [offset,key] of keys.slice(page*size,(page+1)*size).entries()){
+    const item=b20Item(key),row=document.createElement('div');row.className='b23b-queue-row';
+    const title=document.createElement('b'),meta=document.createElement('small');
+    title.textContent=`${page*size+offset+1}. ${item?.title||'Позиция отсутствует в библиотеке'}`;
+    meta.textContent=item?`${item.type==='S'?'Сериал':'Фильм'} · ${isWatched(item)?'Просмотрено':'Не просмотрено'}`:'Сохранённая позиция очереди';
+    row.append(title,meta);host.append(row);
+    if(!item)continue;
+    const button=document.createElement('button');button.type='button';button.className='small-btn gold';button.textContent=item.type==='S'?'Выбрать серию':'Выбрать источник';row.append(button);
+    const currentItem=()=>{
+      if(!active())return null;
+      if(!b20Read().queue.includes(key)){status.textContent='Очередь изменилась. Открой её заново.';return null}
+      const current=b20Item(key);if(!current)status.textContent='Карточка больше не доступна.';return current;
+    };
+    button.onclick=()=>{const current=currentItem();if(!current)return;const model=libraryDetailModel(current);if(current.type==='S')openPlayerEpisodeSelector(model,{backFn:back});else openPlaybackSourceSetup(playbackTargetFromDetail(model),{backFn:back})};
+    if(item.type==='S'&&!isWatched(item)){
+      const next=b20NextFor(item);if(next.kind==='episode'){
+        const nextButton=document.createElement('button');nextButton.type='button';nextButton.className='small-btn';nextButton.textContent='Следующая непросмотренная: '+episodeCode(next.season,next.episode);row.append(nextButton);
+        nextButton.onclick=()=>{const current=currentItem();if(!current)return;const candidate=b20NextFor(current);if(candidate.kind!=='episode'||candidate.season!==next.season||candidate.episode!==next.episode){status.textContent='Прогресс изменился. Открой очередь заново.';return}const model=libraryDetailModel(current),episodeTitle=b17EpisodeList(current,next.season,next.episode).get(next.episode)||'';openPlaybackSourceSetup(playbackTargetFromDetail(model,{seasonNumber:next.season,episodeNumber:next.episode,episodeTitle}),{backFn:back})};
+      }
+    }
+  }
+}
+function b23BCardFacts(it){
+  const rating=b20Rating(it),favorite=isFav(it),parts=[];
+  if(favorite)parts.push('<span class="b23b-card-tag">Избранное</span>');
+  if(rating!==null)parts.push(`<span class="b23b-card-tag">Моя оценка: ${rating}/10</span>`);
+  return parts.length?`<span class="b23b-card-facts">${parts.join('')}</span>`:'';
+}
+
+// Beta23 C/D: no new hosted operations; preserve all existing routes and shelves.
+function b23CLayout(){const raw=b16Load('watchlist_b23_experience',{});return {preview:raw?.preview!==false,light:raw?.light===true}}
+function b23CApplyLayout(){const v=b23CLayout();document.documentElement.classList.toggle('b23c-light',v.light);const host=$('#b23FocusPreview');if(host)host.hidden=!v.preview;}
+function b23CPreviewItem(card){if(!card)return null;if(card.dataset.id)return byId(card.dataset.id)||null;const key=card.dataset.progressKey,entry=key&&state.playbackProgress?.[key];return entry?b17TargetItem(entry):null}
+function b23CVisibleCards(){return $$('#view-home .carousel .media-card').filter(c=>c.getClientRects().length&&!c.closest('.hidden,[hidden]'))}
+function b23CRefreshPreview(preferred){const host=$('#b23FocusPreview');if(!host)return;b23CApplyLayout();if(host.hidden||currentView!=='home')return;
+ const cards=b23CVisibleCards(),id=host.dataset.itemId;const card=preferred&&cards.includes(preferred)?preferred:cards.find(c=>{const i=b23CPreviewItem(c);return i&&idFor(i)===id})||cards.find(c=>b23CPreviewItem(c));const it=b23CPreviewItem(card);
+ if(!it){host.hidden=true;delete host.dataset.itemId;return}host.dataset.itemId=idFor(it);$('#b23PreviewTitle').textContent=it.title||'Р‘РµР· РЅР°Р·РІР°РЅРёСЏ';
+ const r=b16Rating(ratingOf(it)),personal=b20Rating(it),runtime=b16Duration(it),facts=[it.type==='S'?'РЎРµСЂРёР°Р»':'Р¤РёР»СЊРј',it.year,r===null?'':`${b16Rating(it.tmdb_rating)!==null?'TMDB':'Р РµР№С‚РёРЅРі РєР°С‚Р°Р»РѕРіР°'} ${r.toFixed(1)}`,personal===null?'':`РњРѕСЏ РѕС†РµРЅРєР° ${personal}/10`,runtime===null?'':`${runtime} РјРёРЅ`,...(b16Genres(it).slice(0,3))].filter(Boolean);
+ $('#b23PreviewFacts').textContent=facts.join(' В· ');$('#b23PreviewDesc').textContent=String(it.desc||'РћРїРёСЃР°РЅРёРµ РїРѕРєР° РѕС‚СЃСѓС‚СЃС‚РІСѓРµС‚.').slice(0,420);const next=it.type==='S'?b20NextEpisode(b17SeasonList(it),b23CEpisodeLookup(it)):null;$('#b23PreviewState').textContent=isWatched(it)?'РџСЂРѕСЃРјРѕС‚СЂРµРЅРѕ':next?.kind==='episode'?'РЎР»РµРґСѓСЋС‰Р°СЏ РЅРµРїСЂРѕСЃРјРѕС‚СЂРµРЅРЅР°СЏ: '+episodeCode(next.season,next.episode):next?.kind==='complete'?'Р’СЃРµ РёР·РІРµСЃС‚РЅС‹Рµ СЃРµСЂРёРё РѕС‚РјРµС‡РµРЅС‹':'РќРµ РїСЂРѕСЃРјРѕС‚СЂРµРЅРѕ';
+ // Reuse the already loaded poster on the shelf; never fetch a new artwork URL.
+ const poster=card?.querySelector('.poster');const bg=poster?.style.backgroundImage||'';const art=$('#b23PreviewArt');const showArt=!!bg&&!b23CLayout().light&&window.innerWidth>600;art.style.backgroundImage=showArt?bg:'';art.hidden=!showArt;
+}
+function b23CSetupPreview(){const host=$('#b23FocusPreview'),home=$('#view-home');if(!host||!home)return;
+ const select=e=>{if(currentView!=='home'||tvfixModalOpen())return;const card=e.target.closest?.('.carousel .media-card');if(card)b23CRefreshPreview(card)};home.addEventListener('focusin',select);home.addEventListener('pointerover',e=>{if(e.pointerType==='mouse'&&e.target.closest?.('.media-card')!==e.relatedTarget?.closest?.('.media-card'))select(e)});
+ const live=()=>currentView==='home'&&!tvfixModalOpen()&&byId(host.dataset.itemId||'');
+ $('#b23PreviewOpen').onclick=()=>{const it=live();if(it)openLibraryDetail(idFor(it),{trigger:$('#b23PreviewOpen'),itemKey:'control:b23PreviewOpen',triggerRole:'details'})};
+ $('#b23PreviewActions').onclick=()=>{const it=live();if(it)openRowActions(idFor(it))};b23CRefreshPreview();
+}
+function b23CSetupSettings(){const status=$('#watchlistLayoutStatus');for(const [id,key] of [['b23PreviewEnabled','preview'],['b23LightMode','light']]){const el=document.getElementById(id);if(!el)continue;el.checked=b23CLayout()[key];el.onchange=()=>{const next={...b23CLayout(),[key]:el.checked};if(!b16Save('watchlist_b23_experience',next)){el.checked=b23CLayout()[key];status.textContent='РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ РЅР°СЃС‚СЂРѕР№РєСѓ.';return}b23CApplyLayout();b23CRefreshPreview()}}}
+// Count only known positive numbered episodes. Unknown counts are not treated as complete.
+function b23CSeasonProgress(seasons,watched){const seen=new Set(),rows=[];for(const raw of Array.isArray(seasons)?seasons:[]){const s=Number(raw?.[0]),n=Number(raw?.[1]);if(!Number.isSafeInteger(s)||s<1||seen.has(s))continue;seen.add(s);if(!Number.isSafeInteger(n)||n<1||n>500){rows.push({season:s,total:null,watched:null});continue}let count=0;for(let e=1;e<=n;e++)if(watched(s,e))count++;rows.push({season:s,total:n,watched:count})}return rows.sort((a,b)=>a.season-b.season)}
+// Match Beta22 precedence: explicit direct mark, newest aliased mark, then completed progress.
+function b23CEpisodeLookup(it){const id=idFor(it),marks=state.b17Marks||{},aliases=new Map(Object.keys(state.libraryAliases||{}).filter(from=>canonicalLibraryId(from)===id).map((from,i)=>[from,i])),prior=new Map(),completed=new Set(),key=(s,e)=>`${s}:${e}`;
+ for(const row of Object.values(marks)){if(!row||!aliases.has(row.id)||canonicalLibraryId(row.id)!==id)continue;const k=key(row.season,row.episode),old=prior.get(k);if(!old||row.at>old.at||(row.at===old.at&&aliases.get(row.id)<aliases.get(old.id)))prior.set(k,row)}
+ const ref=tmdbReferenceFor(it),identity=ref?`tmdb:tv:${ref.id}`:`library:${id}`;for(const p of Object.values(state.playbackProgress||{}))if(p.kind==='episode'&&p.completed&&(p.libraryId===id||p.identityKey===identity))completed.add(key(p.seasonNumber,p.episodeNumber));
+ return (s,e)=>{const direct=marks[b17Key(id,s,e)],old=prior.get(key(s,e));return direct?direct.watched:old?old.watched:completed.has(key(s,e))};
+}
+function b23CDetailProgress(it){if(!it||it.type!=='S')return '';const rows=b23CSeasonProgress(b17SeasonList(it),b23CEpisodeLookup(it));if(!rows.length)return '';const known=rows.filter(x=>x.total!==null),total=known.reduce((n,x)=>n+x.total,0),watched=known.reduce((n,x)=>n+x.watched,0);if(!total)return '<p class="detail-viewing-note">Р§РёСЃР»Рѕ СЃРµСЂРёР№ РїРѕРєР° РЅРµРёР·РІРµСЃС‚РЅРѕ.</p>';return `<div class="b23c-series-progress"><b>РћС‚РјРµС‡РµРЅРѕ ${watched} РёР· ${total} РёР·РІРµСЃС‚РЅС‹С… СЃРµСЂРёР№</b>${known.length!==rows.length?'<small>Р§Р°СЃС‚СЊ СЃРµР·РѕРЅРѕРІ Р±РµР· РґР°РЅРЅС‹С… Рѕ С‡РёСЃР»Рµ СЃРµСЂРёР№.</small>':''}<progress max="${total}" value="${watched}" aria-label="РћС‚РјРµС‡РµРЅРѕ ${watched} РёР· ${total} РёР·РІРµСЃС‚РЅС‹С… СЃРµСЂРёР№"></progress><details><summary>РџРѕ СЃРµР·РѕРЅР°Рј</summary>${rows.map(x=>`<div>РЎРµР·РѕРЅ ${x.season}: ${x.total===null?'С‡РёСЃР»Рѕ СЃРµСЂРёР№ РЅРµРёР·РІРµСЃС‚РЅРѕ':`${x.watched} / ${x.total}`}</div>`).join('')}</details></div>`}
+// Page-local filters only: do not advertise global catalogue sorting or send preferences to TMDB.
+function b23DFilterRanked(rows,{rating=0,sort='rank',hidden=new Set(),previous=new Set()}={}){return rows.filter(r=>!hidden.has(r.key)&&!previous.has(r.key)&&(!rating||(Number.isFinite(r.rating)&&r.rating>=rating))).sort((a,b)=>sort==='rating'?(b.rating??-1)-(a.rating??-1)||b.score-a.score:sort==='newest'?(b.year||0)-(a.year||0)||b.score-a.score:sort==='title'?a.title.localeCompare(b.title,'ru'):0)}
+function b23DHiddenKey(){return 'watchlist_b23_external_hidden:'+b16HistoryKey().slice(B16_HISTORY_PREFIX.length)}
+function b23DHidden(){const raw=b16Load(b23DHiddenKey(),[]);return new Set(Array.isArray(raw)?raw.filter(x=>typeof x==='string'&&/^tmdb:(movie|tv):[1-9]\d{0,14}$/.test(x)).slice(0,500):[])}
+function b23DHide(key,owner){if(owner!==organizerOwner()||loadCloudRecoverySession()||!/^tmdb:(movie|tv):[1-9]\d{0,14}$/.test(key))return false;const hidden=b23DHidden();if(hidden.size>=500&&!hidden.has(key))return false;hidden.add(key);return b16Save(b23DHiddenKey(),[...hidden])}
+function b23DResetHidden(owner){return owner===organizerOwner()&&!loadCloudRecoverySession()&&b16Save(b23DHiddenKey(),[])}
+function b23DHideButton(row,key,owner,active,onHide){const button=document.createElement('button');button.type='button';button.className='small-btn';button.textContent='РќРµ РёРЅС‚РµСЂРµСЃСѓРµС‚';const status=document.createElement('small');status.setAttribute('role','status');row.append(button,status);button.onclick=()=>{if(!active()||!row.isConnected)return;if(b23DHide(key,owner)){onHide();const next=row.nextElementSibling?.querySelector('button')||row.previousElementSibling?.querySelector('button')||$('#externalDiscoveryResetHidden')||$('#externalDiscoveryMore');row.remove();if(next)focusTvElement(next)}else status.textContent='РќРµ СѓРґР°Р»РѕСЃСЊ СЃРєСЂС‹С‚СЊ РєР°СЂС‚РѕС‡РєСѓ.'};return row}
+function b23DPreviousKeys(ledger,page){const keys=new Set();for(const [n,rows] of ledger)if(n<page)for(const key of rows)keys.add(key);return keys}
+// In-memory cache bound for settled detail metadata. Never evict in-flight entries here.
+function b23FBoundCache(map,key,value,limit){map.delete(key);map.set(key,value);while(map.size>limit)map.delete(map.keys().next().value);return value}
+
+function b23EFormatPreference(){const v=b16Load('watchlist_b23_source_format','any');return ['mp4','hls','webm'].includes(v)?v:'any'}
+function b23ESetupPreference(){const el=$('#b23SourcePreference');if(!el)return;el.value=b23EFormatPreference();el.onchange=()=>{if(!b16Save('watchlist_b23_source_format',el.value)){el.value=b23EFormatPreference();$('#watchlistLayoutStatus').textContent='РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ РїСЂРµРґРїРѕС‡С‚РµРЅРёРµ РёСЃС‚РѕС‡РЅРёРєР°.'}}}
+
+b23CSetupPreview();
 function updateWatchlistNetworkStatus(){
   const offline=navigator.onLine===false;
   if(offline&&globalSearchState.status==='loading'){clearTimeout(globalSearchState.timer);globalSearchState.request++;globalSearchState.status='error';globalSearchState.error='Глобальный поиск недоступен без интернета. Локальная библиотека работает.';if(currentView==='search')renderSearch()}
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta22-media-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta23-af-candidate-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>
