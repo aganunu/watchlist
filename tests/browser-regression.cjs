@@ -284,6 +284,8 @@ async function main() {
           await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/mp4');
           await page.evaluate(()=>{fixtureSignal('can-play');activePlayerElement().currentTime=55});
           await page.locator('#playerChangeSource').click();await selectSourceTab(page,'online');
+          await page.waitForFunction(()=>document.querySelector('.b24-quality')?.value==='1080p');
+          await page.locator('.b24-quality').selectOption('');
           await page.getByText('Fixture WebM',{exact:true}).click();
           await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.type==='video/webm');
           await page.evaluate(()=>fixtureSignal('can-play'));
