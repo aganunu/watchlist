@@ -118,7 +118,7 @@ jobs:
       - name: Compile the Android shell and run policy tests
         shell: bash
         run: |
-          sdkmanager 'platforms;android-35'
+          test -f "${ANDROID_HOME:?Android SDK missing}/platforms/android-35/android.jar"
           (
             cd android
             bash ./gradlew --no-daemon :app:assembleDebug

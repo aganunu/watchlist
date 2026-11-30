@@ -6,7 +6,7 @@ Beta 22 personalised recommendations require useful local signals and TMDB acces
 
 The release calendar uses the existing TMDB next/last episode fields for up to 24 favourites and therefore omits series without dates or an identity. Unknown or contradictory duplicate IDs require correction first. Hosted SQL compatibility still needs verification before applying the guard.
 
-Hosted authenticated acceptance requires dedicated synthetic accounts. The merged feature set is available for automated acceptance. The public staging site is still on Beta 20.
+Hosted authenticated acceptance requires dedicated synthetic accounts. The merged feature set is available for automated acceptance. Public staging has advanced to Beta 25.2.
 
 The TMDB Discovery Edge quota is per isolate. It does not provide a global project-wide cap and resets when the isolate restarts.
 

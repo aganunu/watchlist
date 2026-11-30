@@ -21,3 +21,5 @@ The current checkpoint is retained during Activity recreation and Retry. Durable
 
 
 `python android/verify_update.py <sdk-build-tools-dir> <trusted-installed.apk> <candidate.apk>` validates the installed signer, package, strictly increasing version and verified candidate SHA-256 before sharing. This is a local update gate.
+
+An isolated API 37 emulator accepted a signed in-place update from Alpha 3 and retained an app-private test marker. Synthetic local MP4 and HLS advanced from 34 and 45 seconds in Media3. Their checkpoints survived a WebView reload.
