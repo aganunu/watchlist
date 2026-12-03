@@ -12,10 +12,17 @@ const redirect = read('v6-beta15.html');
 const manifest = JSON.parse(read('manifest.webmanifest'));
 
 test('canonical shell contains the Beta 15 build marker and valid JavaScript', () => {
-  assert.match(html, /name="watchlist-build"\s+content="beta31-media-experience-1"/);
+  assert.match(html, /name="watchlist-build"\s+content="beta32-connected-media-1"/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'inline application script is present');
   assert.doesNotThrow(() => new Function(script[1]));
+});
+
+test('native TV compatibility hook accepts the staging bundle marker', () => {
+  const marker = read('tools/build_staging.cjs').match(/const MARKER = '([^']+)'/)[1];
+  const tv = read('android/app/src/main/assets/beta27-tv.js');
+  assert.ok(tv.includes("'" + marker + "'"), 'current staging build must activate the native TV compatibility hook');
+  assert.doesNotThrow(() => new Function(tv));
 });
 
 test('manifest keeps the installed PWA identity', () => {
@@ -26,8 +33,8 @@ test('manifest keeps the installed PWA identity', () => {
 });
 
 test('service worker validates the canonical shell before caching it', () => {
-  assert.match(sw, /const CACHE = 'watchlist-beta31-media-experience-1'/);
-  assert.match(sw, /const BUILD_MARKER = 'beta31-media-experience-1'/);
+  assert.match(sw, /const CACHE = 'watchlist-beta32-connected-media-1'/);
+  assert.match(sw, /const BUILD_MARKER = 'beta32-connected-media-1'/);
   assert.match(sw, /responseHasCurrentBuild\(canonical\)/);
   assert.match(sw, /throw new Error\(`Canonical shell is missing build marker/);
   assert.match(sw, /response\.ok && isCanonical && await responseHasCurrentBuild\(response\)/);

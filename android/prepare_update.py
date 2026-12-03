@@ -12,9 +12,13 @@ from verify_update import EXPECTED_PACKAGE, inspect, validate_update
 LIMIT = 95 * 1024 * 1024
 
 
-def prepare(build_tools, installed, candidate, notes_path, output):
-    previous = inspect(installed,build_tools)
-    current = inspect(candidate,build_tools)
+def prepare(build_tools, installed, candidate, notes_path, output, *, public_signer=None):
+    if public_signer is None:
+        previous = inspect(installed, build_tools)
+        current = inspect(candidate, build_tools)
+    else:
+        previous = inspect(installed, build_tools, public_signer)
+        current = inspect(candidate, build_tools, public_signer)
     validate_update(previous,current)
     notes = notes_path.read_text(encoding="utf-8").strip()
     if not notes or len(notes)>8000 or candidate.stat().st_size>LIMIT:
@@ -45,5 +49,8 @@ if __name__ == "__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     for name in ("build_tools","installed","candidate","notes","output"):
         cli.add_argument(name,type=Path)
+    mode=cli.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--public-signer", help="Independently approved release certificate SHA-256")
+    mode.add_argument("--isolated-test", action="store_true", help="Allow local debug-signed test artifacts")
     args=cli.parse_args()
-    print(json.dumps(prepare(args.build_tools,args.installed,args.candidate,args.notes,args.output),ensure_ascii=False))
+    print(json.dumps(prepare(args.build_tools,args.installed,args.candidate,args.notes,args.output,public_signer=args.public_signer),ensure_ascii=False))

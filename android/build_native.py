@@ -71,7 +71,7 @@ def main():
     with ZipFile(apk) as data:
         shell = data.read("assets/native-bundle/index.html")
         source_marker = b'content="' + env["WATCHLIST_STAGING_SOURCE_REF"].encode("ascii") + b'"'
-        if source_marker not in shell or b"beta31-staging-media-1" not in shell or b"owiqnzkavzjqbckstegc" in shell:
+        if source_marker not in shell or b"beta32-staging-media-1" not in shell or b"owiqnzkavzjqbckstegc" in shell:
             raise SystemExit("APK staging marker or source provenance check failed.")
     with apk.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest()

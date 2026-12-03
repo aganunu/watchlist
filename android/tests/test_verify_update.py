@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from verify_update import apk_identity, validate_update
+from verify_update import apk_identity, validate_update, validate_public_signer
 
 
 class UpdatePolicy(unittest.TestCase):
@@ -21,3 +21,16 @@ class UpdatePolicy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_update(installed, (version, "candidate", signer * 64))
         validate_update(installed, (29001, "candidate", "1" * 64))
+
+
+    def test_public_channel_requires_approved_non_debug_certificate(self):
+        digest = "a" * 64
+        identity = (32001, "Beta 32", digest)
+        validate_public_signer(identity, "Signer #1 certificate DN: CN=Watchlist Release", digest)
+        for report, approved in [
+            ("Signer #1 certificate DN: C=US, O=Android, CN=Android Debug", digest),
+            ("Signer #1 certificate DN: CN=Watchlist Release", "b" * 64),
+            ("", digest),
+        ]:
+            with self.assertRaises(ValueError):
+                validate_public_signer(identity, report, approved)

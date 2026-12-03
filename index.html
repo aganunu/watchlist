@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta31-media-experience-1">
-<title>Watchlist Beta 31</title>
+<meta name="watchlist-build" content="beta32-connected-media-1">
+<title>Watchlist Beta 32</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -3119,6 +3119,28 @@ function handlePlayerBackendError(request,error){
   }
   destroyActivePlayerMedia();renderPlayerFailure(error);
 }
+function refreshableOnlineSource(ref){return ref?.kind==='online-provider'&&!!ref.providerEndpoint&&b24Endpoints().includes(ref.providerEndpoint)}
+async function refreshFailedOnlineSource(status){
+  const ref=activePlaybackSourceRef,target=activePlaybackTarget,attempt=playerAttempt,revision=playerRequestToken,owner=organizerOwner();
+  if(!target||!refreshableOnlineSource(ref)||playerSourceRefresh)return;
+  const request=new AbortController();
+  playerSourceRefresh=request;
+  const active=()=>playerSourceRefresh===request&&!request.signal.aborted&&revision===playerRequestToken&&owner===organizerOwner()&&ref===activePlaybackSourceRef&&refreshableOnlineSource(ref);
+  status.textContent='Запрашиваю новую ссылку у каталога…';
+  const refresh=$('#playerRefreshSource');
+  if(refresh)refresh.disabled=true;
+  try{
+    const rows=await B24Online.lookup(ref.providerEndpoint,target,globalThis.fetch,request.signal);
+    if(!active())return;
+    const updated=B24Online.replacement(rows,ref);
+    if(!updated){status.textContent='Прежняя версия недоступна или неоднозначна. Выберите источник заново.';return}
+    await startPlayer(target,{...ref,...updated,provider:ref.provider},attempt?.decision,attempt?.recoveryPosition);
+  }catch(_){
+    if(active())status.textContent='Каталог не ответил. Проверьте подключение и повторите.';
+  }finally{
+    if(playerSourceRefresh===request){playerSourceRefresh=null;if(refresh)refresh.disabled=false}
+  }
+}
 async function refreshFailedHomeSource(status){
   const target=activePlaybackTarget,ref=activePlaybackSourceRef,attempt=playerAttempt,revision=playerRequestToken,owner=organizerOwner(),location=homeEnginePairedUrl;
   if(ref?.kind!=='home-engine'||!target||!location||playerSourceRefresh)return;
@@ -3150,20 +3172,23 @@ async function refreshFailedHomeSource(status){
 }
 function renderPlayerFailure(error){
   const online=activePlaybackSourceRef?.kind==='online-provider';
-  const refresh=activePlaybackSourceRef?.kind==='home-engine'&&!!homeEnginePairedUrl;
+  const homeRefresh=activePlaybackSourceRef?.kind==='home-engine'&&!!homeEnginePairedUrl;
+  const onlineRefresh=refreshableOnlineSource(activePlaybackSourceRef);
+  const refresh=homeRefresh||onlineRefresh;
   renderPlayerState('Не удалось открыть видео',error.message,`<button type="button" class="small-btn gold" id="playerRetry">Повторить</button>${refresh?'<button type="button" class="small-btn" id="playerRefreshSource">Обновить ссылку</button><span id="playerRefreshStatus" role="status"></span>':''}<button type="button" class="small-btn" id="playerPickAgain">Другой источник</button><button type="button" class="small-btn" id="playerFailureBack">Назад</button>`);
   const retry=$('#playerRetry');
-  if(refresh)$('#playerRefreshSource').onclick=()=>refreshFailedHomeSource($('#playerRefreshStatus'));
+  if(refresh)$('#playerRefreshSource').onclick=()=>(onlineRefresh?refreshFailedOnlineSource:refreshFailedHomeSource)($('#playerRefreshStatus'));
   retry.onclick=()=>{
     if(playerSourceRefresh)return;
     if(activePlaybackTarget&&activePlaybackSourceRef){
       const entry=activePlaybackSourceRef.kind==='home-engine'?homeEngineSources.get(activePlaybackSourceRef.sourceId):null;
-      if(refresh&&entry?.expiresAt!=null&&entry.expiresAt<=Date.now()){refreshFailedHomeSource($('#playerRefreshStatus'));return}
+      if(onlineRefresh){refreshFailedOnlineSource($('#playerRefreshStatus'));return}
+      if(homeRefresh&&entry?.expiresAt!=null&&entry.expiresAt<=Date.now()){refreshFailedHomeSource($('#playerRefreshStatus'));return}
       startPlayer(activePlaybackTarget,activePlaybackSourceRef,playerAttempt?.decision,playerAttempt?.recoveryPosition);
     }
   };
   $('#playerPickAgain').onclick=()=>{openPlaybackSourceSetup(activePlaybackTarget);if(online)document.querySelector('.b18-source-tabs [data-mode=online]')?.click()};
-  if(online){$('#playerPickAgain').textContent='Обновить / выбрать источник';if(activePlaybackSourceRef.expiresAt!=null&&activePlaybackSourceRef.expiresAt<=Date.now()){retry.disabled=true;$('#playerPickAgain').focus()}}
+  if(online){$('#playerPickAgain').textContent='Обновить / выбрать источник';if(!onlineRefresh&&activePlaybackSourceRef.expiresAt!=null&&activePlaybackSourceRef.expiresAt<=Date.now()){retry.disabled=true;$('#playerPickAgain').focus()}}
   $('#playerFailureBack').onclick=backFromPlayer;
   if(activePlaybackSourceRef?.kind==='torrserver')b252ExternalButton($('#playerFailureBack').parentElement,activePlaybackSourceRef);
   requestAnimationFrame(()=>{if(retry.isConnected&&$('#modalBg').classList.contains('hidden'))(retry.disabled?$('#playerPickAgain'):retry)?.focus()});
@@ -5253,7 +5278,19 @@ const B24Online = (() => {
     if(!payload||payload.version!==1||!same(payload.target,target)||!Array.isArray(payload.sources)||payload.sources.length>maxRows)throw Error('Каталог вернул неподходящий ответ.');
     return payload.sources.map(v=>row(v,provider,now)).filter(Boolean);
   }
-  function merge(rows){const seen=new Set();return rows.filter(r=>{const key=JSON.stringify([r.url,r.format,r.audio,r.quality]);if(seen.has(key))return false;seen.add(key);return true}).slice(0,maxRows)}
+  function merge(rows){
+    const unique=new Map();
+    for(const r of rows){
+      const key=JSON.stringify([r.url,r.format,r.audio,r.quality]),old=unique.get(key);
+      // A reported expiry is a constraint on this URL, even if another provider omitted it.
+      if(!old||(r.expiresAt!=null&&(old.expiresAt==null||r.expiresAt<old.expiresAt)))unique.set(key,r);
+    }
+    return [...unique.values()].slice(0,maxRows);
+  }
+  function replacement(rows,previous,now=Date.now()){
+    const candidates=merge(rows.map(r=>row(r,previous.provider,now)).filter(r=>r&&r.format===previous.format&&r.audio===previous.audio&&r.quality===previous.quality&&r.label===previous.label));
+    return candidates.length===1?candidates[0]:null;
+  }
   function openFilms(t){
     const id=identity(t);if(id?.media!=='movie')return [];
     const films={10378:['BigBuckBunny','Big Buck Bunny',2008,'www.bigbuckbunny.org'],45745:['Sintel','Sintel',2010,'www.sintel.org'],133701:['TearsOfSteel','Tears of Steel',2012,'mango.blender.org']};
@@ -5302,7 +5339,7 @@ const B24Online = (() => {
     return row(r,r.provider,now)?r:null;
   }
   function ordered(rows,preferred){return [...rows].sort((a,b)=>Number(b.format===preferred)-Number(a.format===preferred))}
-  return Object.freeze({identity,same,endpoint,endpoints,row,normalize,merge,openFilms,lookup,lookupAll,ordered,autoCandidate});
+  return Object.freeze({identity,same,endpoint,endpoints,row,normalize,merge,openFilms,lookup,lookupAll,ordered,autoCandidate,replacement});
 })();
 
 // Beta 24 I/J: device-local catalog management, explicit diagnostics and variant filters.
@@ -6303,7 +6340,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta31-media-experience-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta32-connected-media-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

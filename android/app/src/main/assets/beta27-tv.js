@@ -4,7 +4,7 @@
   'use strict';
   if (window.__watchlist27Installed) return 'already installed';
   const build = document.querySelector('meta[name="watchlist-build"]')?.content;
-  if (!['beta252-staging-playback-1','beta29-staging-native-1','beta30-staging-playback-1','beta31-staging-media-1'].includes(build) || typeof tvNavigationCandidates !== 'function' ||
+  if (!['beta252-staging-playback-1','beta29-staging-native-1','beta30-staging-playback-1','beta31-staging-media-1','beta32-staging-media-1'].includes(build) || typeof tvNavigationCandidates !== 'function' ||
       typeof handleTvDirection !== 'function' || typeof rc7ApplyInput !== 'function' ||
       typeof rc5OpenKeyboard !== 'function' || typeof rc6ViewportLayout !== 'function' ||
       typeof playbackSafeUrl !== 'function' || typeof rc5InstallKeyboardButtons !== 'function' ||

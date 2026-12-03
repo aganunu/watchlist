@@ -47,3 +47,15 @@ test('provider progress yields a usable variant before the last catalogue return
   release();
   assert.equal((await all).rows.length,2);
 });
+
+test('duplicate signed URL keeps the shortest explicitly declared lifetime',()=>{
+  const rows=[{...src,expiresAt:null},{...src,expiresAt:500},{...src,expiresAt:200}];
+  for(const order of [rows,[...rows].reverse()])assert.equal(B.merge(order)[0].expiresAt,200);
+});
+test('refresh accepts one current copy of the exact variant and refuses ambiguity',()=>{
+  const previous={...src,provider:'test',expiresAt:100};
+  const renewed={...src,url:'https://video.example/new.mp4?expires=2000',expiresAt:2000};
+  assert.equal(B.replacement([previous,renewed],previous,101)?.url,renewed.url);
+  assert.equal(B.replacement([{...renewed,audio:'Другой'}],previous,101),null);
+  assert.equal(B.replacement([renewed,{...renewed,url:'https://video.example/other.mp4'}],previous,101),null);
+});

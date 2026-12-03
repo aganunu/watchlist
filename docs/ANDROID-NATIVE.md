@@ -1,6 +1,6 @@
 # Android Native staging
 
-Beta 31 adds a native staging updater. The exact metadata route is `/watchlist-staging/updates/android-staging.json`. `python android/prepare_update.py <build-tools> <installed.apk> <candidate.apk> <changelog.txt> <output-dir>` produces the manifest and the versioned APK for that directory. The updater checks bounds, digest, package, signer and increasing version, then grants the system installer read access to the single verified file.
+Beta 31 adds a native staging updater. The exact metadata route is `/watchlist-staging/updates/android-staging.json`. `python android/prepare_update.py <build-tools> <installed.apk> <candidate.apk> <changelog.txt> <output-dir> --isolated-test` produces the manifest and the versioned APK for that directory. The updater checks bounds, digest, package, signer and increasing version, then grants the system installer read access to the single verified file.
 
 Beta 30 adds a bounded app-private journal with a five-second write cadence during playback plus flushes on pause, seek, background and completion. Records survive process death and WebView reload and are acknowledged only after the canonical state accepts them or already contains a newer position. The queue holds up to 48 sessions for seven days. Local and signed-in profiles are handled independently. Media URLs and authentication material are excluded.
 
