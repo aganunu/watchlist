@@ -46,8 +46,8 @@ test('Android native backup hands off only selected backup formats by a single-u
   assert.equal(api.watchlistNativeReadBackup(id,0),null);
 });
 
-test('staging rewrites browser storage without renaming either remote RPC', () => {
-  const {buildStaging}=require('../tools/build_staging.cjs');
+test('staging rewrites only approved storage identifiers and preserves every API path', () => {
+  const {buildStaging,isolateStorageKeys}=require('../tools/build_staging.cjs');
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'watchlist-native-rpc-'));
   try{
     buildStaging(dir,'sb_publishable_isolated_fixture','',{native:true});
@@ -56,6 +56,13 @@ test('staging rewrites browser storage without renaming either remote RPC', () =
     assert.match(bundled,/\/rest\/v1\/rpc\/watchlist_remote_control/);
     assert.doesNotMatch(bundled,/\/rpc\/watchlist_staging_remote_/);
     assert.match(bundled,/watchlist_staging_b34_provider_preferences/);
+    const paths=text=>[...new Set(text.match(/\/rest\/v1\/[a-z0-9_/]+/g))].sort();
+    assert.deepEqual(paths(bundled),paths(html));
+    assert.equal(isolateStorageKeys("'watchlist_remote_media' 'watchlist_state' 'watchlist_unknown'"),"'watchlist_remote_media' 'watchlist_state' 'watchlist_unknown'");
+    assert.equal(isolateStorageKeys("'watchlist_v3' 'watchlist_b16_search_history:'"),"'watchlist_staging_v3' 'watchlist_staging_b16_search_history:'");
+    for(const marker of ['watchlistNativeRemoteStep','watchlistNativeOffer','watchlistNativeExportBackup','online-provider','home-engine','torrserver']){
+      assert.ok(bundled.includes(marker),marker+' remains unchanged in the native bundle');
+    }
   }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
 
