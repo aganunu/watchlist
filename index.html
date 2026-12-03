@@ -2264,7 +2264,7 @@ window.watchlistNativeRemoteStep=(snapshot,receipt)=>{
   const active=()=>nativeRemoteCurrent(link)&&!link.abort.signal.aborted&&deviceRemote===session&&deviceRemoteOwner()===session?.owner&&
     !session?.abort.signal.aborted&&session?.role==='tv'&&session.status==='approved'&&Date.now()<session.expires;
   if(!active()||navigator.onLine===false)return null;
-  const command=link.command;link.command=null;
+  const command=link.command?.until>Date.now()?link.command:null;link.command=null;
   if(!link.busy&&!link.unsupported&&(!command||receipt)){
     link.busy=true;
     const stop=()=>link.abort.abort();
