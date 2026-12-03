@@ -18,6 +18,13 @@ test('canonical shell contains the Beta 15 build marker and valid JavaScript', (
   assert.doesNotThrow(() => new Function(script[1]));
 });
 
+test('native TV compatibility hook accepts the staging bundle marker', () => {
+  const marker = read('tools/build_staging.cjs').match(/const MARKER = '([^']+)'/)[1];
+  const tv = read('android/app/src/main/assets/beta27-tv.js');
+  assert.ok(tv.includes("'" + marker + "'"), 'current staging build must activate the native TV compatibility hook');
+  assert.doesNotThrow(() => new Function(tv));
+});
+
 test('manifest keeps the installed PWA identity', () => {
   assert.equal(manifest.id, './?appv=563');
   assert.equal(manifest.start_url, './?appv=563');
