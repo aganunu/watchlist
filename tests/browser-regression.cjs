@@ -370,7 +370,10 @@ async function main() {
           openPlaybackSourceSetup(fixtureEpisode);
         });
         await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('/part0.mp4'));
-        await page.evaluate(()=>fixtureSignal('can-play'));
+        await page.evaluate(()=>{
+          activePlayerElement().play=function(){this.paused=false;return Promise.resolve()};
+          fixtureSignal('can-play');
+        });
         assert.equal(await page.evaluate(()=>activePlayerElement().paused),false);
         variantCount=2;
         await page.evaluate(()=>{backFromPlayer();openPlaybackSourceSetup(fixtureEpisode)});
@@ -665,6 +668,31 @@ async function main() {
         await Promise.all([tv.close(),phone.close()]);
         await db.close();
       }
+    });
+
+    await run('native Retry requests the catalog again and reopens Media3 at its checkpoint',async()=>{
+      const app=await playerApp();
+      const {page}=app;
+      try{
+        await page.route('https://catalog.example.test/**',route=>route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},json:{
+          version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},
+          sources:[{format:'mp4',audio:'Original',label:'Version A',url:'https://media.example.test/renewed.mp4'}]
+        }}));
+        await page.evaluate(async()=>{
+          b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);
+          window.fixtureNativeOffers=[];
+          window.watchlistNativeOffer=(payload,reply)=>{fixtureNativeOffers.push(payload);window.fixtureRetryReply=reply;return true};
+          await startPlayer(fixtureEpisode,{kind:'online-provider',targetKey:playbackProgressKey(fixtureEpisode),format:'mp4',audio:'Original',quality:'',label:'Version A',
+            provider:'fixture',providerEndpoint:'https://catalog.example.test/sources',url:'https://media.example.test/original.mp4'});
+          if(fixtureNativeOffers[0]?.refreshOnRetry!==true)throw Error('catalog retry is not enabled');
+          await fixtureRetryReply({ready:true,positionMs:51000,durationMs:120000,episodeAction:'refresh'});
+        });
+        const offers=await page.evaluate(()=>fixtureNativeOffers);
+        assert.equal(offers.length,2);
+        assert.equal(offers[1].positionMs,51000);
+        assert.match(offers[1].url,/renewed[.]mp4$/);
+        assert.deepEqual(offers[0].target,offers[1].target);
+      }finally{await app.close()}
     });
 
     await run('native polling isolates its session and reports execution instead of delivery',async()=>{
