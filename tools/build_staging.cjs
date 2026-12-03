@@ -6,9 +6,26 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const URL = 'https://wrzzovcutvugibduwwjm.supabase.co';
 const APP_URL = 'https://aganunu.github.io/watchlist-staging/';
-const MARKER = 'beta33-staging-platform-1';
+const MARKER = 'beta34-staging-control-1';
 const FILES = ['icon-180.png','icon-512.png','qrcode-generator-1.4.4.js','v6-beta15.html'];
 const read = file => fs.readFileSync(path.join(ROOT,file),'utf8');
+
+const STORAGE_KEYS=new Set([
+  'watchlist_v3','watchlist_v3_import_undo','watchlist_tmdb_key','watchlist_device_id',
+  'watchlist_supabase_session','watchlist_supabase_sync','watchlist_supabase_pull_undo',
+  'watchlist_supabase_conflict','watchlist_supabase_sync_lease','watchlist_supabase_recovery_session',
+  'watchlist_native_reset_v1','watchlist_search_keyboard','watchlist_theme','watchlist_visual_layout',
+  'watchlist_b16_shelves','watchlist_b16_search_history:','watchlist_b18_filters',
+  'watchlist_b19_collections:','watchlist_b20:','watchlist_b23_auto_next','watchlist_b23_experience',
+  'watchlist_b23_external_hidden:','watchlist_b23_source_format','watchlist_b24_provider_endpoint',
+  'watchlist_online_filters_v1','watchlist_b25_torrserver','watchlist_b25_profiles',
+  'watchlist_b252_player_mode','watchlist_b34_provider_preferences','watchlist_trusted_receiver_v1:',
+]);
+
+function isolateStorageKeys(html){
+  return html.replace(/'(?<key>watchlist_[a-z0-9_]+:?)'/g,(literal,key)=>
+    STORAGE_KEYS.has(key)?"'watchlist_staging_"+key.slice('watchlist_'.length)+"'":literal);
+}
 
 function buildStaging(output, key, sourceRef = '', {native = false} = {}) {
   if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key || '')) throw new Error('Set WATCHLIST_STAGING_PUBLISHABLE_KEY.');
@@ -19,12 +36,11 @@ function buildStaging(output, key, sourceRef = '', {native = false} = {}) {
   }
   const marker = read('index.html').match(/name="watchlist-build" content="([^"]+)"/)?.[1];
   if (!marker) throw new Error('Could not identify source build marker.');
-  let html = read('index.html')
+  let html = isolateStorageKeys(read('index.html'))
     .replace(marker,MARKER)
     .replace(/const BASE_URLS=\[[\s\S]*?\];/,"const BASE_URLS=[new URL('./staging-base.js',location.href).href];")
     .replace(/const SUPABASE_URL='[^']+',SUPABASE_KEY='[^']+';/,`const SUPABASE_URL='${URL}',SUPABASE_KEY='${key}';`)
     .replace(/CLOUD_RECOVERY_REDIRECT='[^']+'/,`CLOUD_RECOVERY_REDIRECT='${APP_URL}'`)
-    .replace(/'watchlist_(?!staging_)(?=[a-z])/g,"'watchlist_staging_")
     .replaceAll("sw.js?v="+marker,"sw.js?v="+MARKER)
     .replace('<head>','<head>\n<meta name="robots" content="noindex, nofollow">'+
       (sourceRef?`\n<meta name="watchlist-source-ref" content="${sourceRef}">`:''))
@@ -59,4 +75,4 @@ if (require.main === module) {
   if (!process.argv[2]) throw new Error('Usage: node tools/build_staging.cjs <empty output dir>');
   buildStaging(process.argv[2],process.env.WATCHLIST_STAGING_PUBLISHABLE_KEY,process.env.WATCHLIST_STAGING_SOURCE_REF,{native:process.argv[3]==='--native'});
 }
-module.exports = {buildStaging};
+module.exports = {buildStaging,isolateStorageKeys};

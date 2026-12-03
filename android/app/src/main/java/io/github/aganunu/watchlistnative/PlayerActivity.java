@@ -30,6 +30,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.common.TrackSelectionOverride;
+import org.json.JSONObject;
+import org.json.JSONException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 
@@ -50,7 +52,12 @@ public final class PlayerActivity extends Activity {
     private PlaybackJournal playbackJournal;
     private org.json.JSONObject journalTarget;
     private String journalSession;
-    private String mediaTitle, mediaLabel;
+    private String mediaTitle, mediaLabel, playbackId;
+    private boolean remoteActive, remoteBusy;
+    private int remoteEpoch, remoteSeq, awaitingPlay, terminalSequence;
+    private long playDeadline;
+    private JSONObject remoteReceipt;
+
     private boolean playWhenReady=true, failed;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){@Override public void run(){
@@ -61,6 +68,7 @@ public final class PlayerActivity extends Activity {
             long seconds=Math.max(0,player.getBufferedPosition()-player.getCurrentPosition())/1000;
             status.setText("Media3 · подготовка видео · буфер плеера: "+seconds+" с");status.setVisibility(View.VISIBLE);updateOverlay();
         }
+        pollPlaybackRemote();
         handler.postDelayed(this,1000);
     }};
     @Override protected void onCreate(Bundle state){
@@ -76,6 +84,7 @@ public final class PlayerActivity extends Activity {
         position = Math.max(0,getIntent().getLongExtra("positionMs",0));
         playbackJournal=new PlaybackJournal(this);
         journalSession=getIntent().getStringExtra("checkpointSession");
+        playbackId=getIntent().getStringExtra("playbackId");
         try{
             String raw=getIntent().getStringExtra("checkpoint");
             if(raw!=null)journalTarget=PlaybackJournal.request(new org.json.JSONObject(raw));
@@ -95,7 +104,10 @@ public final class PlayerActivity extends Activity {
         top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setBackgroundColor(0xB010151A);
         back=new Button(this);back.setText("Назад");back.setOnClickListener(v->finishWithProgress());top.addView(back);
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setText("Media3 · подключение");status.setPadding(12,0,12,0);top.addView(status,new LinearLayout.LayoutParams(0,-2,1));
-        retry=new Button(this);retry.setText("Повторить");retry.setVisibility(View.GONE);retry.setOnClickListener(v->{release();initialize();});top.addView(retry);
+        retry=new Button(this);retry.setText("Повторить");retry.setVisibility(View.GONE);retry.setOnClickListener(v->{
+            if(getIntent().getBooleanExtra("refreshOnRetry",false)){finishPlayback(false,"refresh");return;}
+            release();initialize();
+        });top.addView(retry);
         webFallback=new Button(this);webFallback.setText("Веб-плеер");webFallback.setVisibility(View.GONE);
         webFallback.setOnClickListener(v->finishPlayback(true));top.addView(webFallback);
         previousEpisode=new Button(this);previousEpisode.setText("← Серия");previousEpisode.setContentDescription("Предыдущая серия");
@@ -326,6 +338,73 @@ public final class PlayerActivity extends Activity {
         handler.removeCallbacks(tick);
         if(player!=null){checkpoint(false);playWhenReady=player.getPlayWhenReady();view.setPlayer(null);player.release();player=null;}
     }
+    private void setReceipt(int seq,boolean applied){
+        try{remoteReceipt=new JSONObject().put("seq",seq).put("result",applied?"applied":"rejected");}
+        catch(JSONException ignored){}
+    }
+    private void pollPlaybackRemote(){
+        if(!remoteActive||playbackId==null||remoteBusy||player==null||returning)return;
+        long elapsed=android.os.SystemClock.elapsedRealtime();
+        if(awaitingPlay>0&&(player.isPlaying()||failed||elapsed>=playDeadline)){
+            setReceipt(awaitingPlay,player.isPlaying());awaitingPlay=0;
+        }
+        try{
+            JSONObject snapshot=new JSONObject().put("ready",awaitingPlay==0).put("playing",player.isPlaying())
+                .put("buffering",player.getPlaybackState()==Player.STATE_BUFFERING)
+                .put("position",Math.max(0,player.getCurrentPosition())/1000)
+                .put("duration",player.getDuration()>0?player.getDuration()/1000:JSONObject.NULL);
+            if(mediaTitle!=null)snapshot.put("title",mediaTitle.substring(0,Math.min(96,mediaTitle.length())));
+            JSONObject target=journalTarget==null?null:journalTarget.optJSONObject("target");
+            if(target!=null&&"episode".equals(target.optString("kind"))){
+                snapshot.put("season",target.optInt("seasonNumber")).put("episode",target.optInt("episodeNumber"));
+            }
+            int epoch=remoteEpoch;
+            JSONObject receipt=remoteReceipt;remoteReceipt=null;remoteBusy=true;
+            MainActivity.exchangePlaybackRemote(playbackId,snapshot,receipt,command->{
+                if(epoch!=remoteEpoch)return;
+                remoteBusy=false;
+                if(remoteActive&&command!=null)applyRemoteCommand(command);
+            });
+        }catch(JSONException ignored){}
+    }
+    private void applyRemoteCommand(JSONObject command){
+        int seq=command.optInt("seq");
+        if(seq<=remoteSeq||returning||player==null)return;
+        remoteSeq=seq;
+        boolean applied=false;
+        String action=command.optString("name");
+        if(command.optLong("until")<System.currentTimeMillis()){setReceipt(seq,false);return;}
+        switch(action){
+            case "play":
+                if(!failed&&player.getPlaybackState()!=Player.STATE_ENDED){
+                    player.play();
+                    awaitingPlay=seq;playDeadline=android.os.SystemClock.elapsedRealtime()+3500;
+                    return;
+                }
+                break;
+            case "pause":
+                player.pause();applied=!player.isPlaying()&&!player.getPlayWhenReady();break;
+            case "seek": case "rewind": case "forward":
+                long duration=player.getDuration();
+                if(!failed&&duration>0&&player.isCurrentMediaItemSeekable()){
+                    int seconds=command.optInt("seconds",-1);
+                    long requested="seek".equals(action)?1000L*seconds:player.getCurrentPosition()+("rewind".equals(action)?-5000:5000);
+                    if(!"seek".equals(action)||seconds>=0&&seconds<=999999){
+                        long at=Math.min(duration,Math.max(0,requested));
+                        player.seekTo(at);
+                        applied=Math.abs(player.getCurrentPosition()-at)<=1500;
+                    }
+                }
+                break;
+            case "stop": case "next": case "previous":
+                if("stop".equals(action)||"next".equals(action)&&hasNext||"previous".equals(action)&&hasPrevious){
+                    terminalSequence=seq;finishPlayback(false,"stop".equals(action)?null:action);return;
+                }
+                break;
+            default: break;
+        }
+        setReceipt(seq,applied);
+    }
     private void checkpoint(boolean deliberateSeek){
         if(!ready||player==null||failed)return;
         long duration=player.getDuration(), time=player.getCurrentPosition();
@@ -347,13 +426,14 @@ public final class PlayerActivity extends Activity {
         checkpoint(false);
         writeJournal(true);
         Intent result=new Intent().putExtra("positionMs",position).putExtra("durationMs",lastDuration)
-            .putExtra("ready",ready).putExtra("ended",ended).putExtra("journaled",journaled).putExtra("fallback",fallback).putExtra("episodeAction",episodeAction);
+            .putExtra("receiptSeq",terminalSequence).putExtra("ready",ready).putExtra("ended",ended).putExtra("journaled",journaled).putExtra("fallback",fallback).putExtra("episodeAction",episodeAction);
         setResult(RESULT_OK,result);
         finish();
     }
     @Override public void onBackPressed(){finishWithProgress();}
     @Override protected void onStart(){super.onStart();initialize();}
-    @Override protected void onPause(){checkpoint(false);writeJournal(true);super.onPause();}
+    @Override protected void onResume(){super.onResume();remoteActive=true;}
+    @Override protected void onPause(){remoteActive=false;remoteBusy=false;remoteEpoch++;awaitingPlay=0;remoteReceipt=null;checkpoint(false);writeJournal(true);super.onPause();}
     @Override protected void onStop(){release();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);checkpoint(false);out.putLong("position",position);out.putBoolean("playWhenReady",player==null?playWhenReady:player.getPlayWhenReady());out.putBoolean("ready",ready);out.putBoolean("ended",ended);out.putLong("duration",lastDuration);out.putBoolean("deliberate",deliberate);out.putBoolean("journaled",journaled);}
     @Override protected void onDestroy(){release();super.onDestroy();}

@@ -26,3 +26,7 @@ The Organizer tombstones protect upgraded clients using CAS and stable record ID
 ## Beta 33 integration
 
 Beta 33: Android Debug cannot be published as a trusted update channel. Native remote execution, real media servers and hosted backend acceptance remain open.
+
+## Beta 34 integration
+
+Beta 34: native remote requires the new staging RPC. Trusted devices and title requests require the companion registry migration on the same backend. A receiver that is playing natively does not accept incoming titles until it is available again.

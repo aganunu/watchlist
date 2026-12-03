@@ -42,3 +42,7 @@ Perform production rollout only after the separate release approval described in
 ## Beta 33 integration
 
 Beta 33: verify backup and import on a clean emulator, then on one physical acceptance build check source navigation, track preferences and the installer flow once a release signer is approved.
+
+## Beta 34 integration
+
+After isolated migration tests, pair a phone on a TV, verify actual play/pause/seek during Media3, revoke access, and retry an expired catalog URL.

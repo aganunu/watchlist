@@ -56,3 +56,7 @@
 ## Beta 33 integration
 
 Beta 33: connected-source chooser, source management, shared URL expiration, Android JSON import/export, release signing and Media3 subtitle preferences.
+
+## Beta 34 integration
+
+Beta 34 adds Media3 remote commands with a separate receiver receipt, catalog-aware native Retry and opt-in single-source opening.

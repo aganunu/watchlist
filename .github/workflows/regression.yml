@@ -64,6 +64,9 @@ jobs:
       - name: Static, server and browser regression tests
         run: npm test
 
+      - name: Jellyfin bridge regressions
+        run: python -B -m unittest discover -s integrations/jellyfin -p test_jellyfin_bridge.py
+
   pairing-postgrest:
     runs-on: ubuntu-latest
     timeout-minutes: 6
@@ -87,6 +90,8 @@ jobs:
           sql < supabase/migrations/20261129101501_home_engine_device_invites.sql
           sql < supabase/migrations/20261129102820_home_engine_receiver_pairing.sql
           sql < supabase/migrations/20261130123000_device_remote_control.sql
+          sql < supabase/migrations/20261203135047_native_remote_receipts.sql
+          sql < supabase/migrations/20261203142244_trusted_devices_and_casts.sql
           sql <<'SQL'
           insert into public.watchlist_home_invites (id,owner_id,iv,ciphertext,expires_at,awaiting_sender)
           values (repeat('e',43),'00000000-0000-4000-a000-000000000001',repeat('A',16),repeat('A',22),now()-interval '1 minute',true);
@@ -102,6 +107,7 @@ jobs:
           done
           node --test tests/home-pairing-postgrest.test.cjs
           sql < supabase/maintenance/clear_expired_home_invites.sql
+          sql < supabase/maintenance/clear_expired_trusted_device_sessions.sql
 
   android-native:
     runs-on: ubuntu-latest

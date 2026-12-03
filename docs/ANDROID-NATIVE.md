@@ -35,3 +35,7 @@ Instrumentation builds with :app:assembleDebugAndroidTest. On a disposable emula
 ## Beta 33 integration
 
 For Beta 33 release signing, migration and the source center, see [Beta 33 Media Platform](BETA33-MEDIA-PLATFORM.md).
+
+## Beta 34 integration
+
+The Beta 34 native remote and source retry use the existing WebView bridge. See [Beta 34](BETA34-NATIVE-CONTROL.md) for pairing, receipt semantics and lifecycle.

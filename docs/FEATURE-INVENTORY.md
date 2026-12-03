@@ -51,3 +51,7 @@ To move a synthetic dataset intentionally, use the app's full backup for library
 ## Beta 33 integration
 
 Beta 33: source center, combined local and online discovery, shared URL expiry, Android backup document picker, subtitle language and audio focus.
+
+## Beta 34 integration
+
+Beta 34: scoped Media3 control and telemetry, signed source renewal at retry, provider ordering and automatic single-source selection.

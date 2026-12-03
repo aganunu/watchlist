@@ -12,7 +12,7 @@ const redirect = read('v6-beta15.html');
 const manifest = JSON.parse(read('manifest.webmanifest'));
 
 test('canonical shell contains the Beta 15 build marker and valid JavaScript', () => {
-  assert.match(html, /name="watchlist-build"\s+content="beta33-media-platform-1"/);
+  assert.match(html, /name="watchlist-build"\s+content="beta34-native-control-1"/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'inline application script is present');
   assert.doesNotThrow(() => new Function(script[1]));
@@ -46,6 +46,26 @@ test('Android native backup hands off only selected backup formats by a single-u
   assert.equal(api.watchlistNativeReadBackup(id,0),null);
 });
 
+test('staging rewrites only approved storage identifiers and preserves every API path', () => {
+  const {buildStaging,isolateStorageKeys}=require('../tools/build_staging.cjs');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'watchlist-native-rpc-'));
+  try{
+    buildStaging(dir,'sb_publishable_isolated_fixture','',{native:true});
+    const bundled=fs.readFileSync(path.join(dir,'index.html'),'utf8');
+    assert.match(bundled,/\/rest\/v1\/rpc\/watchlist_remote_media/);
+    assert.match(bundled,/\/rest\/v1\/rpc\/watchlist_remote_control/);
+    assert.doesNotMatch(bundled,/\/rpc\/watchlist_staging_remote_/);
+    assert.match(bundled,/watchlist_staging_b34_provider_preferences/);
+    const paths=text=>[...new Set(text.match(/\/rest\/v1\/[a-z0-9_/]+/g))].sort();
+    assert.deepEqual(paths(bundled),paths(html));
+    assert.equal(isolateStorageKeys("'watchlist_remote_media' 'watchlist_state' 'watchlist_unknown'"),"'watchlist_remote_media' 'watchlist_state' 'watchlist_unknown'");
+    assert.equal(isolateStorageKeys("'watchlist_v3' 'watchlist_b16_search_history:'"),"'watchlist_staging_v3' 'watchlist_staging_b16_search_history:'");
+    for(const marker of ['watchlistNativeRemoteStep','watchlistNativeOffer','watchlistNativeExportBackup','online-provider','home-engine','torrserver']){
+      assert.ok(bundled.includes(marker),marker+' remains unchanged in the native bundle');
+    }
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('manifest keeps the installed PWA identity', () => {
   assert.equal(manifest.id, './?appv=563');
   assert.equal(manifest.start_url, './?appv=563');
@@ -54,8 +74,8 @@ test('manifest keeps the installed PWA identity', () => {
 });
 
 test('service worker validates the canonical shell before caching it', () => {
-  assert.match(sw, /const CACHE = 'watchlist-beta33-media-platform-1'/);
-  assert.match(sw, /const BUILD_MARKER = 'beta33-media-platform-1'/);
+  assert.match(sw, /const CACHE = 'watchlist-beta34-native-control-1'/);
+  assert.match(sw, /const BUILD_MARKER = 'beta34-native-control-1'/);
   assert.match(sw, /responseHasCurrentBuild\(canonical\)/);
   assert.match(sw, /throw new Error\(`Canonical shell is missing build marker/);
   assert.match(sw, /response\.ok && isCanonical && await responseHasCurrentBuild\(response\)/);

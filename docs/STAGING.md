@@ -45,3 +45,7 @@ The build keeps the existing `watchlist_staging_*` keys, including recovery, dev
 On Windows, run `pwsh -File tools/publish_staging.ps1 -StagingCheckout <separate-clean-clone>` to produce a dry build from the exact source commit. After the integration checks pass, add `-Publish`. The script only pushes `main` of the validated staging remote and copies an explicit asset list. It leaves synthetic data fixtures in place. GitHub Pages publishes from that repository as before. Confirm that staging Auth allows its exact root, then verify Pages marker, manifest, app launch and origin separation after deployment.
 
 Read-only hosted checks reached Auth settings and the staging REST gateway. The deployed TMDB Edge Function is active with gateway JWT verification, and the pairing and watchlist ownership policies are present. Authenticated runtime tests against hosted staging still need a designated synthetic account. CI exercises authenticated RLS/CAS and pairing with isolated fixtures.
+
+## Beta 34 integration
+
+Beta 34 uses the native remote receipt migration only after isolated acceptance. The application and APK channel can be updated independently of the website.
