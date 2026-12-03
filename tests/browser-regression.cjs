@@ -670,6 +670,65 @@ async function main() {
       }
     });
 
+
+    await run('phone sends only a film identity; trusted TV approval uses its own HTTPS catalog',async()=>{
+      const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();
+      const user='00000000-0000-4000-a000-000000000001',normalSession=session({...USERS.normal,id:user});
+      const tv=await playerApp({normalSession,autoSync:false}),phone=await openApp({normalSession,autoSync:false,viewport:{width:390,height:844}});
+      try{
+        await db.exec("create role authenticated; create role anon; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$");
+        await db.query('insert into auth.users values ($1)',[user]);
+        for(const file of ['20261130123000_device_remote_control','20261203142244_trusted_devices_and_casts']){
+          await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',file+'.sql'),'utf8'));
+        }
+        await db.exec('set role authenticated');
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]);
+        const sent=[];
+        for(const app of [tv,phone])await app.page.route('**/rest/v1/rpc/watchlist_trusted_devices',async route=>{
+          const {p_action,p_payload}=route.request().postDataJSON();
+          if(p_action==='send')sent.push(p_payload);
+          const {rows}=await db.query('select public.watchlist_trusted_devices($1,$2) as data',[p_action,p_payload]);
+          try{await route.fulfill({json:rows[0].data})}catch(error){if(!/abort|closed/i.test(error.message))throw error}
+        });
+        for(const app of [tv,phone])await app.page.evaluate(()=>{
+          getTmdbDetailsCached=async()=>({id:777,title:'Фильм из тестового каталога',release_date:'2020-01-01',genres:[]});
+        });
+        await tv.page.evaluate(()=>{
+          window.fixtureOffers=[];
+          window.watchlistNativeOffer=(payload)=>{window.fixtureOffers.push(payload);return true};
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:'movie|tmdb:movie:777',format:'mp4',url:'https://media.example.test/living-room.mp4'}]}));
+        });
+        await tv.page.evaluate(()=>showView('profile'));
+        await tv.page.locator('#profileTrustedDevices').click();
+        await tv.page.locator('#trustedDeviceName').fill('Гостиная');
+        await tv.page.locator('#trustedDeviceRegister').click();
+        await tv.page.getByRole('button',{name:'Отозвать доверие: Гостиная'}).waitFor();
+        await tv.page.locator('#modal .close').click();
+        await tv.page.waitForFunction(()=>!tvfixModalOpen());
+        await phone.page.evaluate(()=>openTmdbDetail('movie',777));
+        await phone.page.locator('#detailTrustedCast').click();
+        const room=phone.page.getByRole('button',{name:'Гостиная',exact:true});
+        for(let tries=0;tries<5&&!await room.isVisible();tries++){
+          await new Promise(resolve=>setTimeout(resolve,1000));
+          await phone.page.locator('#trustedCastReload').click();
+        }
+        await room.click();
+        await tv.page.locator('#trustedCastAccept').waitFor();
+        assert.equal(await tv.page.evaluate(()=>fixtureOffers.length),0);
+        await tv.page.locator('#trustedCastAccept').click();
+        await tv.page.waitForFunction(()=>fixtureOffers.length===1);
+        const offer=await tv.page.evaluate(()=>fixtureOffers[0]);
+        assert.equal(offer.url,'https://media.example.test/living-room.mp4');
+        assert.deepEqual(Object.keys(sent[0]).sort(),['id','mediaType','tmdbId']);
+        assert.equal(sent[0].tmdbId,777);
+        await phone.page.getByText('Запрос подтверждён. Поиск видео выполняется на телевизоре.').waitFor();
+        assert.equal(await tv.page.evaluate(()=>{
+          const key=localTrustedReceiver(deviceRemoteOwner()).key;
+          return JSON.stringify(cloudPayload()).includes(key)||JSON.stringify(makeFullBackup()).includes(key);
+        }),false);
+      }finally{await Promise.all([tv.close(),phone.close()]);await db.close()}
+    });
+
     await run('native Retry requests the catalog again and reopens Media3 at its checkpoint',async()=>{
       const app=await playerApp();
       const {page}=app;

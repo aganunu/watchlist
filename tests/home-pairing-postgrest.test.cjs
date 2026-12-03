@@ -79,3 +79,29 @@ test('isolated PostgREST approves one phone and consumes a command in exactly on
   assert.equal((await rpc(alice,'revoke_own',{id:tv.id})).status,'revoked');
   assert.equal((await rpc(alice,'status',sender)).status,'unavailable');
 });
+
+test('isolated PostgREST allows exactly one cast and one explicit TV decision',async()=>{
+  async function rpc(user,action,payload={}){
+    const response=await fetch(new URL('/rpc/watchlist_trusted_devices',url),{
+      method:'POST',headers:{'Content-Type':'application/json',...(user?{Authorization:'Bearer '+jwt(user)}:{})},
+      body:JSON.stringify({p_action:action,p_payload:payload}), signal:AbortSignal.timeout(5000)
+    });
+    const result=await response.json();
+    assert.equal(response.status,user?200:401,JSON.stringify(result));
+    return result;
+  }
+  await rpc(null,'list');
+  const {id,key}=await rpc(alice,'register',{name:'Integration TV',kind:'tv'});
+  await rpc(alice,'poll',{id,key,ready:true});
+  const target={id,mediaType:'movie',tmdbId:10378};
+  assert.equal((await rpc(bob,'send',target)).status,'unavailable');
+  const sends=await Promise.all([rpc(alice,'send',target),rpc(alice,'send',target)]);
+  assert.deepEqual(sends.map(row=>row.status).sort(),['busy','pending']);
+  const request=sends.find(row=>row.request).request;
+  const offer=(await rpc(alice,'poll',{id,key,ready:true})).cast;
+  assert.deepEqual(offer,{request,mediaType:'movie',tmdbId:10378});
+  const decisions=await Promise.all([rpc(alice,'decide',{id,key,request,accept:true}),rpc(alice,'decide',{id,key,request,accept:true})]);
+  assert.deepEqual(decisions.map(row=>row.status).sort(),['accepted','unavailable']);
+  assert.equal((await rpc(alice,'status',{id,request})).status,'accepted');
+  assert.equal((await rpc(alice,'revoke',{id})).status,'revoked');
+});

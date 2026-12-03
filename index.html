@@ -395,6 +395,7 @@ html.tvx-frozen body>main,html.tvx-frozen body>.desktop-side,html.tvx-frozen bod
   <div class="profile-card"><b>🎬 Моя библиотека</b><p id="profileListCount" style="color:var(--muted)"></p></div>
   <div class="profile-card sync-card" id="syncCard"></div>
   <div class="profile-grid">
+    <button type="button" class="profile-link" id="profileTrustedDevices">Доверенные устройства <span aria-hidden="true">›</span></button>
     <button type="button" class="profile-link" id="profileDeviceRemote">Пульт для телевизора <span aria-hidden="true">›</span></button>
     <button type="button" class="profile-link" id="profileHomePairing">Подключение домашнего каталога <span aria-hidden="true">›</span></button>
     <button class="profile-link" id="profileAdd"><span>＋ Добавить фильм или сериал</span><span>›</span></button>
@@ -734,8 +735,8 @@ function loadCloudRecoverySession(){
   const raw=sessionStorage.getItem(CLOUD_RECOVERY_SESSION_KEY);let value=null;try{value=JSON.parse(raw||'null')}catch(_){value=null}
   const normalized=normalizeCloudRecoverySession(value);if(!normalized&&raw)sessionStorage.removeItem(CLOUD_RECOVERY_SESSION_KEY);return normalized;
 }
-function storeCloudRecoverySession(value){const normalized=normalizeCloudRecoverySession(value);if(!normalized)throw new Error('Некорректная recovery-сессия');sessionStorage.setItem(CLOUD_RECOVERY_SESSION_KEY,JSON.stringify(normalized));stopCloudAutoSync();renderSyncCard();return normalized}
-function clearCloudRecoverySession(){sessionStorage.removeItem(CLOUD_RECOVERY_SESSION_KEY);renderSyncCard()}
+function storeCloudRecoverySession(value){const normalized=normalizeCloudRecoverySession(value);if(!normalized)throw new Error('Некорректная recovery-сессия');sessionStorage.setItem(CLOUD_RECOVERY_SESSION_KEY,JSON.stringify(normalized));stopCloudAutoSync();if(appRouteReady)refreshTrustedReceiver();renderSyncCard();return normalized}
+function clearCloudRecoverySession(){sessionStorage.removeItem(CLOUD_RECOVERY_SESSION_KEY);if(appRouteReady)refreshTrustedReceiver();renderSyncCard()}
 function authRequest(path,options={}){
   const controller=typeof AbortController==='function'?new AbortController():null;let timeout=0;
   const timeoutPromise=new Promise((_,reject)=>{timeout=setTimeout(()=>{controller?.abort();const error=new Error('Auth request timeout');error.name='AbortError';reject(error)},CLOUD_AUTH_TIMEOUT_MS)});
@@ -1757,6 +1758,10 @@ function renderDetailPageModel(model,{preserveInteraction=false,focusId=''}={}){
     control.onclick=()=>sendDeviceRemoteCommand('open',{mediaType:model.mediaType,tmdbId:Number(model.tmdbId)},message=>{status.textContent=message});
     $('#detailWatch').after(control,status);
   }
+  if(deviceRemoteOwner()&&Number.isSafeInteger(Number(model.tmdbId))&&Number(model.tmdbId)>0){
+    const cast=document.createElement('button');cast.type='button';cast.className='small-btn';cast.id='detailTrustedCast';cast.textContent='Смотреть на телевизоре';
+    cast.onclick=()=>openTrustedCastSelector(model);$('#detailWatch').after(cast);
+  }
   $('#detailPlay').onclick=()=>{
     if(resume?.kind==='episode'){capturePlayerOrigin();openPlaybackSourceSetup(playbackTargetFromDetail(model,resume));return}
     openPlaybackForDetail(model);
@@ -1826,19 +1831,19 @@ async function loadActiveDetail(){
   try{
     const details=await getTmdbDetailsCached(descriptor.mediaType,descriptor.tmdbId);
     if(request!==detailLoadRequest||currentView!=='detail'||detailDescriptorKey(activeDetailDescriptor)!==detailDescriptorKey(descriptor))return;
-    activeDetailDetails=details;renderActiveDetail();requestAnimationFrame(()=>$('#detailTitle')?.focus({preventScroll:true}));
+    activeDetailDetails=details;renderActiveDetail();requestAnimationFrame(()=>{if(!tvfixModalOpen())$('#detailTitle')?.focus({preventScroll:true})});
   }catch(err){
     if(request!==detailLoadRequest||currentView!=='detail'||detailDescriptorKey(activeDetailDescriptor)!==detailDescriptorKey(descriptor))return;
     host.innerHTML=`<div class="detail-page-error"><p>Не удалось загрузить подробности TMDB: ${esc(err.message)}</p><button type="button" class="small-btn gold" id="detailRetry">Повторить</button></div>`;$('#detailRetry').onclick=loadActiveDetail;
   }
 }
 function openDetailPage(descriptor,options={}){
-  captureDetailNavigation(descriptor,options);activeDetailDescriptor=Object.assign({},descriptor);activeDetailRandom=!!options.random;activeDetailDetails=null;activeDetailRevealTonight=!!options.revealTonight;closeModal({route:false});activeProfileRouteSection='';showView('detail',{behavior:'auto',route:options.route!==false});loadActiveDetail();requestAnimationFrame(()=>$('#detailBack')?.focus({preventScroll:true}));
+  captureDetailNavigation(descriptor,options);activeDetailDescriptor=Object.assign({},descriptor);activeDetailRandom=!!options.random;activeDetailDetails=null;activeDetailRevealTonight=!!options.revealTonight;closeModal({route:false});activeProfileRouteSection='';showView('detail',{behavior:'auto',route:options.route!==false});const loading=loadActiveDetail();requestAnimationFrame(()=>$('#detailBack')?.focus({preventScroll:true}));return loading;
 }
 function openLibraryDetail(id,options={}){if(byId(id))openDetailPage({kind:'library',id},options);else openDetails(id,options)}
 function openTmdbDetail(mediaType,tmdbId,options={}){
   const existing=findTmdbLibraryItem(mediaType,tmdbId);
-  if(existing)openDetailPage({kind:'library',id:idFor(existing)},options);else openDetailPage({kind:'tmdb',mediaType:mediaType==='tv'?'tv':'movie',tmdbId:String(tmdbId)},options);
+  if(existing)return openDetailPage({kind:'library',id:idFor(existing)},options);return openDetailPage({kind:'tmdb',mediaType:mediaType==='tv'?'tv':'movie',tmdbId:String(tmdbId)},options);
 }
 function restoreDetailNavigation(snapshot=detailNavState){
   if(!snapshot)return false;detailLoadRequest++;pendingPlayerOrigin=null;activeDetailDescriptor=null;activeDetailDetails=null;activeDetailRandom=false;activeDetailRevealTonight=false;
@@ -2131,7 +2136,7 @@ let homeEngineSources=new Map(),homeEngineSourceSequence=0;
 let homeEnginePairedUrl='',homeEnginePairedAccount='';
 let homePairingAccount='',invalidateHomePairing=null;
 function checkHomeEnginePairingAccount(){
-  if((modalFrames.length||$('#deviceRemotePanel'))&&homePairingAccount!==(cloudSession?.user.id||''))closeModal({force:true,route:false});
+  if((modalFrames.length||$('#deviceRemotePanel,#trustedDevicePanel,#trustedCastSelector,#trustedCastAccept'))&&homePairingAccount!==(cloudSession?.user.id||''))closeModal({force:true,route:false});
   if(homePairingAccount!==(cloudSession?.user.id||''))cancelPlayerSourceRefresh();
   const account=cloudSession?.user.id||'';
   if(homeEnginePairedAccount&&homeEnginePairedAccount!==account){
@@ -2139,7 +2144,7 @@ function checkHomeEnginePairingAccount(){
   }
   if(homePairingAccount!==account){
     if(deviceRemote&&deviceRemote.owner!==account)stopDeviceRemote();
-    homePairingAccount=account;invalidateHomePairing?.();
+    homePairingAccount=account;invalidateHomePairing?.();if(appRouteReady)refreshTrustedReceiver();
   }
 }
 function parseHomeEngineCatalogue(raw){
@@ -2214,11 +2219,194 @@ async function deviceRemoteRpc(action,payload,owner,signal,media=false){
   if(!owner||deviceRemoteOwner()!==owner||signal.aborted)throw new Error('Войдите в тот же аккаунт на телевизоре и телефоне.');
   const auth=await ensureCloudSession({signal});
   if(signal.aborted||!auth||auth.user.id!==owner||deviceRemoteOwner()!==owner)throw new Error('Сессия аккаунта изменилась.');
-  const endpoint=media?'/rest/v1/rpc/watchlist_remote_media':'/rest/v1/rpc/watchlist_remote_control';
+  const endpoint=media==='trusted'?'/rest/v1/rpc/watchlist_trusted_devices':media?'/rest/v1/rpc/watchlist_remote_media':'/rest/v1/rpc/watchlist_remote_control';
   const result=await supabaseJSON(endpoint,{method:'POST',token:auth.access_token,signal,body:{p_action:action,p_payload:payload}});
   if(signal.aborted||deviceRemoteOwner()!==owner)throw new Error('Сессия аккаунта изменилась.');
   return result;
 }
+
+const TRUSTED_RECEIVER_KEY='watchlist_trusted_receiver_v1:';
+let trustedReceiverLoop=null;
+function localTrustedReceiver(owner){
+  const stored=b16Load(TRUSTED_RECEIVER_KEY+owner,null);
+  return owner&&stored?.owner===owner&&REMOTE_SESSION_ID.test(stored.id)&&REMOTE_SESSION_ID.test(stored.key)?stored:null;
+}
+async function trustedDeviceRpc(action,payload,owner,signal){
+  if(signal.aborted)throw new Error('Запрос отменён.');
+  const request=new AbortController(),abort=()=>request.abort();
+  signal.addEventListener('abort',abort,{once:true});
+  const timer=setTimeout(abort,8000);
+  try{return await deviceRemoteRpc(action,payload,owner,request.signal,'trusted')}
+  finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
+}
+function refreshTrustedReceiver(){
+  const owner=deviceRemoteOwner(),receiver=appRouteReady&&!document.hidden&&navigator.onLine&&localTrustedReceiver(owner);
+  if(trustedReceiverLoop&&receiver&&trustedReceiverLoop.owner===owner&&trustedReceiverLoop.id===receiver.id)return;
+  if(trustedReceiverLoop){clearTimeout(trustedReceiverLoop.timer);trustedReceiverLoop.abort.abort();trustedReceiverLoop=null}
+  if(!receiver)return;
+  const loop={id:receiver.id,owner,abort:new AbortController(),timer:null};
+  trustedReceiverLoop=loop;
+  const live=()=>trustedReceiverLoop===loop&&!loop.abort.signal.aborted&&deviceRemoteOwner()===owner;
+  async function poll(){
+    try{
+      const result=await trustedDeviceRpc('poll',{id:receiver.id,key:receiver.key,ready:!tvfixModalOpen()&&currentView!=='player'},owner,loop.abort.signal);
+      if(!live())return;
+      if(result?.status==='unavailable'){
+        const current=localTrustedReceiver(owner);
+        if(current?.id===receiver.id)try{localStorage.removeItem(TRUSTED_RECEIVER_KEY+owner)}catch(_){}
+        if(deviceRemote?.trustedId===receiver.id)stopDeviceRemote();
+        loop.abort.abort();trustedReceiverLoop=null;return;
+      }
+      if(!tvfixModalOpen()&&currentView!=='player'&&REMOTE_SESSION_ID.test(result?.cast?.request||''))if(loop.dismissed!==result.cast.request)openTrustedCastOffer(receiver,result.cast,loop);
+    }catch(_){}
+    finally{if(live())loop.timer=setTimeout(poll,3000)}
+  }
+  poll();
+}
+function openTrustedCastOffer(receiver,offer,loop){
+  const tmdbId=Number(offer.tmdbId);
+  if(!['movie','tv'].includes(offer.mediaType)||!Number.isSafeInteger(tmdbId)||tmdbId<1)return;
+  const owner=receiver.owner,kind=offer.mediaType==='tv'?'сериал':'фильм';
+  openModal(`<h2>Запрос на просмотр</h2><p>Устройство вашего аккаунта предлагает открыть ${kind} (TMDB ${tmdbId}).</p><div class="b16-actions"><button type="button" class="small-btn gold" id="trustedCastAccept">Открыть на этом устройстве</button><button type="button" class="small-btn" id="trustedCastDecline">Отклонить</button></div><p id="trustedCastStatus" role="status"></p>`,{dismissible:false});
+  const signal=modalWork.signal,status=$('#trustedCastStatus'),accept=$('#trustedCastAccept'),decline=$('#trustedCastDecline');
+  const live=()=>!signal.aborted&&status.isConnected&&deviceRemoteOwner()===owner&&localTrustedReceiver(owner)?.id===receiver.id;
+  async function decide(agreed){
+    accept.disabled=decline.disabled=true;
+    try{
+      const result=await trustedDeviceRpc('decide',{id:receiver.id,key:receiver.key,request:offer.request,accept:agreed},owner,signal);
+      if(!live())return;
+      if(result?.status==='accepted'&&agreed){
+        closeModal({force:true,route:false});
+        const detail=openTmdbDetail(offer.mediaType,tmdbId),descriptor=detailDescriptorKey(activeDetailDescriptor);
+        const revision=modalRevision,request=detailLoadRequest;
+        await detail;
+        if(owner===deviceRemoteOwner()&&currentView==='detail'&&modalRevision===revision&&detailLoadRequest===request&&detailDescriptorKey(activeDetailDescriptor)===descriptor){
+          const item=activeDetailDescriptor?.kind==='library'?byId(activeDetailDescriptor.id):null;
+          const model=item?libraryDetailModel(item,activeDetailDetails):activeDetailDetails?globalDetailModel(activeDetailDetails):null;
+          if(!model)return;
+          if(model.mediaType==='movie'){
+            const target=playbackTargetFromDetail(model);
+            const sources=[...homeEngineSources].filter(([,source])=>source.key===playbackProgressKey(target)&&!homeEngineAvailability(source));
+            if(!homeEnginePairedUrl&&!b24HasProvider(target)&&!b25Server()&&sources.length===1){
+              capturePlayerOrigin();choosePlaybackPosition(target,{kind:'home-engine',sourceId:sources[0][0]},closeModal,{autoplay:true});return;
+            }
+          }
+          openPlaybackForDetail(model);
+        }
+        return;
+      }
+      if(result?.status==='declined'){closeModal({force:true,route:false});return}
+      status.textContent='Запрос отменён или срок действия истёк.';
+      decline.textContent='Закрыть';decline.onclick=()=>{loop.dismissed=offer.request;closeModal({force:true,route:false})};
+    }catch(_){
+      if(live()){status.textContent='Не удалось проверить запрос. Повторите или закройте окно.';accept.disabled=decline.disabled=false;
+        decline.onclick=()=>{loop.dismissed=offer.request;closeModal({force:true,route:false})}}
+    }
+    finally{if(live())decline.disabled=false}
+  }
+  accept.onclick=()=>decide(true);decline.onclick=()=>decide(false);
+  requestAnimationFrame(()=>{if(live())focusTvElement(decline)});
+}
+function openTrustedCastSelector(model){
+  const owner=deviceRemoteOwner(),tmdbId=Number(model.tmdbId);
+  if(!owner||!Number.isSafeInteger(tmdbId)||tmdbId<1)return;
+  openSubModal('Смотреть на телевизоре','<div id="trustedCastSelector"><p>Телевизор подтвердит запрос и найдёт видео в своих источниках.</p><div id="trustedCastDevices" class="b16-actions"></div><button type="button" id="trustedCastReload" class="small-btn">Обновить список</button> <button type="button" id="trustedCastCancel" class="small-btn" hidden>Отменить отправку</button><p id="trustedCastSenderStatus" role="status"></p></div>',closeModal);
+  const signal=modalWork.signal,rows=$('#trustedCastDevices'),reload=$('#trustedCastReload'),cancel=$('#trustedCastCancel'),status=$('#trustedCastSenderStatus');
+  const live=()=>!signal.aborted&&status.isConnected&&deviceRemoteOwner()===owner;
+  let pending=null,timer=null;
+  signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+  async function update(action){
+    const selected=pending;if(!selected)return;
+    try{
+      const result=await trustedDeviceRpc(action,selected,owner,signal);
+      if(!live()||pending!==selected)return;
+      if(result.status==='pending'){timer=setTimeout(()=>update('status'),1500);return}
+      pending=null;cancel.hidden=true;reload.disabled=false;
+      status.textContent={accepted:'Запрос подтверждён. Поиск видео выполняется на телевизоре.',declined:'Запрос отклонён.',cancelled:'Отправка отменена.',expired:'Время подтверждения истекло.'}[result.status]||'Телевизор недоступен.';
+    }catch(_){
+      if(!live()||pending!==selected)return;
+      status.textContent='Связь прервалась. Ожидаю ответа…';timer=setTimeout(()=>update('status'),3000);
+    }
+  }
+  cancel.onclick=()=>{clearTimeout(timer);update('cancel')};
+  async function list(){
+    rows.replaceChildren();reload.disabled=true;status.textContent='Проверяю подключение…';
+    try{
+      const result=await trustedDeviceRpc('list',{},owner,signal);if(!live())return;
+      for(const device of result.devices||[]){
+        const button=document.createElement('button');
+        button.type='button';button.className='small-btn';button.disabled=!device.available;
+        button.textContent=device.name+(device.available?'':' · недоступно');
+        button.onclick=async()=>{
+          rows.querySelectorAll('button').forEach(control=>{control.disabled=true});reload.disabled=true;
+          try{
+            const result=await trustedDeviceRpc('send',{id:device.id,mediaType:model.mediaType,tmdbId},owner,signal);
+            if(!live())return;
+            if(result.status!=='pending'){reload.disabled=false;status.textContent=result.status==='busy'?'Телевизор уже обрабатывает запрос.':'Телевизор недоступен.';return}
+            pending={id:device.id,request:result.request};cancel.hidden=false;status.textContent='Жду подтверждения на телевизоре…';update('status');
+          }catch(_){if(live()){reload.disabled=false;status.textContent='Отправить запрос не удалось. Обновите список.'}}
+        };
+        rows.append(button);
+      }
+      status.textContent=rows.children.length?'Выберите устройство.':'Добавьте телевизор в «Доверенные устройства» на самом телевизоре.';
+    }catch(_){if(live())status.textContent='Не удалось получить список устройств.'}
+    finally{if(live())reload.disabled=false}
+  }
+  reload.onclick=list;list();
+}
+function openTrustedDevices(){
+  const owner=deviceRemoteOwner();
+  openSubModal('Доверенные устройства',`<div id="trustedDevicePanel"><p>Подключённые устройства вашего аккаунта могут присылать запросы на просмотр. Запуск требует подтверждения на принимающем устройстве.</p><label>Имя этого устройства <input id="trustedDeviceName" maxlength="64" autocomplete="off"></label><label>Тип устройства <select id="trustedDeviceKind"><option value="tv">Телевизор</option><option value="desktop">Компьютер</option></select></label><div class="b16-actions"><button type="button" class="small-btn gold" id="trustedDeviceRegister">Разрешить запросы на этом устройстве</button><button type="button" class="small-btn" id="trustedDeviceRefresh">Обновить список</button></div><div id="trustedDeviceRows"></div><p id="trustedDeviceStatus" role="status"></p></div>`,closeModal);
+  const signal=modalWork.signal,status=$('#trustedDeviceStatus'),rows=$('#trustedDeviceRows'),register=$('#trustedDeviceRegister'),reload=$('#trustedDeviceRefresh');
+  const live=()=>!signal.aborted&&status.isConnected&&deviceRemoteOwner()===owner;
+  async function list(){
+    rows.replaceChildren();register.disabled=!owner||!!localTrustedReceiver(owner);reload.disabled=!owner;
+    if(!owner){status.textContent='Войдите в аккаунт, чтобы подключить устройство.';return}
+    try{
+      const result=await trustedDeviceRpc('list',{},owner,signal);if(!live())return;
+      status.textContent=result.devices?.length?'':'Доверенных устройств пока нет.';
+      for(const device of result.devices||[]){
+        const row=document.createElement('div'),name=document.createElement('p'),remove=document.createElement('button');
+        name.textContent=[device.name,device.kind==='tv'?'Телевизор':'Компьютер',device.available?'Готов к приёму':device.seenAt?new Date(device.seenAt).toLocaleString('ru-RU'):'Ещё не подключался',`Сессий пульта: ${device.sessions}`].join(' · ');
+        remove.className='small-btn';remove.type='button';remove.textContent='Отозвать доверие';remove.setAttribute('aria-label','Отозвать доверие: '+device.name);
+        remove.onclick=async()=>{
+          if(!confirm('Отключить '+device.name+' и завершить его сессии пульта?'))return;
+          remove.disabled=true;
+          try{
+            const result=await trustedDeviceRpc('revoke',{id:device.id},owner,signal);
+            if(!live())return;
+            if(result.status==='revoked'){
+              if(localTrustedReceiver(owner)?.id===device.id)try{localStorage.removeItem(TRUSTED_RECEIVER_KEY+owner)}catch(_){}
+              if(deviceRemote?.trustedId===device.id)stopDeviceRemote();
+              refreshTrustedReceiver();await list();return;
+            }
+            status.textContent='Устройство уже недоступно.';
+          }catch(_){if(live())status.textContent='Отозвать доверие не удалось.'}
+          finally{if(live())remove.disabled=false}
+        };
+        row.append(name,remove);rows.append(row);
+      }
+    }catch(_){if(live())status.textContent='Реестр недоступен. Попробуйте позже.'}
+  }
+  register.onclick=async()=>{
+    const name=$('#trustedDeviceName').value.trim(),kind=$('#trustedDeviceKind').value;
+    if(!name){status.textContent='Введите имя устройства.';return}
+    register.disabled=true;
+    try{
+      const result=await trustedDeviceRpc('register',{name,kind},owner,signal);if(!live())return;
+      if(result.status!=='registered'||!REMOTE_SESSION_ID.test(result.id)||!REMOTE_SESSION_ID.test(result.key)){
+        status.textContent=result.status==='limit'?'Достигнут лимит доверенных устройств.':'Проверьте имя устройства.';return;
+      }
+      if(!b16Save(TRUSTED_RECEIVER_KEY+owner,{owner,id:result.id,key:result.key})){
+        await trustedDeviceRpc('revoke',{id:result.id},owner,signal);if(live())status.textContent='Не удалось сохранить подключение в браузере.';return;
+      }
+      refreshTrustedReceiver();await list();
+    }catch(_){if(live())status.textContent='Не удалось подключить устройство.'}
+    finally{if(live())register.disabled=!!localTrustedReceiver(owner)}
+  };
+  reload.onclick=list;list();
+}
+
 function remoteNumber(value,max=999999){
   return Number.isFinite(value)&&value>=0?Math.min(max,Math.floor(value)):null;
 }
@@ -2372,7 +2560,13 @@ function openDeviceRemotePanel(){
       if(!REMOTE_SESSION_ID.test(result?.id||'')||!REMOTE_SESSION_ID.test(result?.key||'')||!Number.isFinite(Date.parse(result?.expiresAt))){
         report(result?.status==='limit'?'Достигнут лимит активных подключений. Отключите одно из них.':'Код недоступен или срок подключения истёк.');return;
       }
-      const session={role,owner,id:result.id,key:result.key,expires:Date.parse(result.expiresAt),status:result.status,seq:0,abort:new AbortController()};
+      const trusted=role==='tv'?localTrustedReceiver(owner):null;
+      if(trusted){
+        const bound=await trustedDeviceRpc('bind_remote',{id:trusted.id,key:trusted.key,remote:result.id,remoteKey:result.key},owner,signal);
+        if(!live())return;
+        if(bound.status!=='bound'){await deviceRemoteRpc('revoke',{id:result.id,key:result.key},owner,signal);report('Доверенное подключение недоступно. Обновите реестр.');return}
+      }
+      const session={role,owner,trustedId:trusted?.id,id:result.id,key:result.key,expires:Date.parse(result.expiresAt),status:result.status,seq:0,abort:new AbortController()};
       deviceRemote=session;deviceRemotePendingId='';showSession();
       scheduleDeviceRemote(session,0);
     }catch(_){report('Подключение недоступно. Проверьте сеть и вход в аккаунт.')}
@@ -4863,6 +5057,10 @@ document.addEventListener('keydown',e=>{
 window.addEventListener('popstate',rc7OnPopState);
 window.addEventListener('hashchange',scheduleAppRouteApply);
 $('#profileDeviceRemote').onclick=openDeviceRemotePanel;
+$('#profileTrustedDevices').onclick=openTrustedDevices;
+document.addEventListener('visibilitychange',refreshTrustedReceiver);
+window.addEventListener('online',refreshTrustedReceiver);
+window.addEventListener('offline',refreshTrustedReceiver);
 $('#profileHomePairing').onclick=event=>openHomeEngineAccountPairing({keyboard:event.detail===0});
 $$('#homeStats .stat').forEach(b=>b.addEventListener('click',()=>openListFromStat(b.dataset.statGo)));
 $('#homeStats').addEventListener('keydown',e=>{
@@ -4875,7 +5073,7 @@ $$('[data-type]').forEach(b=>b.onclick=()=>{$$('[data-type]').forEach(x=>x.class
 $$('[data-state]').forEach(b=>b.onclick=()=>{const was=b.classList.contains('active');$$('[data-state]').forEach(x=>x.classList.remove('active'));stateFilter=was?'all':b.dataset.state;if(!was)b.classList.add('active');applyFilters()});
 $$('[data-search-type]').forEach(b=>b.onclick=()=>{$$('[data-search-type]').forEach(x=>x.classList.remove('active'));b.classList.add('active');searchType=b.dataset.searchType;renderSearch()});
 $$('[data-state-go]').forEach(b=>b.addEventListener('click',()=>{stateFilter=b.dataset.stateGo||'all';showView('list');$$('[data-state]').forEach(x=>x.classList.toggle('active',x.dataset.state===stateFilter));applyFilters()}));
-;(async()=>{try{captureDeviceRemoteLink();const invite=takeHomeEngineInviteHash();loadState();cloudSession=await restoreCloudSession();checkHomeEnginePairingAccount();cloudDeviceId=loadCloudDeviceId();BASE=await fetchBase();rebuild();if(cloudAuthRouteBlocked){showView('home',{restore:true,route:false});showCloudAuthStartupNotice();return}appRouteReady=true;applyAppRoute({initial:true});if(cloudAuthStartupNotice)showCloudAuthStartupNotice();else if(invite&&!loadCloudRecoverySession())openHomeEngineAccountPairing(invite);startCloudAutoSync();window.watchlistNativeRequestJournal?.()}catch(e){$('#heroCount').textContent='Ошибка загрузки';$('#list').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}})()
+;(async()=>{try{captureDeviceRemoteLink();const invite=takeHomeEngineInviteHash();loadState();cloudSession=await restoreCloudSession();checkHomeEnginePairingAccount();cloudDeviceId=loadCloudDeviceId();BASE=await fetchBase();rebuild();if(cloudAuthRouteBlocked){showView('home',{restore:true,route:false});showCloudAuthStartupNotice();return}appRouteReady=true;applyAppRoute({initial:true});if(cloudAuthStartupNotice)showCloudAuthStartupNotice();else if(invite&&!loadCloudRecoverySession())openHomeEngineAccountPairing(invite);refreshTrustedReceiver();startCloudAutoSync();window.watchlistNativeRequestJournal?.()}catch(e){$('#heroCount').textContent='Ошибка загрузки';$('#list').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}})()
 // RC5: explicit on-screen search keyboard; no user-agent guesses or password capture.
 const RC5_SEARCH_IDS=new Set(['homeSearch','listSearch','search','manualQuery','tmdbQ','tonightSearch','b19CollectionName','b20Note']);
 const RC5_KEYS={ru:['йцукенгшщзхъ','фывапролджэ','ячсмитьбюё'],en:['qwertyuiop','asdfghjkl','zxcvbnm'],num:['1234567890','-_.:,!?/','@#&()+']};

@@ -16,6 +16,16 @@ Native Retry returns the Media3 checkpoint to the existing source resolver. For 
 
 Online settings can prioritize a configured provider. The picker ranks the last successful exact variant first during the current app session, without storing its stream URL. Optional automatic opening applies only when the online section is the sole applicable catalog type, its search succeeded, and exactly one still-valid compatible source is available. The resume prompt is preserved. The feature starts disabled.
 
-## Remaining work
+## Trusted receivers and sending a title
 
-Persistent trusted devices, selection of an available TV and sending an identity to it remain separate from the current transient remote session. Real TorrServer, Companion, Jellyfin, the hosted backend and the system installer require dedicated acceptance. Keep the existing staging RPCs, signer and the PWA origin boundaries in place during this increment. A public release still requires the signer and migration acceptance documented in [Beta 33](BETA33-MEDIA-PLATFORM.md).
+On the receiver, open Profile → «Доверенные устройства», pick a name and a device type, then allow incoming requests. On the sender, open a TMDB title and choose «Смотреть на телевизоре». The list shows availability, last contact and active remote sessions. The receiver must be awake, online and signed into the same account. Playback requires an explicit confirmation on the receiver.
+
+The request carries the media type and TMDB ID. It expires after 60 seconds and can be cancelled before acceptance. The receiver looks up its own sources through the normal picker. A single exact imported Home Engine source can open directly if no competing catalog is configured. The existing online autoplay preference and resume prompt still apply. If a series is sent, the receiver chooses an episode. An accepted request confirms authorization to open the title. Media3 readiness is a separate event.
+
+The browser keeps the receiver capability locally, isolated by origin and account. Neither cloud watchlist state nor backups include it. `20261203142244_trusted_devices_and_casts.sql` adds private RLS-enabled tables and a scoped RPC requiring the account and, for receiver operations, proof of possession. A row lock makes sending, cancelling and deciding a request atomic. Revoking a device removes its pending requests and linked remote sessions. Restarting restores the receiver registration only in the same account and browser. Use `clear_expired_trusted_device_sessions.sql` for maintenance of offline devices and `rollback_trusted_devices_and_casts.sql` to remove the feature. Roll back this migration before rolling back native receipts. Apply migrations first to an isolated backend or staging only.
+
+## Staging and remaining acceptance
+
+The staging builder rewrites only the audited storage keys and environment constants. The bundle test compares all API paths, keeps native bridge and provider identifiers, and checks that the production host cannot reach the Android bundle.
+
+The hosted authentication stack, physical TV behavior and the system installer still require acceptance. A public release requires the signer and migration acceptance documented in [Beta 33](BETA33-MEDIA-PLATFORM.md).

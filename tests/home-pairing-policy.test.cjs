@@ -163,3 +163,79 @@ test('TV remote isolates accounts and capabilities, requires approval, and deliv
     assert.equal((await run('join',{id:other.id})).status,'unavailable');
   } finally {await db.close()}
 });
+
+test('trusted receivers require local proof, scoped acknowledgement and revoke bound remote sessions', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create role anon; create role authenticated;
+      create schema auth; create table auth.users (id uuid primary key);
+      insert into auth.users values ('${alice}'), ('${bob}');
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      grant usage on schema auth to authenticated;`);
+    for(const file of ['20261130123000_device_remote_control','20261203135047_native_remote_receipts','20261203142244_trusted_devices_and_casts']){
+      await db.exec(readFileSync(path.join(__dirname,'../supabase/migrations',file+'.sql'),'utf8'));
+    }
+    const user = async (id,role='authenticated')=>{
+      await db.exec(`reset role; set role ${role}`);
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);
+    };
+    const trusted=async(action,payload={})=>(await db.query('select public.watchlist_trusted_devices($1,$2) as data',[action,payload])).rows[0].data;
+    const remote=async(action,payload={})=>(await db.query('select public.watchlist_remote_control($1,$2) as data',[action,payload])).rows[0].data;
+    await user('','anon');
+    await assert.rejects(trusted('list'),{code:'42501'});
+    await user(alice);
+    await assert.rejects(db.query('select * from watchlist_device.trusted_receivers'),{code:'42501'});
+    await assert.rejects(db.query('select * from watchlist_device.cast_requests'),{code:'42501'});
+    assert.equal((await trusted('register',{name:'https://private.invalid',kind:'tv'})).status,'invalid');
+    const {id,key,status}=await trusted('register',{name:'Гостиная',kind:'tv'});
+    assert.equal(status,'registered');
+    const send={id,mediaType:'movie',tmdbId:10378};
+    assert.equal((await trusted('send',send)).status,'offline');
+    assert.equal((await trusted('poll',{id,key:bob,ready:true})).status,'unavailable');
+    assert.equal((await trusted('poll',{id,key,ready:true})).status,'ready');
+    const listing=await trusted('list');
+    assert.equal(listing.devices[0].name,'Гостиная');
+    assert.equal(listing.devices[0].available,true);
+    assert.ok(!JSON.stringify(listing).includes(key));
+    const cast=await trusted('send',{...send,url:'https://private.invalid'});
+    assert.equal(cast.status,'pending');
+    assert.equal((await trusted('send',send)).status,'busy');
+    const request={id,request:cast.request};
+    await user(bob);
+    assert.deepEqual((await trusted('list')).devices,[]);
+    for(const action of ['send','status','cancel','decide','revoke','poll']){
+      assert.equal((await trusted(action,{...send,...request,key,accept:true})).status,'unavailable',action);
+    }
+    await user(alice);
+    assert.deepEqual((await trusted('poll',{id,key,ready:true})).cast,{request:cast.request,mediaType:'movie',tmdbId:10378});
+    assert.equal((await trusted('decide',{...request,key:bob,accept:true})).status,'unavailable');
+    assert.equal((await trusted('cancel',request)).status,'cancelled');
+    assert.equal((await trusted('decide',{...request,key,accept:true})).status,'unavailable');
+    await db.exec("reset role; update watchlist_device.trusted_receivers set last_cast_at=null");
+    await user(alice);
+    const second={id,request:(await trusted('send',send)).request};
+    assert.equal((await trusted('decide',{...second,key,accept:true})).status,'accepted');
+    assert.equal((await trusted('decide',{...second,key,accept:true})).status,'unavailable');
+    await db.exec("reset role; update watchlist_device.trusted_receivers set last_cast_at=null");
+    await user(alice);
+    const third={id,request:(await trusted('send',send)).request};
+    await db.exec("reset role; update watchlist_device.cast_requests set expires_at=now()-interval '1 second' where status='pending'");
+    await user(alice);
+    assert.equal((await trusted('decide',{...third,key,accept:true})).status,'expired');
+    assert.equal((await trusted('poll',{id,key,ready:true})).cast,null);
+    const session=await remote('create');
+    const binding={id,key,remote:session.id,remoteKey:session.key};
+    assert.equal((await trusted('bind_remote',{...binding,remoteKey:bob})).status,'unavailable');
+    assert.equal((await trusted('bind_remote',binding)).status,'bound');
+    const phone=await remote('join',{id:session.id});
+    await remote('approve',{id:session.id,key:session.key});
+    assert.equal((await trusted('list')).devices[0].sessions,1);
+    assert.equal((await trusted('revoke',{id})).status,'revoked');
+    assert.equal((await trusted('poll',{id,key})).status,'unavailable');
+    assert.equal((await remote('status',{id:session.id,key:phone.key})).status,'unavailable');
+    await db.exec('reset role');
+    await db.exec(readFileSync(path.join(__dirname,'../supabase/maintenance/rollback_trusted_devices_and_casts.sql'),'utf8'));
+    await assert.rejects(trusted('list'),{code:'42883'});
+    assert.equal((await remote('list')).status,'ok');
+  } finally {await db.close()}
+});
