@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta31-media-experience-1';
+const BUILD_MARKER = 'beta32-connected-media-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -302,6 +302,32 @@ async function main() {
           const refuse=async(r,t)=>{try{await resolvePlaybackSource(r,t);return false}catch(e){return e instanceof PlaybackSourceUnavailable}};
           return [await refuse(ref,fixtureTarget),await refuse({...ref,expiresAt:1},fixtureEpisode),await refuse({...ref,url:'http://media.example.test/fixture.mp4'},fixtureEpisode)];
         });assert.deepEqual(result,[true,true,true]);
+      }finally{await app.close()}
+    });
+    await run('expired online source retries from fresh catalogue at the playback checkpoint',async()=>{
+      const app=await playerApp(),{page}=app;
+      let calls=0;
+      try{
+        await page.route('https://catalog.example.test/**',route=>{
+          const count=++calls;
+          return route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},json:{
+            version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},
+            sources:[{url:'https://media.example.test/part'+count+'.mp4',format:'mp4',label:'Renewable MP4',quality:'1080p',expiresAt:Date.now()+(count===1?60000:300000)}]
+          }});
+        });
+        await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);openPlaybackSourceSetup(fixtureEpisode)});
+        await page.getByText('Renewable MP4',{exact:true}).click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('/part1.mp4'));
+        await page.evaluate(()=>{
+          fixtureSignal('can-play');fixtureSignal('playing');fixtureSignal('timeupdate',42);
+          activePlaybackSourceRef.expiresAt=Date.now()-1;
+          fixtureSignal('error');
+        });
+        await page.locator('#playerRetry').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('/part2.mp4'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),42);
+        assert.equal(calls,2);
       }finally{await app.close()}
     });
     await run('Beta 24 settings center is device-local and survives reopening',async()=>{
@@ -2464,7 +2490,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta31-media-experience-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta32-connected-media-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

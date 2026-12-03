@@ -139,6 +139,7 @@ public final class PlayerActivity extends Activity {
             .setMediaSourceFactory(new DefaultMediaSourceFactory(data)).build();
         String preferred=playbackSettings().getString("audioLanguage",null);
         if(preferred!=null)player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredAudioLanguage(preferred).build());
+        player.setPlaybackSpeed(playbackSettings().getFloat("speed",1f));
         view.setPlayer(player);
         player.addListener(new Player.Listener(){
             @Override public void onPlaybackStateChanged(int state){
@@ -221,6 +222,25 @@ public final class PlayerActivity extends Activity {
                     }).show();
             });
         }
+        if(media.getCurrentTracks().isTypeSupported(C.TRACK_TYPE_AUDIO)){
+            labels.add("Аудиодорожка");
+            actions.add(()->openAudioTracks(media));
+        }
+        labels.add("Скорость воспроизведения");
+        actions.add(()->{
+            float[] speeds={.75f,1f,1.25f,1.5f,2f};
+            String[] options={"0,75×","1×","1,25×","1,5×","2×"};
+            int selected=1;
+            for(int i=0;i<speeds.length;i++)if(media.getPlaybackParameters().speed==speeds[i])selected=i;
+            new android.app.AlertDialog.Builder(this).setTitle("Скорость воспроизведения")
+                .setSingleChoiceItems(options,selected,(dialog,which)->{
+                    if(player==media){
+                        media.setPlaybackSpeed(speeds[which]);
+                        playbackSettings().edit().putFloat("speed",speeds[which]).apply();
+                    }
+                    dialog.dismiss();
+                }).show();
+        });
         Format video=media.getVideoFormat(),audio=media.getAudioFormat();
         String info=(video==null?"":video.width>0&&video.height>0?video.width+" × "+video.height:"")+
             (video!=null&&video.sampleMimeType!=null?" · "+video.sampleMimeType:"")+
@@ -228,6 +248,44 @@ public final class PlayerActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle(info.isEmpty()?"Настройки видео":info)
             .setItems(labels.toArray(new String[0]),(dialog,which)->{if(player==media)actions.get(which).run();})
             .setNegativeButton("Закрыть",null).show();
+    }
+    private void openAudioTracks(ExoPlayer media){
+        ArrayList<String> labels=new ArrayList<>();
+        ArrayList<TrackSelectionOverride> overrides=new ArrayList<>();
+        labels.add("Авто");
+        int selected=0;
+        boolean manual=!media.getTrackSelectionParameters().overrides.isEmpty();
+        for(Tracks.Group group:media.getCurrentTracks().getGroups()){
+            if(group.getType()!=C.TRACK_TYPE_AUDIO)continue;
+            for(int i=0;i<group.length;i++){
+                if(!group.isTrackSupported(i))continue;
+                Format format=group.getTrackFormat(i);
+                String language=format.language==null||"und".equals(format.language)?"":java.util.Locale.forLanguageTag(format.language).getDisplayName();
+                String name=format.label!=null?format.label:language;
+                String label="Дорожка "+(overrides.size()+1)+(name.isEmpty()?"":" · "+name);
+                labels.add(label+(format.channelCount>0?" · "+format.channelCount+" кан.":""));
+                TrackSelectionOverride override=new TrackSelectionOverride(group.getMediaTrackGroup(),i);
+                overrides.add(override);
+                if(manual&&override.equals(media.getTrackSelectionParameters().overrides.get(group.getMediaTrackGroup())))selected=labels.size()-1;
+            }
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Аудиодорожка")
+            .setSingleChoiceItems(labels.toArray(new String[0]),selected,(dialog,which)->{
+                if(player==media){
+                    androidx.media3.common.TrackSelectionParameters.Builder builder=media.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO);
+                    if(which>0){
+                        TrackSelectionOverride override=overrides.get(which-1);
+                        for(Tracks.Group group:media.getCurrentTracks().getGroups()){
+                            if(group.getMediaTrackGroup().equals(override.mediaTrackGroup)){
+                                builder.setOverrideForType(override);
+                                break;
+                            }
+                        }
+                    }
+                    media.setTrackSelectionParameters(builder.build());
+                }
+                dialog.dismiss();
+            }).show();
     }
     private void release(){
         handler.removeCallbacks(tick);
