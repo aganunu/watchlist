@@ -67,7 +67,7 @@ public final class MainActivity extends Activity {
         patch=basePatch==null||layoutPatch==null?null:(playbackAdapter==null?"":playbackAdapter+";\n")+basePatch+";\n"+layoutPatch;
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.rgb(16,21,26));
         LinearLayout top = new LinearLayout(this); top.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this); title.setText("Watchlist 34 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
+        TextView title = new TextView(this); title.setText("Watchlist 35 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
         top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         sample = new Button(this);sample.setId(View.generateViewId()); sample.setText("Тест Media3"); sample.setOnClickListener(v -> showTests()); top.addView(sample);
         reload = new Button(this);reload.setId(View.generateViewId()); reload.setText("Обновить страницу"); reload.setOnClickListener(v -> web.reload()); top.addView(reload);
@@ -387,7 +387,7 @@ public final class MainActivity extends Activity {
             else if(w==1)confirmPlayback(MP4,"mp4",false);
             else if(w==2)confirmPlayback(HLS,"hls",false);
             else if(w==3)confirmPlayback(TORRENT,"auto",false);
-            else new AlertDialog.Builder(this).setTitle("Watchlist 34 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
+            else new AlertDialog.Builder(this).setTitle("Watchlist 35 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
         }).setNegativeButton("Назад",null).show();
     }
     private void confirmPlayback(String url,String format,boolean stopWebPlayer){

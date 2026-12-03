@@ -46,3 +46,8 @@ Beta 33: verify backup and import on a clean emulator, then on one physical acce
 ## Beta 34 integration
 
 After isolated migration tests, pair a phone on a TV, verify actual play/pause/seek during Media3, revoke access, and retry an expired catalog URL.
+
+
+## Beta 35 integration
+
+Use one staging APK to check the Home Engine shelf, source shortcut, primary detail actions and remote progress on a TV and phone. Repeat server workflows only for outstanding endpoints or formats. Keep the final signer and live updater acceptance separate.

@@ -7,3 +7,12 @@ test('hard deadline despite continuing progress',()=>{let s=C.begin(0);for(let n
 test('server reported percent clamps and invalid metrics are ignored',()=>{assert.equal(C.update(C.begin(0),{preloaded_bytes:150,preload_size:100},0).percent,100);assert.equal(C.update(C.begin(0),{preloaded_bytes:-1,preload_size:100},0).percent,null);assert.equal(C.update(C.begin(0),{preloaded_bytes:100,preload_size:0},0).percent,null)});
 test('no status is not progress',()=>{assert.equal(C.expired(C.update(C.begin(0),null,89999).state,90000),'idle')});
 test('poster allows only exact TMDB image path',()=>{assert.equal(C.poster('https://image.tmdb.org/t/p/w500/a.jpg'),'https://image.tmdb.org/t/p/w500/a.jpg');for(const u of ['https://evil.test/t/p/w500/a.jpg','http://image.tmdb.org/t/p/w500/a.jpg','https://image.tmdb.org/t/p/w500/a.svg','https://image.tmdb.org/t/p/w500/a.jpg?token=1','https://user:pass@image.tmdb.org/t/p/w500/a.jpg'])assert.equal(C.poster(u),'')});
+test('TorrServer distinguishes missing peers, stalled data and a ready buffer',()=>{
+  const stagnant=C.update(C.begin(0),{loaded_size:0,preloaded_bytes:0,preload_size:100,download_speed:0},12000);
+  assert.equal(C.transferStatus({seeds:0,peers:0},stagnant,12000),'no-peers');
+  assert.equal(C.transferStatus({seeds:null,peers:null},stagnant,12000),'stalled');
+  assert.equal(C.transferStatus(null,stagnant,12000),'missing');
+  const ready=C.update(stagnant.state,{loaded_size:100,preloaded_bytes:100,preload_size:100},13000);
+  assert.equal(C.transferStatus({seeds:0,peers:0},ready,13000),'ready');
+  assert.equal(C.transferStatus({seeds:0,peers:0},stagnant,5000),'waiting');
+});

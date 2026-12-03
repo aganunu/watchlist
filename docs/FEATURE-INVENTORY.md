@@ -55,3 +55,8 @@ Beta 33: source center, combined local and online discovery, shared URL expiry, 
 ## Beta 34 integration
 
 Beta 34: scoped Media3 control and telemetry, signed source renewal at retry, provider ordering and automatic single-source selection.
+
+
+## Beta 35 integration
+
+The Home Engine shelf and library filter use the same local in-memory availability. Detail actions appear before long metadata. The online picker can sort by resolution. The phone remote shows a timestamped progress indication when current media telemetry is available.

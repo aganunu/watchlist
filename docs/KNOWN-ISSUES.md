@@ -30,3 +30,8 @@ Beta 33: Android Debug cannot be published as a trusted update channel. Native r
 ## Beta 34 integration
 
 Beta 34: native remote requires the new staging RPC. Trusted devices and title requests require the companion registry migration on the same backend. A receiver that is playing natively does not accept incoming titles until it is available again.
+
+
+## Beta 35 integration
+
+Catalogue presence and a valid expiry time do not prove that the media server can deliver bytes. Mismatched or unavailable resources still fail at source validation. The TV fixture exercises packaged navigation logic in Chromium and does not replace physical Xiaomi TV acceptance.

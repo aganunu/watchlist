@@ -1,6 +1,6 @@
 # Monolith decomposition plan
 
-Status: plan only. No refactor is performed in
+Status: historical Foundation V1 plan retained as a design reference. The line counts below refer to Beta 32. Recheck staging and Android asset contracts against the active release before an extraction. No refactor was performed in
 `opencode/watchlist-foundation-v1`.
 
 ## 1. Goal

@@ -6,7 +6,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const URL = 'https://wrzzovcutvugibduwwjm.supabase.co';
 const APP_URL = 'https://aganunu.github.io/watchlist-staging/';
-const MARKER = 'beta34-staging-control-1';
+const MARKER = 'beta35-staging-media-1';
 const FILES = ['icon-180.png','icon-512.png','qrcode-generator-1.4.4.js','v6-beta15.html'];
 const read = file => fs.readFileSync(path.join(ROOT,file),'utf8');
 

@@ -7,8 +7,8 @@ android {
         minSdk 24
         targetSdk 34
         testInstrumentationRunner 'io.github.aganunu.watchlistnative.UpdateVerifierFixture'
-        versionCode 34002
-        versionName '34.0-native-staging.2'
+        versionCode 35001
+        versionName '35.0-native-staging.1'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
@@ -35,8 +35,8 @@ if (watchlistBundle.isPresent()) {
             for (String name : ['index.html', 'staging-base.js', 'qrcode-generator-1.4.4.js', 'icon-180.png', 'icon-512.png']) {
                 if (!new File(source, name).isFile()) throw new GradleException("Missing staging bundle asset: " + name)
             }
-            if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-build" content="beta34-staging-control-1"')) {
-                throw new GradleException('The native bundle must be built from the canonical Beta 34 staging entry.')
+            if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-build" content="beta35-staging-media-1"')) {
+                throw new GradleException('The native bundle must be built from the canonical Beta 35 staging entry.')
             }
         }
     }
