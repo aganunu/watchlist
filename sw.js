@@ -1,7 +1,7 @@
-const CACHE = 'watchlist-beta101-tv-cinema-1';
+const CACHE = 'watchlist-beta102-full-cinema-1';
 const CACHE_PREFIX = 'watchlist-';
-const BUILD_MARKER = 'beta101-tv-cinema-1';
-const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta101-tv-cinema-1["'])[^>]*>/i;
+const BUILD_MARKER = 'beta102-full-cinema-1';
+const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta102-full-cinema-1["'])[^>]*>/i;
 const ROOT_URL = new URL('./', self.location.href).href;
 const INDEX_URL = new URL('./index.html', self.location.href).href;
 const ROOT_PATH = new URL(ROOT_URL).pathname;

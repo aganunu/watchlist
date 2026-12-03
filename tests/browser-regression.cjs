@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta101-tv-cinema-1';
+const BUILD_MARKER = 'beta102-full-cinema-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -283,6 +283,112 @@ async function main() {
         }finally{await app.close()}
       });
     }
+
+    for(const viewport of [{width:960,height:540},{width:1280,height:720},{width:1920,height:1080}]){
+      await run(`automatic Home TMDB shelves open detail and restore exact poster focus at ${viewport.width}`,async()=>{
+        const app=await openApp({viewport,autoSync:false}),{page}=app;
+        try{
+          const requests=[];
+          await page.route('**/functions/v1/tmdb',async route=>{
+            const body=route.request().postDataJSON();requests.push(body);
+            assert.equal(body.operation,'catalog/list');assert.equal(body.page,1);
+            const id=body.media==='movie'?80201:80202;
+            await route.fulfill({json:{total_pages:1,results:[{id,title:'Fixture Movie',name:'Fixture Series'},{id,title:'Duplicate',name:'Duplicate'}]}});
+          });
+          await page.evaluate(value=>{
+            document.documentElement.dataset.watchlistNativeTv='true';window.__watchlist27Installed=true;
+            b16ShelfPrefs=b16NormalizeShelves({order:['popularFilms','popularShows'],hidden:['trendingFilms','trendingShows','newFilms','newShows']});
+            cloudSession=value;
+            addDetailsCache.set(tmdbDetailsCacheKey('movie',80201),{id:80201,title:'Fixture Movie',media_type:'movie'});
+            b102SyncHome();
+          },session(USERS.normal));
+          const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
+          assert.equal(await page.evaluate(patch),'installed');
+          const poster=page.locator('#b102-open-popularFilms-80201');
+          await poster.waitFor();
+          await page.locator('#b102-open-popularShows-80202').waitFor();
+          assert.equal(await page.locator('#b102-popularFilms .media-card').count(),1);
+          await page.locator('#randomBtn').focus();
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await page.evaluate(()=>document.activeElement.id),'b102-open-popularFilms-80201');
+          await page.keyboard.press('Enter');
+          await page.locator('#detailTitle').waitFor();
+          await page.locator('#detailBack').click();
+          await page.waitForFunction(()=>document.activeElement.id==='b102-open-popularFilms-80201');
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+          assert.equal(requests.length,2);
+        }finally{await app.close()}
+      });
+    }
+
+    await run('Discovery appends a deduplicated page and restores filters, cards and focus from detail',async()=>{
+      const app=await openApp({autoSync:false}),{page}=app;
+      try{
+        const calls=[];
+        await page.route('**/functions/v1/tmdb',async route=>{
+          const request=route.request().postDataJSON();calls.push(request.page);
+          const first={id:80111,title:'First catalogue film',release_date:'2024-01-05'};
+          const second={id:80112,title:'Second catalogue film',release_date:'2024-02-05'};
+          await route.fulfill({json:{total_pages:3,results:request.page===1?[first]:[first,second]}});
+        });
+        await page.evaluate(value=>{
+          cloudSession=value;
+          addDetailsCache.set(tmdbDetailsCacheKey('movie',80112),{id:80112,title:'Second catalogue film',media_type:'movie'});
+          showView('search',{restore:true});
+        },session(USERS.normal));
+        await page.locator('#catalogDiscovery').click();
+        await page.locator('#catalogResult-movie-80111').waitFor();
+        await page.evaluate(()=>{window.firstCatalogNode=document.getElementById('catalogResult-movie-80111')});
+        await page.locator('#catalogDiscoveryMore').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('#catalogResult-movie-80112').waitFor();
+        assert.equal(await page.evaluate(()=>window.firstCatalogNode===document.getElementById('catalogResult-movie-80111')),true);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'catalogDiscoveryMore');
+        assert.equal(await page.locator('#catalogDiscoveryResults .b23-discovery-row').count(),2);
+        await page.locator('#catalogResult-movie-80112').click();
+        await page.locator('#detailTitle').waitFor();
+        await page.locator('#detailBack').click();
+        await page.waitForFunction(()=>document.activeElement.id==='catalogResult-movie-80112');
+        assert.equal(await page.locator('#catalogDiscoveryResults .b23-discovery-row').count(),2);
+        assert.deepEqual(calls,[1,2]);
+      }finally{await app.close()}
+    });
+
+    await run('Home ignores a pending TMDB response after sign-out and keeps guest actions',async()=>{
+      const app=await openApp({autoSync:false}),{page}=app;
+      try{
+        let release,started;
+        const waiting=new Promise(resolve=>{started=resolve}),pending=new Promise(resolve=>{release=resolve});
+        await page.route('**/functions/v1/tmdb',async route=>{
+          started();await pending;
+          await route.fulfill({json:{total_pages:1,results:[{id:80255,title:'Late former account'}]}}).catch(()=>{});
+        });
+        await page.evaluate(value=>{
+          b16ShelfPrefs=b16NormalizeShelves({order:['popularFilms'],hidden:['popularShows','trendingFilms','trendingShows','newFilms','newShows']});
+          storeCloudSession(value);
+        },session(USERS.normal));
+        await waiting;
+        await page.evaluate(()=>signOutCloud());
+        release();
+        await page.waitForFunction(()=>b102InFlight.size===0&&b102Owner==='');
+        assert.equal(await page.locator('#b102-open-popularFilms-80255').count(),0);
+        assert.equal(await page.evaluate(()=>$('#b102CatalogStatus').hidden&&$('#b16PickBtn').getClientRects().length>0),true);
+      }finally{await app.close()}
+    });
+
+    await run('Artwork diagnostics can be used with the keyboard and distinguish browser and relay',async()=>{
+      const app=await openApp(),{page}=app;
+      try{
+        const jpegProbe='https://image.tmdb.org/t/p/w185/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg';
+        const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA14AAAAASUVORK5CYII=','base64');
+        await page.route(jpegProbe,route=>route.fulfill({contentType:'image/png',body:png}));
+        await page.evaluate(()=>openArtworkDiagnostics());
+        await page.locator('#b102ArtworkProbe').focus();
+        await page.keyboard.press('Enter');
+        await page.getByText('Напрямую: OK. Резервный канал: доступен только в STAGING.',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'b102ArtworkProbe');
+      }finally{await app.close()}
+    });
 
     await run('native TV shows a real search grid with card actions and a guest catalogue on Home',async()=>{
       const app=await openApp({viewport:{width:960,height:540}}),{page}=app;
@@ -3330,7 +3436,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta101-tv-cinema-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta102-full-cinema-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

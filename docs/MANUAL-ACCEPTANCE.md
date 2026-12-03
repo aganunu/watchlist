@@ -1,5 +1,7 @@
 # Lean physical acceptance
 
+For the cumulative candidate, use the [Beta 102 targeted physical checks](BETA102-FULL-CINEMA.md#focused-physical-acceptance).
+
 ## Beta 101 TV Cinema delta
 
 Previously passed on the physical Xiaomi TV with Beta 100: in-place APK upgrade,
