@@ -32,3 +32,7 @@ Verified 2026-11-29.
 See [Feature inventory](FEATURE-INVENTORY.md), [Staging](STAGING.md), [Known issues](KNOWN-ISSUES.md), [Roadmap](ROADMAP.md), [Manual acceptance](MANUAL-ACCEPTANCE.md) and the [RC rollback guide](BETA15-RELEASE-CANDIDATE.md).
 
 The Windows Chromium sample with 2,002 synthetic library items measured 137 ms for a rebuild and 6–31 ms for five filters, with 30 initial list rows. These are one-run local measurements, not physical TV benchmarks. The committed HTML increased from 369,453 bytes at the RC to 506,729 bytes at the integrated baseline.
+
+## Beta 33 integration
+
+Beta 33 is an integration candidate over Beta 32. The public updater is gated on release signer approval and a tested migration.

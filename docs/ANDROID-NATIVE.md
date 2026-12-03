@@ -31,3 +31,7 @@ An isolated API 37 emulator accepted a signed in-place update from Alpha 3 and r
 For Downloader, verify the APK against the currently installed build using the update verifier below. Then run `python tools/share_apk.py <verified.apk> <sha256> [--bind <PC-LAN-IPv4> | --tv <TV-LAN-IPv4>]` and open the printed URL on the TV. The helper tries TCP ports 8888–8891 in order and stops after 15 minutes or Ctrl+C. It serves one file and leaves firewall settings intact. Confirm the update in Android Package Installer.
 
 Instrumentation builds with :app:assembleDebugAndroidTest. On a disposable emulator, install the matching app and test APK, copy that candidate APK to the app-private cache/updater_fixture.apk, and run am instrument -w io.github.aganunu.watchlistnative.staging.test/io.github.aganunu.watchlistnative.UpdateVerifierFixture. The fixture checks the APK bytes, certificate path, version and package with the on-device verifier.
+
+## Beta 33 integration
+
+For Beta 33 release signing, migration and the source center, see [Beta 33 Media Platform](BETA33-MEDIA-PLATFORM.md).

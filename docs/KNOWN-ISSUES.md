@@ -22,3 +22,7 @@ The Organizer tombstones protect upgraded clients using CAS and stable record ID
 - Viewing-event retention and cross-device duplicate detection remain open. The staged implementation suppresses repeated local completion signals for one target within a minute.
 - The next-episode view uses known seasons and counts. Actual release date and playable source must be checked separately.
 - Use trusted certificates and exact origins for Companion. Android TV trust stores, browser Local Network Access and native codecs can restrict use.
+
+## Beta 33 integration
+
+Beta 33: Android Debug cannot be published as a trusted update channel. Native remote execution, real media servers and hosted backend acceptance remain open.

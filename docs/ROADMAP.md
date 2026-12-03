@@ -23,3 +23,7 @@ Beta 21 implements the cloud Organizer layer. Remaining identity work covers ali
 4. Extend TMDB discovery with a small allowlist, authentication, budgets, caching and staging verification. Start with one independently useful endpoint, then add release and recommendation views.
 5. Improve Player v2 source/version selection, subtitles, audio and quality using current backend capabilities. Test remote control consent and Jellyfin interoperability separately.
 6. Consider device registry, trusted discovery and reconnect only after measuring real LAN, certificate and Local Network Access constraints. Keep integrations with legal providers optional and avoid a universal proxy.
+
+## Beta 33 integration
+
+Beta 33 adds connected-source discovery and a release signing workflow. Next: validate the migration and updater end to end, then complete native remote control and trusted devices.

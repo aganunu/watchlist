@@ -38,3 +38,7 @@ Prior user reports on Opera GX, iPhone PWA and Xiaomi Android TV are retained as
 - On the Viewing Events build, replay one film and one episode, edit a date, remove an incorrect event and check the calendar and two-device sync without changing the watched flag.
 
 Perform production rollout only after the separate release approval described in [the RC guide](BETA15-RELEASE-CANDIDATE.md).
+
+## Beta 33 integration
+
+Beta 33: verify backup and import on a clean emulator, then on one physical acceptance build check source navigation, track preferences and the installer flow once a release signer is approved.
