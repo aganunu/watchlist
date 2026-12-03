@@ -46,4 +46,18 @@ class Test(unittest.TestCase):
    with self.assertRaises(urllib.error.HTTPError) as e:urllib.request.urlopen(urllib.request.Request(url+path,headers={'Range':'bytes=0-1,3-4'}))
    self.assertEqual(e.exception.code,416);self.assertEqual(len(seen),1)
   finally:srv.shutdown();srv.server_close();thread.join()
+ def test_jellyfin_standard_authorization_and_range_stay_upstream(self):
+  from unittest.mock import Mock
+  self.b.opener=Mock()
+  self.b.request('/Videos/'+A+'/stream.mp4',{'Static':'true'},'bytes=0-15')
+  request=self.b.opener.open.call_args.args[0]
+  self.assertTrue(request.get_header('Authorization').startswith('MediaBrowser '))
+  self.assertIn('Token="token"',request.get_header('Authorization'))
+  self.assertFalse(request.has_header('X-emby-token'))
+  self.assertEqual(request.get_header('Range'),'bytes=0-15')
+  self.assertNotIn('token',request.full_url)
+ def test_invalid_token_cannot_inject_authorization_parameters(self):
+  for token in ('token"','a\r\nX-Foo: injected','a'*257):
+   with self.assertRaises(ValueError):
+    Bridge('http://127.0.0.1:8096',token,A,'https://media.example','https://aganunu.github.io')
 if __name__=='__main__':unittest.main()

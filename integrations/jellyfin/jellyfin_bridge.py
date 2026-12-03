@@ -38,11 +38,12 @@ def exact_item(item, kind, tmdb):
 class Bridge:
     def __init__(self, server, token, user, public, origin, secret=None, opener=None):
         self.server=base_url(server);self.public=base_url(public,True)
-        if not token or not ID.fullmatch(user): raise ValueError('User token and user id required')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,256}',token or '') or not ID.fullmatch(user): raise ValueError('User token and user id required')
         if urlsplit(origin).scheme!='https' or urlsplit(origin).path or urlsplit(origin).query or urlsplit(origin).fragment or not urlsplit(origin).hostname: raise ValueError('Exact HTTPS app origin required')
         self.token=token;self.user=user;self.origin=origin;self.secret=secret or secrets.token_bytes(32);self.opener=opener or urllib.request.build_opener(NoRedirect())
     def request(self,path,params=None,range_value=None,method='GET'):
-        headers={'X-Emby-Token':self.token,'Accept-Encoding':'identity'}
+        authorization = f'MediaBrowser Client="Watchlist", Device="Bridge", DeviceId="watchlist-bridge", Version="1.0", Token="{self.token}"'
+        headers = {'Authorization': authorization, 'Accept-Encoding': 'identity'}
         if range_value: headers['Range']=range_value
         url=self.server+path+('?' + urlencode(params) if params else '')
         return self.opener.open(urllib.request.Request(url,headers=headers,method=method),timeout=15)

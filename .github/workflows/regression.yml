@@ -64,6 +64,9 @@ jobs:
       - name: Static, server and browser regression tests
         run: npm test
 
+      - name: Jellyfin bridge regressions
+        run: python -B -m unittest discover -s integrations/jellyfin -p test_jellyfin_bridge.py
+
   pairing-postgrest:
     runs-on: ubuntu-latest
     timeout-minutes: 6
