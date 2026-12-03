@@ -2,6 +2,32 @@
   'use strict';
   if (window.watchlistNativeOffer) return;
   let pending = null;
+  let backup = null;
+  const backupFormats = new Set(['watchlist-full-backup', 'watchlist-device-preferences']);
+  window.watchlistNativeExportBackup = data => {
+    if (!backupFormats.has(data?.format)) return false;
+    if (data.tmdbToken !== undefined) {
+      alert('Для переноса на Android экспортируйте копию без TMDB Token.');
+      return true;
+    }
+    const text = JSON.stringify(data);
+    if (text.length > 4 * 1024 * 1024) {
+      alert('Копия слишком большая для экспорта в Android. Используйте браузерную версию.');
+      return true;
+    }
+    if (backup) return true;
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+    backup = {id, text, timer:setTimeout(()=>{if(backup?.id===id)backup=null},30000)};
+    location.href = 'watchlist-native://backup?id=' + id;
+    return true;
+  };
+  window.watchlistNativeReadBackup = (id, offset) =>
+    backup?.id===id&&Number.isInteger(offset)&&offset>=0 ? backup.text.slice(offset,offset+16000) : null;
+  window.watchlistNativeFinishBackup = id => {
+    if (backup?.id!==id) return;
+    clearTimeout(backup.timer);
+    backup=null;
+  };
   window.watchlistNativeUpdates = () => {location.href = "watchlist-native://updates";};
   window.watchlistNativeOffer = (payload, callback) => {
     if (pending) return false;

@@ -12,7 +12,7 @@ const redirect = read('v6-beta15.html');
 const manifest = JSON.parse(read('manifest.webmanifest'));
 
 test('canonical shell contains the Beta 15 build marker and valid JavaScript', () => {
-  assert.match(html, /name="watchlist-build"\s+content="beta32-connected-media-1"/);
+  assert.match(html, /name="watchlist-build"\s+content="beta33-media-platform-1"/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'inline application script is present');
   assert.doesNotThrow(() => new Function(script[1]));
@@ -25,6 +25,27 @@ test('native TV compatibility hook accepts the staging bundle marker', () => {
   assert.doesNotThrow(() => new Function(tv));
 });
 
+test('Android native backup hands off only selected backup formats by a single-use identifier', () => {
+  const script=read('android/app/src/main/assets/watchlist-native-playback.js');
+  const vm=require('node:vm');
+  const sandbox={window:{},location:{href:''},crypto:require('node:crypto').webcrypto,
+    alert:()=>{},setTimeout:()=>0,clearTimeout:()=>{}};
+  vm.runInNewContext(script,sandbox);
+  const api=sandbox.window;
+  assert.equal(api.watchlistNativeExportBackup({format:'unrelated',secret:'private'}),false);
+  assert.equal(api.watchlistNativeExportBackup({format:'watchlist-full-backup',tmdbToken:'private'}),true);
+  assert.equal(sandbox.location.href,'');
+  const backup={format:'watchlist-full-backup',formatVersion:1,state:{notes:{id:'ordinary fixture'}}};
+  assert.equal(api.watchlistNativeExportBackup(backup),true);
+  const route=new URL(sandbox.location.href),id=route.searchParams.get('id');
+  assert.equal(route.hostname,'backup');
+  assert.match(id,/^[a-f0-9]{32}$/);
+  assert.equal(api.watchlistNativeReadBackup('wrong',0),null);
+  assert.deepEqual(JSON.parse(api.watchlistNativeReadBackup(id,0)),backup);
+  api.watchlistNativeFinishBackup(id);
+  assert.equal(api.watchlistNativeReadBackup(id,0),null);
+});
+
 test('manifest keeps the installed PWA identity', () => {
   assert.equal(manifest.id, './?appv=563');
   assert.equal(manifest.start_url, './?appv=563');
@@ -33,8 +54,8 @@ test('manifest keeps the installed PWA identity', () => {
 });
 
 test('service worker validates the canonical shell before caching it', () => {
-  assert.match(sw, /const CACHE = 'watchlist-beta32-connected-media-1'/);
-  assert.match(sw, /const BUILD_MARKER = 'beta32-connected-media-1'/);
+  assert.match(sw, /const CACHE = 'watchlist-beta33-media-platform-1'/);
+  assert.match(sw, /const BUILD_MARKER = 'beta33-media-platform-1'/);
   assert.match(sw, /responseHasCurrentBuild\(canonical\)/);
   assert.match(sw, /throw new Error\(`Canonical shell is missing build marker/);
   assert.match(sw, /response\.ok && isCanonical && await responseHasCurrentBuild\(response\)/);

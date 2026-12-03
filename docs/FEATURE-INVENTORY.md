@@ -47,3 +47,7 @@ The original staging implementation was reviewed against the Beta 15 RC applicat
 | Companion | Local Windows scanner and HTTPS range server | Separate Draft PR #30. No Player v2 change required |
 
 To move a synthetic dataset intentionally, use the app's full backup for library, history, progress, ratings and notes, and use the two separate device backups for collections and queue/recommendations. The new device-preferences file explicitly moves theme, keyboard mode, shelves and presets. It carries no session, library, search history or credentials. Same-origin namespace migration never reads the other environment's account or payload. Export a target backup before an intentional replace import.
+
+## Beta 33 integration
+
+Beta 33: source center, combined local and online discovery, shared URL expiry, Android backup document picker, subtitle language and audio focus.

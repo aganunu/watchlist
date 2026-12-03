@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta32-connected-media-1';
+const BUILD_MARKER = 'beta33-media-platform-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -330,10 +330,35 @@ async function main() {
         assert.equal(calls,2);
       }finally{await app.close()}
     });
+    await run('connected sources open together and online failure leaves Home Engine playable',async()=>{
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      try{
+        let release;
+        const delayed=new Promise(resolve=>{release=resolve});
+        await page.route('https://catalog.example.test/**',async route=>{
+          await delayed;
+          await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},json:{invalid:true}});
+        });
+        await page.evaluate(()=>{
+          b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:playbackProgressKey(fixtureEpisode),url:'https://media.example.test/library.mp4'}]}));
+          openPlaybackSourceSetup(fixtureEpisode);
+        });
+        assert.equal(await page.locator('[data-mode=all]').getAttribute('aria-pressed'),'true');
+        await page.locator('#homeEngineOpen:visible').waitFor();
+        await page.getByText('Поиск онлайн-источников…',{exact:true}).waitFor();
+        release();
+        await page.getByText(/Недоступно каталогов: 1 из 1/).waitFor();
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await page.locator('#homeEngineOpen').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('/library.mp4'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+      }finally{await app.close()}
+    });
     await run('Beta 24 settings center is device-local and survives reopening',async()=>{
       const app=await openApp(),{page}=app;
       try{
-        await page.evaluate(()=>openTechPanel());await page.locator('#b24ProviderCenter').click();
+        await page.evaluate(()=>openTechPanel());await page.locator('#b33SourceCenter').click();await page.locator('#b24ProviderCenter').click();
         await page.locator('#b24CenterInput').fill('https://catalog.example.test/sources');await page.locator('#b24CenterAdd').click();
         assert.equal(await page.locator('#b24CenterRows .b24-center-row').count(),1);
         assert.deepEqual(await page.evaluate(()=>b24Endpoints()),['https://catalog.example.test/sources']);
@@ -366,7 +391,7 @@ async function main() {
       const app=await openApp(),{page}=app;
       try{
         const calls=await b25Mock(page);
-        await page.evaluate(()=>openTechPanel());await page.locator('#b25TorrSettings').click();
+        await page.evaluate(()=>openTechPanel());await page.locator('#b33SourceCenter').click();await page.locator('#b25TorrSettings').click();
         assert.equal(calls.length,0);
         await page.locator('#b25Connect').click();await page.getByText('Подключён: MatriX.142.2.',{exact:false}).waitFor();
         assert.equal(await page.evaluate(()=>b25Profiles().local),'http://127.0.0.1:8090');
@@ -2444,7 +2469,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1'],['78ed2b5e364972714b2f25e45f9cd0ded682f75e','beta32-connected-media-1']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});
@@ -2490,7 +2515,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta32-connected-media-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta33-media-platform-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

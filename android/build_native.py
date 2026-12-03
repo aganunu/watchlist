@@ -1,13 +1,15 @@
 """Build a staging-only Watchlist APK from the canonical web entry."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from zipfile import ZipFile
+
+from verify_update import inspect
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = ROOT / "android"
@@ -46,13 +48,62 @@ def platform_sdk(env):
     raise SystemExit("Android SDK Platform 35 is required. Set ANDROID_HOME to the Android SDK directory.")
 
 
+SIGNER_ENV = (
+    "WATCHLIST_RELEASE_KEYSTORE", "WATCHLIST_RELEASE_ALIAS",
+    "WATCHLIST_RELEASE_STORE_PASSWORD", "WATCHLIST_RELEASE_KEY_PASSWORD",
+    "WATCHLIST_RELEASE_CERT_SHA256",
+)
+
+
+def release_configuration(env, root=ROOT):
+    if any(not env.get(name) for name in SIGNER_ENV):
+        raise SystemExit("Set all five WATCHLIST_RELEASE_* environment variables.")
+    store = Path(env[SIGNER_ENV[0]])
+    if not store.is_absolute() or not store.is_file():
+        raise SystemExit("Set WATCHLIST_RELEASE_KEYSTORE to an absolute file outside the repository.")
+    store = store.resolve()
+    git_dir = subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root, text=True).strip()
+    if store.is_relative_to(root.resolve()) or store.is_relative_to(Path(git_dir).resolve().parent):
+        raise SystemExit("Keep the release keystore outside the repository.")
+    if not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", env[SIGNER_ENV[1]]):
+        raise SystemExit("Use a simple alphanumeric release key alias.")
+    if not re.fullmatch(r"[a-fA-F0-9]{64}", env[SIGNER_ENV[4]]):
+        raise SystemExit("Set the independently recorded release certificate SHA-256.")
+    return store
+
+
+def sign_release(unsigned, destination, sdk, store, env):
+    tools = sdk / "build-tools" / "35.0.0"
+    apksigner = tools / ("apksigner.bat" if WINDOWS else "apksigner")
+    with tempfile.TemporaryDirectory(prefix="verified-", dir=destination.parent) as temp:
+        signed = Path(temp) / destination.name
+        command = [
+            str(apksigner), "sign", "--ks", str(store), "--ks-key-alias", env[SIGNER_ENV[1]],
+            "--ks-pass", "env:" + SIGNER_ENV[2], "--key-pass", "env:" + SIGNER_ENV[3],
+            "--out", str(signed), str(unsigned),
+        ]
+        if WINDOWS:
+            # Invoke the SDK shell script through Python's subprocess shim rather than
+            # interpolating an untrusted keystore path into a PowerShell command.
+            if any(c in str(store)+str(signed)+str(unsigned)+str(apksigner) for c in '%!&|<>^"'):
+                raise SystemExit("Signing paths cannot contain shell metacharacters on Windows.")
+        subprocess.run(command, env=env, check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        inspect(signed, tools, env[SIGNER_ENV[4]])
+        signed.replace(destination)
+
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python android/build_native.py <synthetic staging-base.js>")
-    base = Path(sys.argv[1]).resolve(strict=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base", type=Path)
+    parser.add_argument("--release", action="store_true", help="Sign staging with the approved release certificate")
+    options = parser.parse_args()
+    base = options.base.resolve(strict=True)
     if base.name != "staging-base.js" or base.stat().st_size > 1_000_000:
         raise SystemExit("Provide the bounded staging-base.js synthetic fixture from the staging repository.")
     env = os.environ.copy()
+    store = release_configuration(env) if options.release else None
+    if options.release and subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True).strip():
+        raise SystemExit("Commit tracked source changes before creating a release-signed APK.")
+    build_env = {name: value for name, value in env.items() if name not in SIGNER_ENV}
     jdk = compatible_java(env)
     sdk = platform_sdk(env)
     env.update(JAVA_HOME=str(jdk), ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk))
@@ -60,19 +111,30 @@ def main():
     env["WATCHLIST_STAGING_SOURCE_REF"] = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
     ).strip()
+    build_env.update(JAVA_HOME=str(jdk), ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk), PATH=env["PATH"],
+                     WATCHLIST_STAGING_SOURCE_REF=env["WATCHLIST_STAGING_SOURCE_REF"])
+    variant = "Release" if options.release else "Debug"
     with tempfile.TemporaryDirectory(prefix="watchlist-native-") as directory:
         bundle = Path(directory)
-        subprocess.run(["node", ROOT / "tools" / "build_staging.cjs", bundle, "--native"], cwd=ROOT, env=env, check=True)
+        subprocess.run(["node", ROOT / "tools" / "build_staging.cjs", bundle, "--native"], cwd=ROOT, env=build_env, check=True)
         shutil.copyfile(base, bundle / "staging-base.js")
-        args = ["--no-daemon", "--console=plain", f"-PwatchlistBundle={bundle}", ":app:assembleDebug"]
+        args = ["--no-daemon", "--console=plain", f"-PwatchlistBundle={bundle}", f":app:assemble{variant}"]
         runner = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(["gradlew.bat", *args])] if WINDOWS else ["./gradlew", *args]
-        subprocess.run(runner, cwd=ANDROID, env=env, check=True)
-    apk = ANDROID / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
+        subprocess.run(runner, cwd=ANDROID, env=build_env, check=True)
+    output = ANDROID / "app" / "build" / "outputs" / "apk" / variant.lower()
+    apk = output / ("app-release-unsigned.apk" if options.release else "app-debug.apk")
     with ZipFile(apk) as data:
         shell = data.read("assets/native-bundle/index.html")
         source_marker = b'content="' + env["WATCHLIST_STAGING_SOURCE_REF"].encode("ascii") + b'"'
-        if source_marker not in shell or b"beta32-staging-media-1" not in shell or b"owiqnzkavzjqbckstegc" in shell:
+        if source_marker not in shell or b"beta33-staging-platform-1" not in shell or b"owiqnzkavzjqbckstegc" in shell:
             raise SystemExit("APK staging marker or source provenance check failed.")
+    if options.release:
+        signed = output / "watchlist-staging-release.apk"
+        # apksigner and its verifier need the same pinned Java as Gradle.
+        for name in ("JAVA_HOME", "PATH"):
+            os.environ[name] = env[name]
+        sign_release(apk, signed, sdk, store, env)
+        apk = signed
     with apk.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest()
     print(f"{apk} [{digest}]")
