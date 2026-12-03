@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta102-full-cinema-1';
+const BUILD_MARKER = 'beta103-cinema-providers-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -250,6 +250,59 @@ async function main() {
     // Beta 24 integrated regression cases. All external traffic uses synthetic fixtures.
 
 
+    await run('free cinema shelf opens a public film and selects its version without a URL at TV width',async()=>{
+      const app=await playerApp({viewport:{width:960,height:540}}),{page}=app;
+      try{
+        await page.evaluate(()=>{document.documentElement.dataset.watchlistNativeTv='true';window.__watchlist27Installed=true;});
+        const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
+        assert.equal(await page.evaluate(patch),'installed');
+        const film=page.locator('#b103-free-10378');
+        assert.ok(await page.locator('#b102-free [data-open-film]').count()>=5);
+        await page.locator('#randomBtn').focus();
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),await film.getAttribute('id'));
+        await page.keyboard.press('Enter');
+        await page.locator('#detailPlay').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('.b103-source-layout .b103-source-context').waitFor();
+        await page.locator('.b24-online-results .b18-source-card').first().focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('Big_Buck_Bunny_4K.webm.480p.vp9.webm'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      }finally{await app.close()}
+    });
+
+    await run('online variants expose independent results and filter quality and language locally',async()=>{
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      try{
+        const calls=[];
+        await page.route('https://catalog-ok.example.test/sources?*',async route=>{
+          calls.push('good');
+          await route.fulfill({json:{version:1,target:{media:'movie',tmdbId:7},sources:[
+            {url:'https://video.example.test/hi.mp4',format:'mp4',label:'Cinema high',quality:'1080p',audio:'Русский'},
+            {url:'https://video.example.test/low.mp4',format:'mp4',label:'Cinema low',quality:'480p',audio:'English'}
+          ]}});
+        });
+        await page.route('https://catalog-down.example.test/sources?*',route=>{
+          calls.push('bad');
+          return route.fulfill({status:200,json:{unexpected:true}});
+        });
+        await page.evaluate(()=>{
+          b16Save(B24_PROVIDER_KEY,['https://catalog-ok.example.test/sources','https://catalog-down.example.test/sources']);
+          openPlaybackSourceSetup(fixtureTarget);
+        });
+        await page.locator('.b103-catalog-health').getByText(/catalog-down.*ошибка запроса/).waitFor();
+        await page.locator('.b103-catalog-health').getByText(/catalog-ok.*вариантов: 2/).waitFor();
+        assert.equal(await page.locator('.b24-online-results button').count(),2);
+        await page.locator('.b103-source-query').fill('1080P русский');
+        assert.equal(await page.locator('.b24-online-results button').count(),1);
+        assert.match(await page.locator('.b24-online-results button').textContent(),/Cinema high/);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        assert.deepEqual(calls.sort(),['bad','good']);
+      }finally{await app.close()}
+    });
+
     for(const viewport of [{width:1280,height:720},{width:960,height:540},{width:1920,height:1080}]){
       await run(`native TV D-pad reaches every Continue Watching action from the home hero ${viewport.width}`,async()=>{
         const app=await playerApp({viewport}),{page}=app;
@@ -348,9 +401,40 @@ async function main() {
         await page.locator('#catalogResult-movie-80112').click();
         await page.locator('#detailTitle').waitFor();
         await page.locator('#detailBack').click();
-        await page.waitForFunction(()=>document.activeElement.id==='catalogResult-movie-80112');
+        try{await page.waitForFunction(()=>document.activeElement.id==='catalogResult-movie-80112',null,{timeout:4000})}
+        catch(error){assert.fail(JSON.stringify(await page.evaluate(()=>({focus:document.activeElement.id,view:currentView,
+          modal:tvfixModalOpen(),route:location.hash,results:$('#catalogDiscoveryResults')?.children.length,
+          status:$('#catalogDiscoveryStatus')?.textContent}))));}
         assert.equal(await page.locator('#catalogDiscoveryResults .b23-discovery-row').count(),2);
         assert.deepEqual(calls,[1,2]);
+      }finally{await app.close()}
+    });
+
+    await run('Discovery combines thematic genre and duration and restores both after detail',async()=>{
+      const app=await openApp({autoSync:false}),{page}=app;
+      try{
+        const calls=[];
+        await page.route('**/functions/v1/tmdb',async route=>{
+          const request=route.request().postDataJSON();calls.push(request);
+          await route.fulfill({json:{total_pages:1,results:request.operation==='catalog/theme'&&request.max_minutes===90&&request.genre===35?
+            [{id:80612,title:'Short comedy'}]:[]}});
+        });
+        await page.evaluate(value=>{
+          cloudSession=value;
+          addDetailsCache.set(tmdbDetailsCacheKey('movie',80612),{id:80612,title:'Short comedy',media_type:'movie'});
+          showView('search',{restore:true});
+        },session(USERS.normal));
+        await page.locator('#catalogDiscovery').click();
+        await page.locator('#catalogDiscoveryList').selectOption('theme');
+        await page.locator('#b103ThemeGenre').selectOption('35');
+        await page.locator('#b103ThemeRuntime').selectOption('90');
+        await page.locator('#catalogResult-movie-80612').click();
+        await page.locator('#detailTitle').waitFor();
+        await page.locator('#detailBack').click();
+        await page.locator('#catalogResult-movie-80612').waitFor();
+        assert.equal(await page.locator('#b103ThemeGenre').inputValue(),'35');
+        assert.equal(await page.locator('#b103ThemeRuntime').inputValue(),'90');
+        assert.deepEqual(calls.at(-1),{operation:'catalog/theme',media:'movie',page:1,genre:35,max_minutes:90});
       }finally{await app.close()}
     });
 
@@ -885,7 +969,7 @@ async function main() {
         await page.locator('#b24OnlinePane:visible').waitFor();
         await page.getByText('Big Buck Bunny — открытый фильм',{exact:true}).click();
         await page.locator('#playerResume').click();
-        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('BigBuckBunny.mp4'));
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('Big_Buck_Bunny_4K.webm.480p.vp9.webm'));
         await page.evaluate(()=>fixtureSignal('can-play'));
         assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
         assert.match(await page.locator('#playerSubtitle').innerText(),/Blender Open Movie/);
@@ -1113,11 +1197,11 @@ async function main() {
         await page.evaluate(()=>closeModal());await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode,{initialMode:'torrent',permitAuto:false}));await page.waitForFunction(()=>b25CatalogEntries().length===1);assert.equal(await page.getByText('Owned movie',{exact:true}).count(),0);
       }finally{await app.close()}
     });
-    await run('Beta 80 TV prefers exact TorrServer match but explicit online overrides it',async()=>{
+    await run('TV lists exact TorrServer and online concurrently but explicit online remains isolated',async()=>{
       const app=await playerApp(),{page}=app;
       try{
         await b25Mock(page);await page.evaluate(()=>{document.documentElement.dataset.watchlistNativeTv='true';b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});window.b80Target={...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny'};openPlaybackSourceSetup(b80Target,{permitAuto:false})});
-        await page.locator('.b25-quick').waitFor();assert.equal(await page.locator('.b18-source-tabs [data-mode="torrent"]').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#b24OnlinePane').isVisible(),false);
+        await page.locator('.b25-quick').waitFor();assert.equal(await page.locator('.b18-source-tabs [data-mode="all"]').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#b24OnlinePane').isVisible(),true);
         await page.evaluate(()=>closeModal());await page.evaluate(()=>openPlaybackSourceSetup(b80Target,{initialMode:'online',permitAuto:false}));await page.locator('#b24OnlinePane:visible').waitFor();assert.equal(await page.locator('#b25TorrentPane').isVisible(),false);
       }finally{await app.close()}
     });
@@ -3436,7 +3520,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta102-full-cinema-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta103-cinema-providers-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

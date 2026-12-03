@@ -279,6 +279,8 @@ public final class PlayerActivity extends Activity {
         String info=(video==null?"":video.width>0&&video.height>0?video.width+" × "+video.height:"")+
             (video!=null&&video.sampleMimeType!=null?" · "+video.sampleMimeType:"")+
             (audio!=null&&audio.sampleMimeType!=null?" · "+audio.sampleMimeType:"");
+        if(video!=null&&video.bitrate>0)info+=" · "+Math.round(video.bitrate/1000f)+" кбит/с";
+        if(audio!=null&&audio.channelCount>0)info+=" · аудиоканалов: "+audio.channelCount;
         new android.app.AlertDialog.Builder(this).setTitle(info.isEmpty()?"Настройки видео":info)
             .setItems(labels.toArray(new String[0]),(dialog,which)->{if(player==media)actions.get(which).run();})
             .setNegativeButton("Закрыть",null).show();

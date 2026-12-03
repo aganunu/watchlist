@@ -36,6 +36,7 @@ final class PosterLoader {
         Entry hit=cache.get(address);if(hit!=null){if(hit.expires>android.os.SystemClock.elapsedRealtime()){hits.incrementAndGet();return response(hit);}cache.remove(address);}
         if(!slots.tryAcquire())return null;
         HttpURLConnection c=null;
+        long started=android.os.SystemClock.elapsedRealtime();
         try{
             c=(HttpURLConnection)new URL(address).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(5000);c.setReadTimeout(5000);c.setUseCaches(false);
             c.setRequestProperty("Accept","image/jpeg,image/png,image/webp");c.setRequestProperty("Accept-Encoding","identity");
@@ -46,7 +47,7 @@ final class PosterLoader {
                 byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>PosterPolicy.LIMIT||android.os.SystemClock.elapsedRealtime()>deadline)throw new java.io.IOException("Artwork bound");out.write(buf,0,n);}
             }
             byte[] data=out.toByteArray();if(!PosterPolicy.valid(mime,data)){errors.incrementAndGet();last="неверные данные изображения";return null;}
-            Entry e=new Entry(data,mime);if(PosterPolicy.cacheable(c.getHeaderField("Cache-Control")))cache.put(address,e);ok.incrementAndGet();last="HTTP 200";return response(e);
+            Entry e=new Entry(data,mime);if(PosterPolicy.cacheable(c.getHeaderField("Cache-Control")))cache.put(address,e);ok.incrementAndGet();last="HTTP 200 · "+mime+" · "+(android.os.SystemClock.elapsedRealtime()-started)+" мс";return response(e);
         }catch(Exception e){errors.incrementAndGet();last=e instanceof javax.net.ssl.SSLException?"ошибка TLS":e instanceof java.net.SocketTimeoutException?"тайм-аут":e instanceof java.net.UnknownHostException?"ошибка DNS":"сетевая ошибка или лимит";return null;}
         finally{if(c!=null)c.disconnect();slots.release();}
     }

@@ -1,7 +1,7 @@
-const CACHE = 'watchlist-beta102-full-cinema-1';
+const CACHE = 'watchlist-beta103-cinema-providers-1';
 const CACHE_PREFIX = 'watchlist-';
-const BUILD_MARKER = 'beta102-full-cinema-1';
-const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta102-full-cinema-1["'])[^>]*>/i;
+const BUILD_MARKER = 'beta103-cinema-providers-1';
+const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta103-cinema-providers-1["'])[^>]*>/i;
 const ROOT_URL = new URL('./', self.location.href).href;
 const INDEX_URL = new URL('./index.html', self.location.href).href;
 const ROOT_PATH = new URL(ROOT_URL).pathname;
@@ -19,7 +19,8 @@ const BASE_URLS = new Set([
 ]);
 
 // Beta 24 artwork: only public TMDB raster images, not arbitrary cross-origin URLs.
-const B24_ART_CACHE = CACHE_PREFIX+'artwork-v1';
+const B24_ART_CACHE = CACHE_PREFIX+'artwork-v2';
+const B103_ART_TTL = 7*24*60*60*1000;
 const B24_ART_LIMIT = 48, B24_ART_BYTES = 1024*1024;
 function b24ArtworkRequest(request){
   if(request.method!=='GET'||request.destination!=='image')return false;
@@ -31,7 +32,14 @@ async function b24ArtworkBody(response){
   if(!response.ok||/\b(?:no-store|private)\b/i.test(response.headers.get('cache-control')||'')||!['image/jpeg','image/png','image/webp'].includes(type)||!response.body||Number(response.headers.get('content-length'))>B24_ART_BYTES)return null;
   const reader=response.body.getReader(),chunks=[];let total=0;
   try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>B24_ART_BYTES){await reader.cancel();return null}chunks.push(value)}
-    if(!total)return null;return new Response(new Blob(chunks,{type}),{headers:{'Content-Type':type}});
+    if(total<12)return null;
+    const blob=new Blob(chunks,{type});
+    const header=new Uint8Array(await blob.slice(0,12).arrayBuffer());
+    const starts=(bytes,offset=0)=>bytes.every((byte,index)=>header[offset+index]===byte);
+    const valid=type==='image/jpeg'?starts([255,216,255]):type==='image/png'?starts([137,80,78,71,13,10,26,10]):
+      starts([82,73,70,70])&&starts([87,69,66,80],8);
+    if(!valid)return null;
+    return new Response(blob,{headers:{'Content-Type':type,'X-Watchlist-Cached-At':String(Date.now())}});
   }finally{reader.releaseLock()}
 }
 let b24ArtWrite=Promise.resolve();
@@ -42,7 +50,13 @@ async function b24RememberArt(request,response){
 }
 async function b24ServeArtwork(request){
   // Cache only verified readable bytes. Opaque responses are never stored.
-  try{if((await caches.keys()).includes(B24_ART_CACHE)){const hit=await (await caches.open(B24_ART_CACHE)).match(request.url);if(hit)return hit}}catch(_){}
+  try{
+    if((await caches.keys()).includes(B24_ART_CACHE)){
+      const hit=await (await caches.open(B24_ART_CACHE)).match(request.url);
+      const time=Number(hit?.headers.get('X-Watchlist-Cached-At'));
+      if(hit&&time>0&&time<=Date.now()&&Date.now()-time<B103_ART_TTL)return hit;
+    }
+  }catch(_){}
   try{
     const response=await fetch(request.url,{mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(6000)});
     if(response.ok){let verified=null;try{verified=await b24ArtworkBody(response.clone())}catch(_){}if(verified)try{await b24RememberArt(request,verified)}catch(_){}return response}

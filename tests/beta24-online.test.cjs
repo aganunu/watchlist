@@ -29,7 +29,16 @@ test('online next requires one exact variant from same endpoint',()=>{assert.equ
 test('online next refuses soon-expiring or invalid links',()=>{assert.equal(B.autoCandidate(result([{...nextRow,expiresAt:11000}]),prev,1000),null);assert.equal(B.autoCandidate(result([{...nextRow,url:'http://unsafe.example/'}]),prev),null)});
 test('provider endpoint identity survives lookup even for equal host paths',async()=>{const r=await B.lookupAll(['https://a.example/one','https://a.example/two'],movie,async u=>response(envelope(movie,[{...src,url:u.includes('/one')?'https://v.example/one.mp4':'https://v.example/two.mp4'}])));assert.equal(r.rows.length,2);assert.notEqual(r.rows[0].providerEndpoint,r.rows[1].providerEndpoint)});
 
-test('expanded open films match only exact movie IDs and retain credits',()=>{for(const [id,file] of [[45745,'Sintel'],[133701,'TearsOfSteel']]){const rows=B.openFilms({...movie,tmdbId:id});assert.equal(rows.length,1);assert.ok(rows[0].url.endsWith('/'+file+'.mp4'));assert.match(rows[0].attribution,/CC BY 3.0/);assert.equal(B.openFilms({...episode,tmdbId:id}).length,0)}assert.equal(B.openFilms({...movie,tmdbId:999}).length,0)});
+test('expanded open films match exact movie IDs and use credited Wikimedia variants',()=>{
+ for(const [id,file] of [[45745,'Sintel_movie_4K.webm'],[133701,'Tears_of_Steel_1080p.webm']]){
+  const rows=B.openFilms({...movie,tmdbId:id});assert.equal(rows.length,1);
+  assert.equal(new URL(rows[0].url).hostname,'upload.wikimedia.org');
+  assert.ok(rows[0].url.endsWith('/'+file+'.480p.vp9.webm'));
+  assert.equal(rows[0].format,'webm');assert.match(rows[0].attribution,/CC BY 3.0/);
+  assert.equal(B.openFilms({...episode,tmdbId:id}).length,0);
+ }
+ assert.equal(B.openFilms({...movie,tmdbId:999}).length,0);
+});
 
 test('canonical decimal TMDB IDs from saved progress normalize without losing identity',()=>{assert.deepEqual(json(B.identity({...movie,tmdbId:'10378'})),json(B.identity(movie)));assert.deepEqual(json(B.identity({...episode,tmdbId:'1396'})),json(B.identity(episode)));for(const id of [' 10378','+10378','10378.0','1e4','9007199254740992','0','',true])assert.equal(B.identity({...movie,tmdbId:id}),null);assert.equal(B.openFilms({...movie,tmdbId:'10378'}).length,1)});
 test('provider progress yields a usable variant before the last catalogue returns',async()=>{

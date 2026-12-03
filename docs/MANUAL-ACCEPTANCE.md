@@ -1,5 +1,7 @@
 # Lean physical acceptance
 
+For the latest build use the [Beta 103 physical acceptance](BETA103-CINEMA-PROVIDERS.md#physical-acceptance).
+
 For the cumulative candidate, use the [Beta 102 targeted physical checks](BETA102-FULL-CINEMA.md#focused-physical-acceptance).
 
 ## Beta 101 TV Cinema delta
