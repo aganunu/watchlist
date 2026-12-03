@@ -1,49 +1,6 @@
-"""Chromium layout/focus fixture, not a full hosted Watchlist or Android WebView test.
-Run with Python playwright and installed Chromium (CHROMIUM env override)."""
-import os, pathlib, shutil
-from playwright.sync_api import sync_playwright
-ROOT=pathlib.Path(__file__).resolve().parents[1]
-PATCH=(ROOT/'app/src/main/assets/beta28-tv-layout.js').read_text()
-HTML='''<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>
-:root{--bg:#07090c;--panel:#10151b;--line:#28313a;--gold:#dfa52f}*{box-sizing:border-box}body{margin:0;color:white;background:var(--bg)}button,input,select{font:inherit}button{background:#242b33;color:white;border:1px solid #444;padding:10px}.desktop-side{display:none}.nav{position:fixed;bottom:0;left:0;right:0;display:flex}.top{display:flex;justify-content:space-between}.top-tools{display:flex}.view{display:none}.view.active{display:block}.hidden{display:none!important}.row-fixture{display:flex;gap:14px;margin:12px 0;height:108px;align-items:center}.row-fixture button{width:128px;height:76px}.carousel{display:flex;overflow:auto;gap:8px}.carousel button{flex:0 0 170px;height:130px}.player-active .desktop-side,.player-active .nav,.player-active .top{display:none!important}.player-active .app{padding:0!important}.modal-bg{position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:center;z-index:50;background:#000b}.modal{width:650px;max-height:88vh;overflow:auto;background:#182029;padding:20px}.modal .field{display:block;margin:20px 0}.modal .field input{display:block;width:100%;height:44px}.tvx-scroll-tools{position:sticky;top:0;background:#333}.rc5-keyboard{position:fixed;bottom:8px;left:8px;right:8px;z-index:10000;background:#242b33}.rc5-keyrow{display:flex;gap:5px}.rc5-keyrow button{flex:1;height:44px}
-</style><aside class="desktop-side"><button data-view="home" class="active">⌂</button><button data-view="list">☷</button><button id="deskAdd">＋</button><button data-view="search">⌕</button><button data-view="profile">◉</button></aside><main class="app"><header class="top"><div class="brand">Кино-менеджер</div><div class="top-tools"><button id="searchTop">⌕</button><button id="profileTop">A</button><button id="watchlist27NativeMenu">TV</button></div></header><section id="view-home" class="view active"><div id="rows"></div><div class="carousel"><button id="carouselFirst">First</button><button id="carouselSecond">Second</button></div></section><section id="view-list" class="view"><button id="listFirst">List item</button></section><section id="view-player" class="view"><button id="playerFirst">Player</button></section></main><nav class="nav"><button>Главная</button></nav><div id="modalBg" class="modal-bg hidden"><div id="modal" class="modal"><div class="tvx-scroll-tools"><button id="scrollUp">Выше</button><button>Ниже</button></div><div id="fields"></div></div></div><script>
-for(let i=0;i<24;i++){let d=document.createElement('div');d.className='row-fixture';d.innerHTML=`<button id="row${i}left">Left ${i}</button><button id="row${i}right">Right ${i}</button>`;rows.append(d)}
-for(let i=0;i<12;i++){let l=document.createElement('label');l.className='field';l.textContent='Field '+i;l.innerHTML+=`<input id="field${i}" readonly>`;fields.append(l)}
-window.__watchlist27Installed=true;document.documentElement.dataset.watchlistNativeTv='true';let currentView='home',delegated=0;
-function tvfixModalOpen(){return !modalBg.classList.contains('hidden')}
-function isTvFocusable(e){if(!e?.matches?.('button,input,select,a[href],summary,textarea,[tabindex]')||e.disabled||e.closest('.hidden,[hidden],[inert]'))return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'}
-function tvFocusableElements(root){return [...root.querySelectorAll('button,input,select,a[href],summary,textarea,[tabindex]')].filter(isTvFocusable)}
-function isTvEditable(e){return !!e?.matches('input:not([readonly]),textarea:not([readonly])')}
-function focusTvElement(e){if(!isTvFocusable(e))return false;e.focus({preventScroll:true});e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'});return document.activeElement===e}
-function tvDirectionalCandidate(active,direction,candidates){const source=active.getBoundingClientRect(),sx=source.left+source.width/2,sy=source.top+source.height/2;let best=null,bestScore=Infinity;for(const candidate of candidates){if(candidate===active)continue;const rect=candidate.getBoundingClientRect(),dx=rect.left+rect.width/2-sx,dy=rect.top+rect.height/2-sy;const forward=direction==='left'?-dx:direction==='right'?dx:direction==='up'?-dy:dy;if(forward<=3)continue;const cross=direction==='left'||direction==='right'?Math.abs(dy):Math.abs(dx),overlap=direction==='left'||direction==='right'?(rect.top<source.bottom&&rect.bottom>source.top):(rect.left<source.right&&rect.right>source.left);const score=forward+cross*(overlap?.7:2.4)+Math.hypot(dx,dy)*.08;if(score<bestScore){bestScore=score;best=candidate}}return best}
-function tvCarouselNeighbor(active,direction){const c=active.closest('.carousel');if(!c||!['left','right'].includes(direction))return null;const arr=[...c.querySelectorAll('button')];return arr[arr.indexOf(active)+(direction==='left'?-1:1)]||false}
-function handleTvDirection(e){delegated++;if(tvfixModalOpen()){const t=tvDirectionalCandidate(document.activeElement,e.key.slice(5).toLowerCase(),tvFocusableElements(modal));e.preventDefault();if(t)focusTvElement(t)}}
-window.__watchlist27Back=()=>{if(tvfixModalOpen()){modalBg.classList.add('hidden');return true}return false};
-function changeView(name){currentView=name;document.querySelectorAll('.view').forEach(e=>e.classList.toggle('active',e.id==='view-'+name));document.body.classList.toggle('player-active',name==='player');document.querySelectorAll('.desktop-side button').forEach(e=>e.classList.toggle('active',e.dataset.view===name));scrollTo(0,0)}
-document.querySelectorAll('.desktop-side [data-view]').forEach(b=>b.onclick=()=>changeView(b.dataset.view));document.addEventListener('keydown',e=>{if(e.key.startsWith('Arrow'))handleTvDirection(e)},true);
-</script>'''
+"""Compatibility entry point for the pinned Playwright Core TV regression."""
+from pathlib import Path
+import subprocess
 
-def main():
-    n=0
-    def check(name, cond):
-        nonlocal n
-        assert cond, name
-        n+=1; print('PASS',name)
-    with sync_playwright() as pw:
-        browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'),args=['--no-sandbox'])
-        for w,h in [(960,480),(1280,720),(1920,1080),(640,360)]:
-            page=browser.new_page(viewport={'width':w,'height':h});page.set_content(HTML);check(f'{w}x{h}: installs',page.evaluate(PATCH)=='installed');check('idempotent',page.evaluate(PATCH)=='already installed')
-            page.evaluate("focusTvElement(document.querySelector('#row15left'))");y=page.evaluate('scrollY');check('deep scroll',y>500)
-            page.keyboard.press('ArrowLeft');check('Left enters current rail item',page.evaluate('document.activeElement.dataset.view')=='home');check('rail entry keeps scroll',page.evaluate('scrollY')==y)
-            check('rail and header visible',page.evaluate("(()=>{const a=document.querySelector('.desktop-side').getBoundingClientRect(),b=document.querySelector('.top').getBoundingClientRect();return a.top===0&&a.bottom===innerHeight&&b.top===0&&b.left>=a.right-1})()"))
-            page.keyboard.press('ArrowRight');check('Right restores content',page.evaluate('document.activeElement.id')=='row15left');check('scroll not reset',page.evaluate('scrollY')>=y-100)
-            page.evaluate("focusTvElement(document.querySelector('#row15right'))");page.keyboard.press('ArrowLeft');check('Left retains row peer',page.evaluate('document.activeElement.id')=='row15left');page.keyboard.press('ArrowLeft');page.keyboard.press('ArrowDown');check('rail list accessible',page.evaluate('document.activeElement.dataset.view')=='list');page.keyboard.press('ArrowDown');check('rail Add accessible',page.evaluate('document.activeElement.id')=='deskAdd');page.keyboard.press('ArrowUp');page.keyboard.press('Enter');check('actual click listener navigates',page.evaluate('currentView')=='list');page.keyboard.press('ArrowRight');check('new view does not restore stale home focus',page.evaluate('document.activeElement.id')=='listFirst')
-            page.evaluate("changeView('home');focusTvElement(document.querySelector('#carouselSecond'))");page.keyboard.press('ArrowLeft');check('carousel previous card',page.evaluate('document.activeElement.id')=='carouselFirst');page.keyboard.press('ArrowLeft');check('carousel edge enters rail',page.evaluate('document.activeElement.dataset.view')=='home')
-            page.keyboard.press('ArrowUp');check('rail to header',page.evaluate('document.activeElement.id')=='searchTop');page.keyboard.press('ArrowUp');check('header to native toolbar delegates',page.evaluate('delegated')>0)
-            page.evaluate("focusTvElement(document.querySelector('#row10left'))");check('Back gives menu shortcut',page.evaluate('window.__watchlist27Back()') and page.evaluate('document.activeElement.dataset.view')=='home')
-            page.evaluate("modalBg.classList.remove('hidden');focusTvElement(document.querySelector('#field5'))");page.keyboard.press('ArrowDown');check('modal remains isolated',page.evaluate('modal.contains(document.activeElement)'));check('modal fits viewport',page.evaluate('modal.getBoundingClientRect().height<=innerHeight-23'));check('modal scroll controls not sticky',page.evaluate("getComputedStyle(document.querySelector('.tvx-scroll-tools')).position")=='static');check('Back closes modal first',page.evaluate('window.__watchlist27Back()') and not page.evaluate('tvfixModalOpen()'))
-            page.evaluate("changeView('player');focusTvElement(document.querySelector('#playerFirst'))");check('player rail/header hidden',page.evaluate("getComputedStyle(document.querySelector('.desktop-side')).display==='none'&&getComputedStyle(document.querySelector('.top')).display==='none'"));before=page.evaluate('delegated');page.keyboard.press('ArrowLeft');check('player key handling unchanged',page.evaluate('delegated')==before+1)
-            page.close()
-        page=browser.new_page();page.set_content(HTML);page.evaluate("document.documentElement.dataset.watchlistNativeTv='false'");check('non-TV bypass',page.evaluate(PATCH)=='installed' and not page.evaluate("document.documentElement.classList.contains('wl28-tv')"));page.close();browser.close()
-    print(f'RESULT: {n} checks passed')
-if __name__=='__main__':main()
+if __name__ == "__main__":
+    subprocess.run(["node", str(Path(__file__).with_suffix(".cjs"))], check=True)

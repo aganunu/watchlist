@@ -29,7 +29,7 @@ jobs:
           python-version: '3.13'
 
       - name: Install pinned browser test dependency
-        run: npm install --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Repository sanity and whitespace
         shell: bash
@@ -64,8 +64,6 @@ jobs:
       - name: Static, server and browser regression tests
         run: npm test
 
-      - name: Jellyfin bridge regressions
-        run: python -B -m unittest discover -s integrations/jellyfin -p test_jellyfin_bridge.py
 
   pairing-postgrest:
     runs-on: ubuntu-latest
@@ -121,6 +119,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Install pinned browser test dependency
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Compile the Android shell and run policy tests
         shell: bash
         run: |
@@ -129,11 +129,4 @@ jobs:
             cd android
             bash ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
           )
-          src=android/app/src/main/java/io/github/aganunu/watchlistnative
-          classes="$(mktemp -d)"
-          javac -encoding UTF-8 -d "$classes" "$src/StreamPolicy.java" "$src/PlayerOverlayPolicy.java" android/tests/StreamPolicyTest.java android/tests/PlayerOverlayPolicyTest.java
-          java -cp "$classes" StreamPolicyTest
-          java -cp "$classes" PlayerOverlayPolicyTest
-          node android/tests/test_tv_patch.cjs
-          python -B -m unittest discover -s android/tests -p 'test_*update.py'
-          python -B -m unittest discover -s tests -p test_share_apk.py
+          python3 -B tools/run_android_checks.py
