@@ -224,7 +224,14 @@ public final class MainActivity extends Activity {
                 }else if("watchlist-device-preferences".equals(format)&&data.optInt("version")==1&&text.length()<=32768){
                     filename="watchlist-device-preferences.json";
                 }else throw new IllegalArgumentException();
-                pendingBackup=text.toString().getBytes(StandardCharsets.UTF_8);
+                byte[] encoded=text.toString().getBytes(StandardCharsets.UTF_8);
+                if(encoded.length>BACKUP_LIMIT){
+                    backupRequest=null;
+                    web.evaluateJavascript("window.watchlistNativeFinishBackup?.("+JSONObject.quote(id)+")",null);
+                    toast("Копия слишком большая для экспорта в Android. Используйте браузерную версию.");
+                    return;
+                }
+                pendingBackup=encoded;
                 backupRequest=null;
                 web.evaluateJavascript("window.watchlistNativeFinishBackup?.("+JSONObject.quote(id)+")",null);
                 Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)

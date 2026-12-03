@@ -28,7 +28,7 @@ test('native TV compatibility hook accepts the staging bundle marker', () => {
 test('Android native backup hands off only selected backup formats by a single-use identifier', () => {
   const script=read('android/app/src/main/assets/watchlist-native-playback.js');
   const vm=require('node:vm');
-  const sandbox={window:{},location:{href:''},crypto:require('node:crypto').webcrypto,
+  const sandbox={window:{},location:{href:''},TextEncoder,crypto:require('node:crypto').webcrypto,
     alert:()=>{},setTimeout:()=>0,clearTimeout:()=>{}};
   vm.runInNewContext(script,sandbox);
   const api=sandbox.window;
@@ -46,6 +46,19 @@ test('Android native backup hands off only selected backup formats by a single-u
   assert.equal(api.watchlistNativeReadBackup(id,0),null);
 });
 
+test('Android backup rejects UTF-8 data over 4 MiB before opening a file', () => {
+  const script=read('android/app/src/main/assets/watchlist-native-playback.js');
+  const vm=require('node:vm'),alerts=[];
+  const sandbox={window:{},location:{href:''},TextEncoder,alert:message=>alerts.push(message)};
+  vm.runInNewContext(script,sandbox);
+  const backup={format:'watchlist-full-backup',formatVersion:1,state:{notes:{id:'\u044f'.repeat(2200000)}}};
+  const text=JSON.stringify(backup),limit=4*1024*1024;
+  assert.ok(text.length<limit&&Buffer.byteLength(text,'utf8')>limit);
+  assert.equal(sandbox.window.watchlistNativeExportBackup(backup),true);
+  assert.equal(sandbox.location.href,'');
+  assert.match(alerts[0],/слишком большая.*браузерную версию/);
+  assert.match(read('android/app/src/main/java/io/github/aganunu/watchlistnative/MainActivity.java'),/if\(encoded.length>BACKUP_LIMIT\)/);
+});
 test('staging rewrites only approved storage identifiers and preserves every API path', () => {
   const {buildStaging,isolateStorageKeys}=require('../tools/build_staging.cjs');
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'watchlist-native-rpc-'));

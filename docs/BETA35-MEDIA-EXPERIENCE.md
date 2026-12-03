@@ -26,7 +26,7 @@ The PostgREST command expects the disposable fixtures from the existing regressi
 
 ## Rollout boundary
 
-The PWA and Android shell carry distinct Beta 35 build markers. Storage namespaces, manifest identity and existing pairing APIs are preserved. Install only over the same staging signer. Public APK publishing and hosted migrations require separate acceptance.
+The Android backup handoff enforces the 4 MiB limit in UTF-8 bytes before opening a new file. Larger exports show the existing browser fallback. The PWA and Android shell carry distinct Beta 35 build markers. Storage namespaces, manifest identity and existing pairing APIs are preserved. Install only over the same staging signer. Public APK publishing and hosted migrations require separate acceptance.
 
 
 ## TorrServer observation

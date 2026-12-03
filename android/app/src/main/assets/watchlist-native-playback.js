@@ -11,7 +11,8 @@
       return true;
     }
     const text = JSON.stringify(data);
-    if (text.length > 4 * 1024 * 1024) {
+    const limit = 4 * 1024 * 1024;
+    if (text.length > limit || new TextEncoder().encode(text).byteLength > limit) {
       alert('Копия слишком большая для экспорта в Android. Используйте браузерную версию.');
       return true;
     }
