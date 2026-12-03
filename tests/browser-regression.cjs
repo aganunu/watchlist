@@ -712,12 +712,15 @@ async function main() {
           const command=step();
           if(reports.some(r=>r.action==='ack'))throw Error('delivery produced a receipt');
           step({seq:7,result:'applied'});await new Promise(resolve=>setTimeout(resolve,0));
+          respond({status:'approved',seq:8,ttlMs:1,command:{name:'stop'}});
+          await new Promise(resolve=>setTimeout(resolve,10));
+          const expired=step();
           stopDeviceRemote();deviceRemote=makeSession();
-          respond({status:'approved',seq:8,ttlMs:1000,command:{name:'stop'}});
+          respond({status:'approved',seq:9,ttlMs:1000,command:{name:'stop'}});
           await new Promise(resolve=>setTimeout(resolve,0));
-          return {first:command?.name,seq:command?.seq,receipts:reports.filter(r=>r.action==='ack').length,late:step()};
+          return {first:command?.name,seq:command?.seq,receipts:reports.filter(r=>r.action==='ack').length,expired,late:step()};
         });
-        assert.deepEqual(result,{first:'seek',seq:7,receipts:1,late:null});
+        assert.deepEqual(result,{first:'seek',seq:7,receipts:1,expired:null,late:null});
       }finally{await app.close()}
     });
 

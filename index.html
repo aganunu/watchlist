@@ -2261,7 +2261,7 @@ function beginNativeRemote(request,owner){
 }
 window.watchlistNativeRemoteStep=(snapshot,receipt)=>{
   const link=nativeRemoteControl,session=deviceRemote;
-  const active=()=>nativeRemoteCurrent(link)&&deviceRemote===session&&deviceRemoteOwner()===session?.owner&&
+  const active=()=>nativeRemoteCurrent(link)&&!link.abort.signal.aborted&&deviceRemote===session&&deviceRemoteOwner()===session?.owner&&
     !session?.abort.signal.aborted&&session?.role==='tv'&&session.status==='approved'&&Date.now()<session.expires;
   if(!active()||navigator.onLine===false)return null;
   const command=link.command;link.command=null;
@@ -2274,12 +2274,14 @@ window.watchlistNativeRemoteStep=(snapshot,receipt)=>{
     (async()=>{
       if(receipt&&Number.isSafeInteger(receipt.seq))await deviceRemoteRpc('ack',{...payload,seq:receipt.seq,result:receipt.result},credentials.owner,credentials.signal,true);
       if(!active()||!snapshot)return;
+      const started=Date.now();
       const result=await deviceRemoteRpc('poll',{...snapshot,...payload},credentials.owner,credentials.signal,true);
       if(!active())return;
       if(result?.status!=='approved'){stopDeviceRemote(session);return}
       if(result.expiresAt)session.expires=Date.parse(result.expiresAt);
       if(Number.isSafeInteger(result.seq)&&Number.isSafeInteger(result.ttlMs)&&result.ttlMs>0&&result.command?.name){
-        link.command={...result.command,seq:result.seq,until:Date.now()+Math.min(result.ttlMs,10000)};
+        const until=started+Math.min(result.ttlMs,10000);
+        if(until>Date.now())link.command={...result.command,seq:result.seq,until};
       }
     })().catch(error=>{if(error?.status===404)link.unsupported=true})
       .finally(()=>{session.abort.signal.removeEventListener('abort',stop);link.busy=false});
