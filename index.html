@@ -2096,6 +2096,21 @@ function preparePlayerEpisodeNavigation(target,attempt){
     });
   }
 }
+
+function offerNativeEpisodeCompletion(target,attempt,owner){
+  if(!document.hidden)return offerPlayerCompletion(target,attempt.request);
+  const controller=new AbortController();
+  attempt.completionVisibility?.abort();
+  attempt.completionVisibility=controller;
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)return;
+    controller.abort();
+    if(playerAttempt===attempt&&attempt.request===playerRequestToken&&currentView==='player'&&owner===organizerOwner()){
+      offerPlayerCompletion(target,attempt.request);
+    }
+  },{signal:controller.signal});
+}
+
 async function offerPlayerCompletion(target,request){
   const attempt=playerAttempt;
   if(attempt?.request!==request||attempt.completionPending)return;
@@ -2117,7 +2132,7 @@ async function offerPlayerCompletion(target,request){
 function destroyNativeLocalFileSession(){
   const session=nativeLocalFileSession;if(!session||!session.active){nativeLocalFileSession=null;document.body.classList.remove('player-theater-active');return}clearTimeout(session.controlsTimer);session.active=false;session.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){} });try{session.video.pause();session.video.removeAttribute('src');session.video.load()}catch(_){}session.frame.classList.remove('native-local-pseudo-fullscreen');document.body.classList.remove('player-theater-active');session.host.remove();if(session.objectUrl)URL.revokeObjectURL(session.objectUrl);nativeLocalFileSession=null;
 }
-function destroyActivePlayerMedia(){playerAttempt?.nextPrefetch?.controller.abort();b252StopPrepare();b251StopLoading();finishPlaybackProgressSession({flush:true});playerBackend.destroy();destroyNativeLocalFileSession()}
+function destroyActivePlayerMedia(){playerAttempt?.completionVisibility?.abort();playerAttempt?.nextPrefetch?.controller.abort();b252StopPrepare();b251StopLoading();finishPlaybackProgressSession({flush:true});playerBackend.destroy();destroyNativeLocalFileSession()}
 function startNativeLocalFile(file,request,remoteSource=null){
   if(remoteSource?!B252Playback.direct(remoteSource):!(file instanceof Blob))throw new Error('Выберите совместимое видео.');const objectUrl=remoteSource?null:URL.createObjectURL(file),host=document.createElement('div'),frame=document.createElement('div'),video=document.createElement('video'),controls=document.createElement('div'),status=document.createElement('div'),listeners=[];
   host.className='player-media-host';frame.className='native-local-frame';video.className='native-local-video';video.controls=false;video.playsInline=true;video.preload=remoteSource?'auto':'metadata';video.tabIndex=0;video.setAttribute('playsinline','');video.setAttribute('aria-label',remoteSource?'Видео TorrServer':'Локальное видео');controls.className='native-local-controls';controls.setAttribute('aria-label','Управление плеером');controls.innerHTML='<div class="native-local-transport"><button type="button" class="native-local-control native-local-seek native-local-back" aria-label="Назад на 5 секунд" title="Назад на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 9H4V3"></path><path d="M4 9a12 12 0 1 1-1.2 14"></path><text x="16" y="20">5</text></svg></button><button type="button" class="native-local-control native-local-play" aria-label="Воспроизвести" title="Воспроизвести"><span class="native-local-play-icon" aria-hidden="true"></span></button><button type="button" class="native-local-control native-local-seek native-local-forward" aria-label="Вперёд на 5 секунд" title="Вперёд на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M22 9h6V3"></path><path d="M28 9a12 12 0 1 0 1.2 14"></path><text x="16" y="20">5</text></svg></button></div><div class="native-local-bottom"><div class="native-local-bottom-row"><button type="button" class="native-local-control native-local-mute" aria-label="Выключить звук" title="Выключить звук">🔊</button><input class="native-local-range native-local-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Громкость"><span class="native-local-time-spacer"></span><button type="button" class="native-local-control native-local-fullscreen" aria-label="На весь экран" title="На весь экран">⛶</button></div><div class="native-local-progress-row"><span class="native-local-current">0:00</span><input class="native-local-range native-local-progress" type="range" min="0" max="0" step="0.1" value="0" aria-label="Позиция воспроизведения"><span class="native-local-duration">0:00</span></div></div>';status.className='native-local-status hidden';status.setAttribute('role','status');frame.append(video,controls);host.append(frame,status);$('#playerStage').replaceChildren(host);
@@ -2137,7 +2152,7 @@ let homeEnginePairedUrl='',homeEnginePairedAccount='';
 let homePairingAccount='',invalidateHomePairing=null;
 function checkHomeEnginePairingAccount(){
   if((modalFrames.length||$('#deviceRemotePanel,#trustedDevicePanel,#trustedCastSelector,#trustedCastAccept'))&&homePairingAccount!==(cloudSession?.user.id||''))closeModal({force:true,route:false});
-  if(homePairingAccount!==(cloudSession?.user.id||'')){cancelPlayerSourceRefresh();playerAttempt?.nextPrefetch?.controller.abort()}
+  if(homePairingAccount!==(cloudSession?.user.id||'')){cancelPlayerSourceRefresh();playerAttempt?.completionVisibility?.abort();playerAttempt?.nextPrefetch?.controller.abort()}
   const account=cloudSession?.user.id||'';
   if(homeEnginePairedAccount&&homeEnginePairedAccount!==account){
     homeEnginePairedAccount='';homeEnginePairedUrl='';homeEngineSources=new Map();
@@ -3300,7 +3315,7 @@ async function offerNativePlayback(source,target,attempt,options){
         if(reply.episodeAction==='continue'){
           attempt.phase='ended';
           renderPlayerState('Серия завершена',target.title);
-          await offerPlayerCompletion(target,request);
+          await offerNativeEpisodeCompletion(target,attempt,owner);
         }else{
           renderPlayerState('Выбор серии',playbackTargetLabel(next),'<button type="button" class="small-btn gold" id="playerAdjacentSource">Выбрать источник</button>');
           const showSource=()=>openPlaybackSourceSetup(next);

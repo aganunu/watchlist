@@ -784,7 +784,16 @@ async function main() {
         });
         await page.waitForFunction(async()=>!!await playerAttempt.nextPrefetch?.promise);
         assert.equal(lookups,1);
-        await page.evaluate(()=>fixtureNextReply({ready:true,ended:true,positionMs:200000,durationMs:200000,episodeAction:'continue'}));
+        await page.evaluate(async()=>{
+          window.fixtureNativeHidden=true;
+          Object.defineProperty(document,'hidden',{configurable:true,get:()=>fixtureNativeHidden});
+          await fixtureNextReply({ready:true,ended:true,positionMs:200000,durationMs:200000,episodeAction:'continue'});
+        });
+        assert.equal(await page.locator('.player-next-prompt').count(),0);
+        await page.evaluate(()=>{
+          fixtureNativeHidden=false;
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
         await page.getByText(/^Следующая серия через/).waitFor();
 
         await page.getByRole('button',{name:'Отменить автопереход'}).click();
