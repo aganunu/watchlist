@@ -36,3 +36,7 @@ The Windows Chromium sample with 2,002 synthetic library items measured 137 ms f
 ## Beta 33 integration
 
 Beta 33 is an integration candidate over Beta 32. The public updater is gated on release signer approval and a tested migration.
+
+## Beta 34 integration
+
+Beta 34 is based on Beta 33 Draft PR #47. Documentation, SQL and native control are in the Codex integration line.

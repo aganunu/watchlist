@@ -45,3 +45,7 @@ For UI changes:
 - Do the task instead of describing a long plan first.
 - Keep the final report concise: changed files, what changed, tests, and any problem found.
 - Do not repeat project history or these instructions in the final report.
+
+## Beta 34 integration
+
+Beta 34 development uses the canonical `index.html`. Preserve the separate OpenCode worktrees. See `docs/BETA34-NATIVE-CONTROL.md` before changing the Android remote bridge or its staging rollout.

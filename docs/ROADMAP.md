@@ -27,3 +27,7 @@ Beta 21 implements the cloud Organizer layer. Remaining identity work covers ali
 ## Beta 33 integration
 
 Beta 33 adds connected-source discovery and a release signing workflow. Next: validate the migration and updater end to end, then complete native remote control and trusted devices.
+
+## Beta 34 integration
+
+Next: preserve the reviewed native remote path while completing trusted-device registration, TV selection and identity-only casting.
