@@ -2214,8 +2214,8 @@ async function deviceRemoteRpc(action,payload,owner,signal,media=false){
   if(!owner||deviceRemoteOwner()!==owner||signal.aborted)throw new Error('Войдите в тот же аккаунт на телевизоре и телефоне.');
   const auth=await ensureCloudSession({signal});
   if(signal.aborted||!auth||auth.user.id!==owner||deviceRemoteOwner()!==owner)throw new Error('Сессия аккаунта изменилась.');
-  const endpoint=media?'watchlist_remote_media':'watchlist_remote_control';
-  const result=await supabaseJSON('/rest/v1/rpc/'+endpoint,{method:'POST',token:auth.access_token,signal,body:{p_action:action,p_payload:payload}});
+  const endpoint=media?'/rest/v1/rpc/watchlist_remote_media':'/rest/v1/rpc/watchlist_remote_control';
+  const result=await supabaseJSON(endpoint,{method:'POST',token:auth.access_token,signal,body:{p_action:action,p_payload:payload}});
   if(signal.aborted||deviceRemoteOwner()!==owner)throw new Error('Сессия аккаунта изменилась.');
   return result;
 }

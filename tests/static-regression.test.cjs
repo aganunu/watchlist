@@ -46,6 +46,19 @@ test('Android native backup hands off only selected backup formats by a single-u
   assert.equal(api.watchlistNativeReadBackup(id,0),null);
 });
 
+test('staging rewrites browser storage without renaming either remote RPC', () => {
+  const {buildStaging}=require('../tools/build_staging.cjs');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'watchlist-native-rpc-'));
+  try{
+    buildStaging(dir,'sb_publishable_isolated_fixture','',{native:true});
+    const bundled=fs.readFileSync(path.join(dir,'index.html'),'utf8');
+    assert.match(bundled,/\/rest\/v1\/rpc\/watchlist_remote_media/);
+    assert.match(bundled,/\/rest\/v1\/rpc\/watchlist_remote_control/);
+    assert.doesNotMatch(bundled,/\/rpc\/watchlist_staging_remote_/);
+    assert.match(bundled,/watchlist_staging_b34_provider_preferences/);
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('manifest keeps the installed PWA identity', () => {
   assert.equal(manifest.id, './?appv=563');
   assert.equal(manifest.start_url, './?appv=563');
