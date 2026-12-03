@@ -14,7 +14,7 @@ The native player publishes position, duration and a limited title/episode/buffe
 
 Native Retry returns the Media3 checkpoint to the existing source resolver. For an online catalog or a paired Home Engine, the resolver looks up the same film or episode and requires an unambiguous corresponding variant. It opens Media3 again with the recovered position. Direct files and URL-only sources still retry in place. The old attempt cannot apply a late result after navigation or a change of account.
 
-Online settings can prioritize a configured provider. The picker ranks the last successful exact variant first during the current app session, without storing its stream URL. Optional automatic opening applies only when the online section is the sole applicable catalog type, its search succeeded, and exactly one still-valid compatible source is available. The resume prompt is preserved. The feature starts disabled.
+Online settings can prioritize a configured provider. The picker ranks the last successful exact variant first during the current app session, without storing its stream URL. Optional automatic opening applies only when the online section is the sole applicable catalog type, its search succeeded, and exactly one still-valid compatible source is available. The resume prompt is preserved. The feature starts disabled. With auto-next enabled, playback can check the next exact episode during the last minute. It reuses the short-lived result only for the same account, provider configuration and variant. The countdown remains cancellable and the link expires independently.
 
 ## Trusted receivers and sending a title
 

@@ -754,6 +754,46 @@ async function main() {
       }finally{await app.close()}
     });
 
+
+    await run('native late-playback prefetch reuses one exact episode lookup and cancellation prevents autoplay',async()=>{
+      const app=await playerApp(),{page}=app;
+      let lookups=0;
+      try{
+        await page.clock.install();
+        await page.route('https://catalog.example.test/**',route=>{
+          lookups++;
+          return route.fulfill({headers:{'access-control-allow-origin':'*'},json:{
+            version:1,target:{media:'tv',tmdbId:8,season:1,episode:2},
+            sources:[{format:'mp4',audio:'Original',label:'Version A',url:'https://media.example.test/episode-2.mp4'}]
+          }});
+        });
+        await page.evaluate(async()=>{
+          b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);
+          b16Save('watchlist_b23_auto_next',true);
+          getTmdbSeasonDetailsCached=async()=>({episodes:[{episode_number:1},{episode_number:2}]});
+          window.fixtureNativeOffers=[];
+          window.watchlistNativeOffer=(payload,reply)=>{fixtureNativeOffers.push(payload);window.fixtureNextReply=reply;return true};
+          await startPlayer(fixtureEpisode,{kind:'online-provider',targetKey:playbackProgressKey(fixtureEpisode),format:'mp4',audio:'Original',quality:'',label:'Version A',
+            provider:'fixture',providerEndpoint:'https://catalog.example.test/sources',url:'https://media.example.test/episode-1.mp4'});
+          watchlistNativeRemoteStep({position:10,duration:200});
+        });
+        assert.equal(lookups,0);
+        await page.evaluate(()=>{
+          watchlistNativeRemoteStep({position:145,duration:200});
+          watchlistNativeRemoteStep({position:150,duration:200});
+        });
+        await page.waitForFunction(async()=>!!await playerAttempt.nextPrefetch?.promise);
+        assert.equal(lookups,1);
+        await page.evaluate(()=>fixtureNextReply({ready:true,ended:true,positionMs:200000,durationMs:200000,episodeAction:'continue'}));
+        await page.getByText(/^Следующая серия через/).waitFor();
+
+        await page.getByRole('button',{name:'Отменить автопереход'}).click();
+        await page.clock.fastForward(9000);
+        assert.equal(await page.evaluate(()=>fixtureNativeOffers.length),1);
+        assert.equal(lookups,1);
+      }finally{await app.close()}
+    });
+
     await run('native polling isolates its session and reports execution instead of delivery',async()=>{
       const app=await playerApp();
       try{

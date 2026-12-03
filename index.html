@@ -2038,7 +2038,7 @@ function startPlaybackProgressSession(target,media,request){
   listen('seeked',()=>{
     if(session===playbackProgressSession&&request===playerRequestToken)capturePlaybackCheckpoint(session,{acceptZero:true});
   });
-  ['timeupdate','time-update'].forEach(type=>listen(type,()=>{applyPlaybackResume(session);persistPlaybackProgress()}));
+  ['timeupdate','time-update'].forEach(type=>listen(type,()=>{applyPlaybackResume(session);b34PrefetchOnlineNext(session.media.currentTime,session.media.duration);persistPlaybackProgress()}));
   listen('playing',()=>{
     ready();if(attempt)attempt.phase='playing';session.finished=false;session.completed=false;
     $('#playerStage .player-next-prompt')?.remove();
@@ -2049,7 +2049,7 @@ function startPlaybackProgressSession(target,media,request){
     session.finished=true;if(attempt)attempt.phase='ended';
     persistPlaybackProgress({force:true,ended:true});offerPlayerCompletion(target,request);
   });
-  session.timer=setInterval(()=>{applyPlaybackResume(session);persistPlaybackProgress()},5000);
+  session.timer=setInterval(()=>{applyPlaybackResume(session);b34PrefetchOnlineNext(session.media.currentTime,session.media.duration);persistPlaybackProgress()},5000);
   if(media.readyState>=3||media.canPlay===true)ready();
 }
 function finishPlaybackProgressSession({flush=true}={}){
@@ -2117,7 +2117,7 @@ async function offerPlayerCompletion(target,request){
 function destroyNativeLocalFileSession(){
   const session=nativeLocalFileSession;if(!session||!session.active){nativeLocalFileSession=null;document.body.classList.remove('player-theater-active');return}clearTimeout(session.controlsTimer);session.active=false;session.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){} });try{session.video.pause();session.video.removeAttribute('src');session.video.load()}catch(_){}session.frame.classList.remove('native-local-pseudo-fullscreen');document.body.classList.remove('player-theater-active');session.host.remove();if(session.objectUrl)URL.revokeObjectURL(session.objectUrl);nativeLocalFileSession=null;
 }
-function destroyActivePlayerMedia(){b252StopPrepare();b251StopLoading();finishPlaybackProgressSession({flush:true});playerBackend.destroy();destroyNativeLocalFileSession()}
+function destroyActivePlayerMedia(){playerAttempt?.nextPrefetch?.controller.abort();b252StopPrepare();b251StopLoading();finishPlaybackProgressSession({flush:true});playerBackend.destroy();destroyNativeLocalFileSession()}
 function startNativeLocalFile(file,request,remoteSource=null){
   if(remoteSource?!B252Playback.direct(remoteSource):!(file instanceof Blob))throw new Error('Выберите совместимое видео.');const objectUrl=remoteSource?null:URL.createObjectURL(file),host=document.createElement('div'),frame=document.createElement('div'),video=document.createElement('video'),controls=document.createElement('div'),status=document.createElement('div'),listeners=[];
   host.className='player-media-host';frame.className='native-local-frame';video.className='native-local-video';video.controls=false;video.playsInline=true;video.preload=remoteSource?'auto':'metadata';video.tabIndex=0;video.setAttribute('playsinline','');video.setAttribute('aria-label',remoteSource?'Видео TorrServer':'Локальное видео');controls.className='native-local-controls';controls.setAttribute('aria-label','Управление плеером');controls.innerHTML='<div class="native-local-transport"><button type="button" class="native-local-control native-local-seek native-local-back" aria-label="Назад на 5 секунд" title="Назад на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 9H4V3"></path><path d="M4 9a12 12 0 1 1-1.2 14"></path><text x="16" y="20">5</text></svg></button><button type="button" class="native-local-control native-local-play" aria-label="Воспроизвести" title="Воспроизвести"><span class="native-local-play-icon" aria-hidden="true"></span></button><button type="button" class="native-local-control native-local-seek native-local-forward" aria-label="Вперёд на 5 секунд" title="Вперёд на 5 секунд"><svg class="native-local-seek-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M22 9h6V3"></path><path d="M28 9a12 12 0 1 0 1.2 14"></path><text x="16" y="20">5</text></svg></button></div><div class="native-local-bottom"><div class="native-local-bottom-row"><button type="button" class="native-local-control native-local-mute" aria-label="Выключить звук" title="Выключить звук">🔊</button><input class="native-local-range native-local-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Громкость"><span class="native-local-time-spacer"></span><button type="button" class="native-local-control native-local-fullscreen" aria-label="На весь экран" title="На весь экран">⛶</button></div><div class="native-local-progress-row"><span class="native-local-current">0:00</span><input class="native-local-range native-local-progress" type="range" min="0" max="0" step="0.1" value="0" aria-label="Позиция воспроизведения"><span class="native-local-duration">0:00</span></div></div>';status.className='native-local-status hidden';status.setAttribute('role','status');frame.append(video,controls);host.append(frame,status);$('#playerStage').replaceChildren(host);
@@ -2137,7 +2137,7 @@ let homeEnginePairedUrl='',homeEnginePairedAccount='';
 let homePairingAccount='',invalidateHomePairing=null;
 function checkHomeEnginePairingAccount(){
   if((modalFrames.length||$('#deviceRemotePanel,#trustedDevicePanel,#trustedCastSelector,#trustedCastAccept'))&&homePairingAccount!==(cloudSession?.user.id||''))closeModal({force:true,route:false});
-  if(homePairingAccount!==(cloudSession?.user.id||''))cancelPlayerSourceRefresh();
+  if(homePairingAccount!==(cloudSession?.user.id||'')){cancelPlayerSourceRefresh();playerAttempt?.nextPrefetch?.controller.abort()}
   const account=cloudSession?.user.id||'';
   if(homeEnginePairedAccount&&homeEnginePairedAccount!==account){
     homeEnginePairedAccount='';homeEnginePairedUrl='';homeEngineSources=new Map();
@@ -2449,6 +2449,7 @@ function beginNativeRemote(request,owner){
 }
 window.watchlistNativeRemoteStep=(snapshot,receipt)=>{
   const link=nativeRemoteControl,session=deviceRemote;
+  if(nativeRemoteCurrent(link)&&snapshot)b34PrefetchOnlineNext(snapshot.position,snapshot.duration);
   const active=()=>nativeRemoteCurrent(link)&&!link.abort.signal.aborted&&deviceRemote===session&&deviceRemoteOwner()===session?.owner&&
     !session?.abort.signal.aborted&&session?.role==='tv'&&session.status==='approved'&&Date.now()<session.expires;
   if(!active()||navigator.onLine===false)return null;
@@ -5748,15 +5749,37 @@ function b24MountOnline(target,pane,backFn,allowAuto){
   return {show(auto=false){if(!started)load({auto})},hide(){if(controller){cancel();started=false}}};
 }
 
+
+function b34CanAutoNext(next,source,endpoints){
+  if(next?.kind!=='episode'||source?.kind!=='online-provider'||!source.providerEndpoint||!endpoints.includes(source.providerEndpoint)||
+    !b23AutoNextEnabled()||!B24Online.identity(next)||resumablePlaybackProgress(next)||playbackProgressForTarget(next)?.completed)return false;
+  const item=b17TargetItem(next);
+  return !item||!b17EpisodeWatched(item,Number(next.seasonNumber),Number(next.episodeNumber));
+}
+function b34PrefetchOnlineNext(position,duration){
+  const attempt=playerAttempt,source=activePlaybackSourceRef;
+  if(!attempt?.next||attempt.nextPrefetchStarted||source?.kind!=='online-provider'||!b23AutoNextEnabled()||
+    !(position>0)||!(duration>position)||duration-position>60||!Number.isFinite(duration)||navigator.onLine===false)return;
+  attempt.nextPrefetchStarted=true;
+  const owner=organizerOwner(),endpoints=b24Endpoints(),signature=JSON.stringify(endpoints);
+  attempt.next.then(next=>{
+    const current=()=>playerAttempt===attempt&&attempt.request===playerRequestToken&&currentView==='player'&&
+      owner===organizerOwner()&&source===activePlaybackSourceRef&&JSON.stringify(b24Endpoints())===signature;
+    if(!current()||!b34CanAutoNext(next,source,endpoints))return;
+    const controller=new AbortController();
+    const job={controller,source,owner,signature,key:playbackProgressKey(next),started:Date.now()};
+    attempt.nextPrefetch=job;
+    job.promise=B24Online.lookupAll(endpoints,next,globalThis.fetch,controller.signal).then(result=>
+      !controller.signal.aborted&&current()&&B24Online.autoCandidate(result,source)?result:null
+    ).catch(()=>null);
+  }).catch(()=>{});
+}
+
 // Beta 24 opt-in online auto-next. Never auto-select ambiguous or changed variants.
 function b24ScheduleOnlineNext(prompt,next,attempt,request,seconds=8){
   const previous=activePlaybackSourceRef,ep=b24Endpoints(),owner=organizerOwner(),revision=modalRevision;
   const signature=JSON.stringify(ep);
-  function eligible(){
-    if(next?.kind!=='episode'||previous?.kind!=='online-provider'||!previous.providerEndpoint||!ep.includes(previous.providerEndpoint)||!b23AutoNextEnabled()||!B24Online.identity(next))return false;
-    if(resumablePlaybackProgress(next)||playbackProgressForTarget(next)?.completed)return false;
-    const item=b17TargetItem(next);return !item||!b17EpisodeWatched(item,Number(next.seasonNumber),Number(next.episodeNumber));
-  }
+  const eligible=()=>b34CanAutoNext(next,previous,ep);
   if(!eligible()||tvfixModalOpen()||document.hidden)return;
   const controller=new AbortController();let timer=0,monitor=0,closed=false;
   const label=document.createElement('span'),cancel=document.createElement('button');label.setAttribute('role','status');label.textContent='Проверяю источник следующей серии…';cancel.type='button';cancel.className='small-btn';cancel.textContent='Отменить автопереход';prompt.append(label,cancel);
@@ -5764,7 +5787,12 @@ function b24ScheduleOnlineNext(prompt,next,attempt,request,seconds=8){
   function active(){return !closed&&prompt.isConnected&&!document.hidden&&!tvfixModalOpen()&&modalRevision===revision&&organizerOwner()===owner&&currentView==='player'&&playerAttempt===attempt&&request===playerRequestToken&&attempt.phase==='ended'&&activePlaybackSourceRef===previous&&JSON.stringify(b24Endpoints())===signature&&eligible()}
   cancel.onclick=()=>{clear();prompt.querySelector('#playerCompletionPrimary')?.focus({preventScroll:true})};
   monitor=setInterval(()=>{if(!active())clear()},250);
-  B24Online.lookupAll(ep,next,globalThis.fetch,controller.signal).then(result=>{
+  const job=attempt.nextPrefetch;
+  const lookup=()=>B24Online.lookupAll(ep,next,globalThis.fetch,controller.signal);
+  const usePrefetch=job&&job.owner===owner&&job.source===previous&&job.signature===signature&&job.key===playbackProgressKey(next)&&Date.now()-job.started<50000;
+  if(usePrefetch)controller.signal.addEventListener('abort',()=>job.controller.abort(),{once:true});
+  const sources=usePrefetch?job.promise.then(result=>active()?(result&&B24Online.autoCandidate(result,previous)?result:lookup()):null):lookup();
+  sources.then(result=>{
     if(!active()){clear();return}const row=B24Online.autoCandidate(result,previous);if(!row){clear();return}
     let remaining=seconds;
     function tick(){if(!active()||!B24Online.autoCandidate(result,previous)){clear();return}
