@@ -34,6 +34,10 @@ public final class NativePlaybackPolicyTest {
         check(NativePlaybackPolicy.transportAdvice("http",403,true).contains("403"),"HTTP reason safe and exact");
         check(NativePlaybackPolicy.transportAdvice("range",0,false).contains("диапазон"),"range guidance");
         check(NativePlaybackPolicy.transportAdvice("redirect",302,false).contains("перенаправляет"),"redirect not relaxed");
+        check(NativePlaybackPolicy.rangeAtEnd("bytes */1249",1249),"416 at verified end is empty");
+        check(!NativePlaybackPolicy.rangeAtEnd("bytes */1249",1250),"416 past end stays a failure");
+        check(!NativePlaybackPolicy.rangeAtEnd(null,1249),"416 without matching content length stays a failure");
+        check(!NativePlaybackPolicy.rangeAtEnd("bytes */9999999999999999999",1249),"416 saturated invalid content length stays a failure");
         System.out.println("NativePlaybackPolicy: "+count+" checks passed.");
     }
 }

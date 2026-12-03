@@ -51,6 +51,15 @@ final class ScopedMediaDataSource extends BaseDataSource {
                 connection.setRequestProperty("Range","bytes="+spec.position+"-"+end);
             }
             int response = connection.getResponseCode();
+            if(response==416&&NativePlaybackPolicy.rangeAtEnd(connection.getHeaderField("Content-Range"),spec.position)){
+                // A verified read exactly at EOF is a successful empty read. An
+                // out-of-bounds offset or an unverified 416 remains an error.
+                uri=spec.uri;
+                remaining=0;
+                started=true;
+                transferStarted(spec);
+                return remaining;
+            }
             if (response != 200 && response != 206) {
                 throw new Failure(response>=300&&response<400?"redirect":"http",response);
             }

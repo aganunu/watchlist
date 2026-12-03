@@ -25,6 +25,11 @@ public final class NativePlaybackPolicy {
             return first==start&&last>=first&&(m.group(3).equals("*")||Long.parseLong(m.group(3))>last);
         }catch(NumberFormatException invalid){return false;}
     }
+    public static boolean rangeAtEnd(String contentRange,long position){
+        if(contentRange==null||position<=0||!contentRange.matches("bytes \\*/[0-9]{1,19}"))return false;
+        try{return Long.parseLong(contentRange.substring("bytes */".length()))==position;}
+        catch(NumberFormatException invalid){return false;}
+    }
     public static String transportAdvice(String kind,int http,boolean refresh){
         switch(kind==null?"":kind){
             case "http":return "Сервер ответил HTTP "+http+". "+(refresh?"Повторите для получения свежей ссылки.":"Проверьте ссылку или выберите другой источник.");
