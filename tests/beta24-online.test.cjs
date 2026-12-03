@@ -50,7 +50,7 @@ test('provider progress yields a usable variant before the last catalogue return
 
 test('duplicate signed URL keeps the shortest explicitly declared lifetime',()=>{
   const rows=[{...src,expiresAt:null},{...src,expiresAt:500},{...src,expiresAt:200}];
-  for(const order of [rows,[...rows].reverse()])assert.equal(B.merge(order)[0].expiresAt,200);
+  for(const order of [rows,[...rows].reverse()])assert.equal(B.merge(order,100)[0].expiresAt,200);
 });
 test('refresh accepts one current copy of the exact variant and refuses ambiguity',()=>{
   const previous={...src,provider:'test',expiresAt:100};
@@ -58,4 +58,18 @@ test('refresh accepts one current copy of the exact variant and refuses ambiguit
   assert.equal(B.replacement([previous,renewed],previous,101)?.url,renewed.url);
   assert.equal(B.replacement([{...renewed,audio:'Другой'}],previous,101),null);
   assert.equal(B.replacement([renewed,{...renewed,url:'https://video.example/other.mp4'}],previous,101),null);
+});
+
+test('shared URL constrains every variant without changing its provider',()=>{
+  const variants=[{...src,provider:'Dub',expiresAt:500},{...src,audio:'Оригинал',provider:'Original',expiresAt:200}];
+  const rows=B.merge(variants,100);
+  assert.deepEqual(json(rows.map(r=>[r.provider,r.expiresAt,r.audio])),[['Dub',200,'Русский'],['Original',200,'Оригинал']]);
+  assert.equal(B.merge(variants,200).length,0);
+  assert.equal(B.replacement(variants,{...variants[0]},200),null);
+});
+test('expired duplicate can restrict a sibling reported by another provider',async()=>{
+  const expired=Date.now()-1;
+  const rows=await B.lookupAll(['https://a.example/','https://b.example/'],movie,async u=>response(envelope(movie,[u.includes('a.example')?{...src,expiresAt:expired}:{...src,audio:'Original'}])));
+  assert.equal(rows.failed,0);
+  assert.equal(rows.rows.length,0);
 });

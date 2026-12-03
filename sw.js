@@ -1,7 +1,7 @@
-const CACHE = 'watchlist-beta32-connected-media-1';
+const CACHE = 'watchlist-beta33-media-platform-1';
 const CACHE_PREFIX = 'watchlist-';
-const BUILD_MARKER = 'beta32-connected-media-1';
-const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta32-connected-media-1["'])[^>]*>/i;
+const BUILD_MARKER = 'beta33-media-platform-1';
+const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta33-media-platform-1["'])[^>]*>/i;
 const ROOT_URL = new URL('./', self.location.href).href;
 const INDEX_URL = new URL('./index.html', self.location.href).href;
 const ROOT_PATH = new URL(ROOT_URL).pathname;

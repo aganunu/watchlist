@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta32-connected-media-1">
-<title>Watchlist Beta 32</title>
+<meta name="watchlist-build" content="beta33-media-platform-1">
+<title>Watchlist Beta 33</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -2809,16 +2809,21 @@ function playbackSeasonsForDetail(model){
   const source=matching?.seasons||addDetailsCache.get(tmdbDetailsCacheKey('tv',model.tmdbId))?.seasons||model.libraryItem?.seasons||[];
   return source.filter(x=>Number.isSafeInteger(Number(x.season_number))&&Number(x.season_number)>0).sort((a,b)=>Number(a.season_number)-Number(b.season_number));
 }
+function homeEngineChooserMarkup(target){
+  return `<legend>Домашний каталог</legend><label>HTTPS-адрес домашнего каталога<input type="url" id="homeEngineAddress" placeholder="https://…" autocomplete="off" spellcheck="false"></label><button type="button" class="small-btn" id="homeEngineConnect">Подключить</button><button type="button" class="small-btn" id="homeEngineRefresh">Обновить подключённый каталог</button><button type="button" class="small-btn" id="homeEngineAccountPairing">Сопряжение устройств через аккаунт</button><p id="homeEngineConnectionStatus" role="status"></p><label>Импортировать JSON на время вкладки<input type="file" id="homeEngineFile" accept=".json,application/json"></label>${target?`<small>Ключ позиции: <code style="overflow-wrap:anywhere">${esc(playbackProgressKey(target))}</code></small><p id="homeEngineStatus" role="status"></p><select id="homeEngineSource" aria-label="Источник из домашнего каталога"></select><button type="button" class="small-btn" id="homeEngineOpen">Открыть источник</button>`:'<p id="homeEngineStatus" role="status"></p>'}<button type="button" class="small-btn" id="homeEngineClear">Очистить каталог</button>`;
+}
 function bindHomeEngineChooser(target,backFn){
   const host=$('#homeEngineChooser'),file=$('#homeEngineFile'),select=$('#homeEngineSource'),open=$('#homeEngineOpen');
   const status=$('#homeEngineStatus'),key=playbackProgressKey(target);
   const address=$('#homeEngineAddress'),connect=$('#homeEngineConnect'),refresh=$('#homeEngineRefresh'),connectionStatus=$('#homeEngineConnectionStatus');
   const modalBg=$('#modalBg');
-  const visible=()=>host.isConnected&&!modalBg.classList.contains('hidden');
+  const owner=organizerOwner();
+  const visible=()=>host.isConnected&&!host.hidden&&!modalBg.classList.contains('hidden')&&owner===organizerOwner();
   let selectedUrl='';
   const render=()=>{
     const entries=[...homeEngineSources].filter(([,source])=>source.key===key);
-    b18RenderCatalogue({select,open,status,entries,selectedUrl,onSelect:url=>{selectedUrl=url}});
+    if(target)b18RenderCatalogue({select,open,status,entries,selectedUrl,onSelect:url=>{selectedUrl=url}});
+    else status.textContent=homeEngineSources.size?`Записей в каталоге: ${homeEngineSources.size}.`:'В этой вкладке нет записей каталога.';
     $('#homeEngineClear').hidden=!homeEngineSources.size&&!homeEnginePairedUrl;
     refresh.hidden=!homeEnginePairedUrl;
     connectionStatus.textContent=homeEnginePairedUrl?'Домашний каталог подключён на время вкладки.':'';
@@ -2838,6 +2843,7 @@ function bindHomeEngineChooser(target,backFn){
     const observer=new MutationObserver(()=>{if(!visible())controller.abort()});
     observer.observe(modalBg,{attributes:true,attributeFilter:['class']});
     observer.observe($('#modal'),{childList:true});
+    observer.observe(host,{attributes:true,attributeFilter:['hidden']});
     let timedOut=false;
     const timer=setTimeout(()=>{timedOut=true;controller.abort()},HOME_ENGINE_CONNECT_TIMEOUT);
     try{
@@ -2865,14 +2871,14 @@ function bindHomeEngineChooser(target,backFn){
     try{
       if(selected.size>HOME_ENGINE_MAX_BYTES)throw new Error();
       const raw=await selected.text();
-      if(request!==loadRequest||!host.isConnected||$('#modalBg').classList.contains('hidden'))return;
+      if(request!==loadRequest||!visible())return;
       importHomeEngineCatalogue(raw);homeEnginePairedAccount='';homeEnginePairedUrl='';render();
     }catch(_){
       if(request===loadRequest&&host.isConnected)status.textContent='Каталог не загружен. Нужен корректный JSON версии 1 до 256 КБ; прежние источники сохранены.';
     }
   };
   $('#homeEngineClear').onclick=()=>{loadRequest++;cancelConnection();homeEngineSources=new Map();homeEnginePairedAccount='';homeEnginePairedUrl='';address.value='';render();file.focus()};
-  open.onclick=()=>{const sourceId=Number(select.value),entry=homeEngineSources.get(sourceId);if(!entry||entry.key!==key){render();status.textContent='Источник больше недоступен. Обновите каталог.';return}const reason=homeEngineAvailability(entry);if(reason){render();status.textContent=reason;return}choosePlaybackPosition(target,{kind:'home-engine',sourceId},backFn)};
+  if(open)open.onclick=()=>{const sourceId=Number(select.value),entry=homeEngineSources.get(sourceId);if(!entry||entry.key!==key){render();status.textContent='Источник больше недоступен. Обновите каталог.';return}const reason=homeEngineAvailability(entry);if(reason){render();status.textContent=reason;return}choosePlaybackPosition(target,{kind:'home-engine',sourceId},backFn)};
   render();
 }
 function openPlaybackSourceSetup(target,{backFn=closeModal,stack=false}={}){
@@ -2881,11 +2887,8 @@ function openPlaybackSourceSetup(target,{backFn=closeModal,stack=false}={}){
   openSubModal('Выберите источник',`<p class="watch-query" id="playbackSetupTarget"><b>${esc(targetLine)}</b></p><div class="playback-source-form"><fieldset><legend>Ссылка</legend><label>Адрес видео<input type="url" id="playbackUrl" inputmode="url" autocomplete="off" placeholder="https://…/video.mp4"></label><label>Формат<select id="playbackFormat"><option value="auto">Определить автоматически</option><option value="hls">HLS (.m3u8)</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><button type="button" class="small-btn gold" id="playbackOpenUrl">Открыть</button></fieldset><fieldset><legend>Локальный файл</legend><label>Выберите видео<input type="file" id="playbackFile" accept="video/*,.mov,.qt"></label><button type="button" class="small-btn" id="playbackOpenFile">Открыть файл</button></fieldset>${playbackProgressForTarget(target)?'<button type="button" class="small-btn" id="playerResetProgress">Сбросить прогресс</button>':''}<div class="warning-box hidden" id="playbackSetupError" role="alert"></div></div>`,backFn,{stack});
   const input=$('#playbackUrl'),format=$('#playbackFormat');
   const engine=document.createElement('fieldset');engine.id='homeEngineChooser';
-  engine.innerHTML=`<legend>Домашний каталог</legend><label>HTTPS-адрес домашнего каталога<input type="url" id="homeEngineAddress" placeholder="https://…" autocomplete="off" spellcheck="false"></label><button type="button" class="small-btn" id="homeEngineConnect">Подключить</button><button type="button" class="small-btn" id="homeEngineRefresh">Обновить подключённый каталог</button><p id="homeEngineConnectionStatus" role="status"></p><label>Импортировать JSON на время вкладки<input type="file" id="homeEngineFile" accept=".json,application/json"></label><small>Ключ позиции: <code style="overflow-wrap:anywhere">${esc(key)}</code></small><p id="homeEngineStatus" role="status"></p><select id="homeEngineSource" aria-label="Источник из домашнего каталога"></select><button type="button" class="small-btn" id="homeEngineOpen">Открыть источник</button><button type="button" class="small-btn" id="homeEngineClear">Очистить каталог</button>`;
+  engine.innerHTML=homeEngineChooserMarkup(target);
   $('#playbackSetupError').before(engine);
-  const pairing=document.createElement('button');pairing.type='button';pairing.id='homeEngineAccountPairing';
-  pairing.className='small-btn';pairing.textContent='Сопряжение устройств через аккаунт';
-  $('#homeEngineConnectionStatus').before(pairing);
   bindHomeEngineChooser(target,backFn);
   const initialSourceTab=b18SetupSourceTabs(target,backFn);
   input.value=draft?.url||'';format.value=draft?.format||'auto';
@@ -3130,7 +3133,7 @@ async function refreshFailedOnlineSource(status){
   const refresh=$('#playerRefreshSource');
   if(refresh)refresh.disabled=true;
   try{
-    const rows=await B24Online.lookup(ref.providerEndpoint,target,globalThis.fetch,request.signal);
+    const rows=await B24Online.lookup(ref.providerEndpoint,target,globalThis.fetch,request.signal,{keepExpired:true});
     if(!active())return;
     const updated=B24Online.replacement(rows,ref);
     if(!updated){status.textContent='Прежняя версия недоступна или неоднозначна. Выберите источник заново.';return}
@@ -3557,6 +3560,7 @@ function makeFullBackup(includeToken=false){
 }
 function safeFileDate(){return new Date().toISOString().replace(/[:.]/g,'-')}
 function downloadJSON(data,filename){
+  if(window.watchlistNativeExportBackup?.(data))return;
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
@@ -4183,7 +4187,7 @@ function openTechPanel(options={}){
     <label>Расстояние между строками списка <select id="watchlistListDensity"><option value="compact">Компактно</option><option value="normal">Обычно</option><option value="comfortable">Просторно</option></select></label>
     <label class="b24-settings-toggle"><input type="checkbox" id="b23PreviewEnabled"> Карточка в фокусе на главной</label><label class="b24-settings-toggle"><input type="checkbox" id="b23LightMode"> Облегчённое оформление (меньше эффектов)</label><label class="b24-settings-format">Предпочтительный формат домашнего видео <select id="b23SourcePreference"><option value="any">Без предпочтения</option><option value="mp4">MP4</option><option value="hls">HLS</option><option value="webm">WebM</option></select></label><p id="watchlistLayoutStatus" role="status"></p><button type="button" class="small-btn" id="b23AutoNext" aria-pressed="false">Автопереход: выкл.</button><p class="b16-muted">Автопереход: один источник домашнего каталога или единственный подтверждённый онлайн-вариант того же поставщика. Есть отмена.</p>
     <button type="button" class="setting-row tvfix-setting" id="b16HomeSettings"><span style="font-size:26px" aria-hidden="true">⌂</span><span><b>Главный экран</b><small>Порядок и видимость полок</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
-    <button type="button" class="setting-row tvfix-setting" id="b25TorrSettings"><span aria-hidden="true">▶</span><span><b>TorrServer</b><small>Подключение и локальные раздачи</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button><button type="button" class="setting-row tvfix-setting" id="b24ProviderCenter"><span aria-hidden="true">▶</span><span><b>Онлайн-каталоги</b><small>Подключение и диагностика</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button><button type="button" class="setting-row tvfix-setting" id="tmdbTokenManage"><span style="font-size:26px" aria-hidden="true">🔑</span><span><b>TMDB Token</b><small>${hasToken?'Сохранён на этом устройстве':'Не найден'}</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
+    <button type="button" class="setting-row tvfix-setting" id="b33SourceCenter"><span aria-hidden="true">▶</span><span><b>Источники видео</b><small>Домашний каталог, онлайн-каталоги и TorrServer</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button><button type="button" class="setting-row tvfix-setting" id="tmdbTokenManage"><span style="font-size:26px" aria-hidden="true">🔑</span><span><b>TMDB Token</b><small>${hasToken?'Сохранён на этом устройстве':'Не найден'}</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
     <button type="button" class="setting-row tvfix-setting" id="tmdbCacheManage"><span style="font-size:26px" aria-hidden="true">✨</span><span><b>TMDB-кэш</b><small>${Object.keys(state.tmdbMeta||{}).length} карточек</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
     <button type="button" class="setting-row tvfix-setting" id="b18Diagnostics"><span aria-hidden="true">ⓘ</span><span><b>Диагностика устройства</b><small>Версия, экран, режим TV и PWA</small></span><span class="tvfix-arrow" aria-hidden="true">›</span></button>
     <div style="margin-top:14px"><button class="small-btn gold" id="safeRepairTech">🛡️ Безопасное обновление</button></div>
@@ -4203,15 +4207,28 @@ function openTechPanel(options={}){
   }
   const autoNext=$('#b23AutoNext'),refreshAutoNext=()=>{const on=b23AutoNextEnabled();autoNext.setAttribute('aria-pressed',String(on));autoNext.textContent='Автопереход: '+(on?'вкл.':'выкл.')};refreshAutoNext();autoNext.onclick=()=>{if(!b16Save('watchlist_b23_auto_next',!b23AutoNextEnabled()))$('#watchlistLayoutStatus').textContent='Не удалось сохранить автопереход.';refreshAutoNext()};
   b23CSetupSettings();b23ESetupPreference();$('#b16HomeSettings').onclick=()=>b16OpenHomeSettings();
-  $('#b25TorrSettings').onclick=()=>b25OpenSettings();
-  $('#b24ProviderCenter').onclick=b24OpenProviderCenter;
+  $('#b33SourceCenter').onclick=()=>openSourceCenter();
   $('#tmdbTokenManage').onclick=openTokenManager;
   $('#tmdbCacheManage').onclick=openCacheManager;
   $('#safeRepairTech').onclick=openSafeRepairPanel;$('#b18Diagnostics').onclick=b18OpenDiagnostics;
 }
+function openSourceCenter(){
+  const online=b24Endpoints().length,torrent=!!b25Server();
+  openSubModal('Источники видео',`<p class="b16-muted">Подключения доступны на этом устройстве. Каталог TMDB используется для поиска карточек и описаний.</p><div class="b24-center-rows">
+    <button type="button" class="small-btn" id="b33HomeSettings">Домашний каталог · ${homeEnginePairedUrl||homeEngineSources.size?'подключён на время вкладки':'не подключён'}</button>
+    <button type="button" class="small-btn" id="b24ProviderCenter">Онлайн-каталоги · ${online?online+' настроено':'не подключены'}</button>
+    <button type="button" class="small-btn" id="b25TorrSettings">TorrServer · ${torrent?'настроен':'не подключён'}</button>
+  </div>`,()=>openTechPanel());
+  $('#b33HomeSettings').onclick=()=>{
+    openSubModal('Домашний каталог',`<fieldset class="b18-source-pane" id="homeEngineChooser">${homeEngineChooserMarkup(null)}</fieldset>`,openSourceCenter);
+    bindHomeEngineChooser(null);
+  };
+  $('#b24ProviderCenter').onclick=()=>b24OpenProviderCenter(openSourceCenter);
+  $('#b25TorrSettings').onclick=()=>b25OpenSettings(openSourceCenter);
+}
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
-  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 25.2</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
+  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 33</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
 }
 
 function addedItemFromTmdb(x){
@@ -5271,25 +5288,28 @@ const B24Online = (() => {
     if(!raw||!formats.includes(raw.format))return null;
     let url;try{url=https(raw.url).href}catch(_){return null}
     const expiresAt=raw.expiresAt==null?null:raw.expiresAt;
-    if(expiresAt!==null&&(!Number.isSafeInteger(expiresAt)||expiresAt<=now))return null;
+    if(expiresAt!==null&&(!Number.isSafeInteger(expiresAt)||expiresAt<=0||expiresAt<=now))return null;
     return {url,format:raw.format,quality:clean(raw.quality,40),audio:clean(raw.audio,60),label:clean(raw.label)||'Видео',provider,expiresAt,attribution:clean(raw.attribution,250)};
   }
   function normalize(payload,target,provider,now=Date.now()){
     if(!payload||payload.version!==1||!same(payload.target,target)||!Array.isArray(payload.sources)||payload.sources.length>maxRows)throw Error('Каталог вернул неподходящий ответ.');
     return payload.sources.map(v=>row(v,provider,now)).filter(Boolean);
   }
-  function merge(rows){
-    const unique=new Map();
-    for(const r of rows){
-      const key=JSON.stringify([r.url,r.format,r.audio,r.quality]),old=unique.get(key);
-      // A reported expiry is a constraint on this URL, even if another provider omitted it.
-      if(!old||(r.expiresAt!=null&&(old.expiresAt==null||r.expiresAt<old.expiresAt)))unique.set(key,r);
+  function merge(rows,now=Date.now()){
+    const expiries=new Map(),variants=new Map();
+    for(const source of rows){
+      if(source.expiresAt!=null)expiries.set(source.url,Math.min(expiries.get(source.url)??Infinity,source.expiresAt));
+      const key=JSON.stringify([source.url,source.format,source.audio,source.quality]);
+      const previous=variants.get(key);
+      // Preserve the provider that supplied the most restrictive duplicate.
+      if(!previous||(source.expiresAt??Infinity)<(previous.expiresAt??Infinity))variants.set(key,source);
     }
-    return [...unique.values()].slice(0,maxRows);
+    return [...variants.values()].map(source=>({...source,expiresAt:expiries.get(source.url)??null}))
+      .filter(source=>source.expiresAt==null||source.expiresAt>now).slice(0,maxRows);
   }
   function replacement(rows,previous,now=Date.now()){
-    const candidates=merge(rows.map(r=>row(r,previous.provider,now)).filter(r=>r&&r.format===previous.format&&r.audio===previous.audio&&r.quality===previous.quality&&r.label===previous.label));
-    return candidates.length===1?candidates[0]:null;
+    const candidates=merge(rows,now).filter(r=>r.format===previous.format&&r.audio===previous.audio&&r.quality===previous.quality&&r.label===previous.label);
+    return candidates.length===1?{...candidates[0],provider:previous.provider}:null;
   }
   function openFilms(t){
     const id=identity(t);if(id?.media!=='movie')return [];
@@ -5298,7 +5318,7 @@ const B24Online = (() => {
     const [file,title,year,credit]=film;
     return [row({url:'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/'+file+'.mp4',format:'mp4',label:title+' — открытый фильм',attribution:`© ${year} Blender Foundation / ${credit} · CC BY 3.0`},'Blender Open Movie')];
   }
-  async function lookup(value,t,fetcher=globalThis.fetch,signal){
+  async function lookup(value,t,fetcher=globalThis.fetch,signal,{keepExpired=false}={}){
     const target=identity(t);if(!target)return [];
     const url=new URL(endpoint(value));for(const [k,v] of Object.entries(target))url.searchParams.set(k,String(v));
     const controller=new AbortController();const abort=()=>controller.abort();if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
@@ -5310,7 +5330,8 @@ const B24Online = (() => {
       const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let total=0,body='';
       try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>maxBytes)throw Error('Ответ каталога слишком большой.');body+=decoder.decode(value,{stream:true})}body+=decoder.decode()}
       catch(err){await reader.cancel().catch(()=>{});throw err}finally{reader.releaseLock()}
-      return normalize(JSON.parse(body),target,'Подключённый каталог');
+      const rows=normalize(JSON.parse(body),target,'Подключённый каталог',0);
+      return keepExpired?rows:merge(rows);
     }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}
   }
   function endpoints(value){
@@ -5321,10 +5342,10 @@ const B24Online = (() => {
   async function lookupAll(values,t,fetcher=globalThis.fetch,signal,onProgress=null){
     const providers=endpoints(values),batches=providers.map(()=>[]);
     let settled=0,failed=0;
-    const snapshot=()=>({rows:merge(batches.flat()),failed,total:providers.length});
+    const snapshot=()=>{const observed=batches.flat();return {rows:merge(observed),observed,failed,total:providers.length}};
     await Promise.all(providers.map(async(ep,index)=>{
       try{
-        const rows=await lookup(ep,t,fetcher,signal);
+        const rows=await lookup(ep,t,fetcher,signal,{keepExpired:true});
         batches[index]=rows.map(r=>({...r,provider:new URL(ep).hostname,providerEndpoint:ep}));
       }catch(_){failed++}
       settled++;
@@ -5365,8 +5386,8 @@ const B24Diagnostics=(()=>{
   function message(r){switch(r.kind){case 'reachable':return `HTTP ${r.status}: ответ видео получен. ${r.range?'Сервер подтвердил диапазон байтов. ':'Перемотка не подтверждена. '}Воспроизведение и кодеки проверяются в плеере.`;case 'expired':return 'Ссылка истекла или некорректна. Обновите источники.';case 'http':return `Сервер ответил HTTP ${r.status}.`;case 'type':return 'Сервер вернул неожиданный тип данных. Видео не подтверждено.';case 'timeout':return 'Сервер не ответил вовремя.';case 'cancelled':return 'Проверка отменена.';default:return 'Запрос не удался: сеть, CORS или перенаправление. Точная причина неизвестна.'}}
   return Object.freeze({values,filter,probe,message});
 })();
-function b24OpenProviderCenter(){
-  openSubModal('Онлайн-каталоги',`<p class="b16-muted">Настройки этого устройства. Подключайте только доверенные HTTPS-каталоги с разрешённым видео. При проверке передаётся идентификатор открытого фильма Big Buck Bunny (TMDB 10378), без истории и аккаунта.</p><div id="b24CenterRows" class="b24-center-rows"></div><label>Добавить HTTPS API<input type="url" id="b24CenterInput" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></label><button type="button" class="small-btn gold" id="b24CenterAdd">Добавить</button><p id="b24CenterStatus" role="status"></p>`,()=>openTechPanel());
+function b24OpenProviderCenter(backFn=()=>openTechPanel()){
+  openSubModal('Онлайн-каталоги',`<p class="b16-muted">Настройки этого устройства. Подключайте только доверенные HTTPS-каталоги с разрешённым видео. При проверке передаётся идентификатор открытого фильма Big Buck Bunny (TMDB 10378), без истории и аккаунта.</p><div id="b24CenterRows" class="b24-center-rows"></div><label>Добавить HTTPS API<input type="url" id="b24CenterInput" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></label><button type="button" class="small-btn gold" id="b24CenterAdd">Добавить</button><p id="b24CenterStatus" role="status"></p>`,backFn);
   const root=$('#b24CenterRows'),input=$('#b24CenterInput'),status=$('#b24CenterStatus'),add=$('#b24CenterAdd');let pending=new Set();
   const modal=root.closest('#modalBg');const alive=()=>root.isConnected&&!modal?.classList.contains('hidden');
   const observer=new MutationObserver(()=>{if(!alive()){for(const ctl of pending)ctl.abort();pending.clear();observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
@@ -5397,22 +5418,22 @@ function b24HasProvider(target){return !!(B24Online.identity(target)&&(B24Online
 function b24MountOnline(target,pane,backFn){
   pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label></div><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><button type="button" class="small-btn b24-online-refresh">Обновить источники</button><details class="b24-provider-config"><summary>Подключить онлайн-каталоги</summary><p class="b16-muted">Только доверенный HTTPS API с разрешённым видео. Каталог получает идентификатор TMDB и номер серии, без аккаунта и истории.</p><label>До трёх адресов API, каждый на новой строке<textarea rows="3" class="b24-online-url" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></textarea></label><button type="button" class="small-btn b24-online-save">Подключить</button> <button type="button" class="small-btn b24-online-clear">Отключить</button></details>';
   const q=s=>pane.querySelector(s),results=q('.b24-online-results'),status=q('.b24-online-status'),refresh=q('.b24-online-refresh'),input=q('.b24-online-url');
-  input.value=b24Endpoints().join('\n');let generation=0,controller=null,started=false,allRows=[];
+  input.value=b24Endpoints().join('\n');const owner=organizerOwner();let generation=0,controller=null,started=false,allRows=[];
   const preferenceKey='watchlist_online_filters_v1',record=b16Load(preferenceKey,{});
   const preferred={quality:typeof record?.quality==='string'?record.quality:'',audio:typeof record?.audio==='string'?record.audio:''};
-  const keys=new WeakMap(),variantKey=r=>JSON.stringify([r.providerEndpoint||'',r.format,r.url,r.quality,r.audio]);const quality=q('.b24-quality'),audio=q('.b24-audio'),filters=q('.b24-variant-filters');const modal=pane.closest('#modalBg'),visible=()=>pane.isConnected&&!pane.hidden&&!modal?.classList.contains('hidden');const observer=new MutationObserver(()=>{if(!pane.isConnected||modal?.classList.contains('hidden')){cancel();observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
+  const keys=new WeakMap(),variantKey=r=>JSON.stringify([r.providerEndpoint||'',r.format,r.url,r.quality,r.audio]);const quality=q('.b24-quality'),audio=q('.b24-audio'),filters=q('.b24-variant-filters');const modal=pane.closest('#modalBg'),visible=()=>pane.isConnected&&!pane.hidden&&!modal?.classList.contains('hidden')&&owner===organizerOwner();const observer=new MutationObserver(()=>{if(!pane.isConnected||modal?.classList.contains('hidden')){cancel();observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
   function cancel(){generation++;controller?.abort();controller=null;refresh.disabled=false}
   function render(rows){const focus=keys.get(document.activeElement);results.replaceChildren();for(const r of B24Online.ordered(rows,b23EFormatPreference())){const button=document.createElement('button');button.type='button';button.className='b18-source-card';keys.set(button,variantKey(r));const title=document.createElement('b'),meta=document.createElement('small');title.textContent=r.label;meta.textContent=[r.provider,r.format.toUpperCase(),r.quality,r.audio,r.attribution].filter(Boolean).join(' · ');button.append(title,meta);button.onclick=()=>{if(!visible())return;const safe=B24Online.row(r,r.provider);if(!safe){status.textContent='Срок ссылки истёк. Обновите источники.';return}choosePlaybackPosition(target,{kind:'online-provider',targetKey:playbackProgressKey(target),...safe,providerEndpoint:r.providerEndpoint},backFn)};results.append(button)}if(focus){const same=[...results.children].find(el=>keys.get(el)===focus);(same||results.firstElementChild||refresh).focus({preventScroll:true})}if(!rows.length&&allRows.length){const p=document.createElement('p');p.textContent='Нет вариантов с выбранными параметрами.';results.append(p)}}
   function updateRows(rows){allRows=rows;for(const [el,field] of [[quality,'quality'],[audio,'audio']]){const before=preferred[field];el.replaceChildren(new Option('Любое',''));for(const v of B24Diagnostics.values(rows,field))el.add(new Option(v,v));el.value=[...el.options].some(o=>o.value===before)?before:''}filters.hidden=!rows.some(r=>r.quality||r.audio);drawVariants()}
   function drawVariants(){render(B24Diagnostics.filter(allRows,quality.value,audio.value))}for(const [el,field] of [[quality,'quality'],[audio,'audio']])el.onchange=()=>{preferred[field]=el.value;b16Save(preferenceKey,preferred);drawVariants()};
-  async function load(){started=true;cancel();const request=generation;controller=new AbortController();const local=controller;const alive=()=>visible()&&generation===request&&!local.signal.aborted;const built=B24Online.openFilms(target);updateRows(built);
+  async function load(){if(!visible())return;started=true;cancel();const request=generation;controller=new AbortController();const local=controller;const alive=()=>visible()&&generation===request&&!local.signal.aborted;const built=B24Online.openFilms(target);updateRows(built);
     if(!B24Online.identity(target)){status.textContent='Для поиска нужна подтверждённая карточка TMDB.';controller=null;return}
     const ep=b24Endpoints();if(!ep.length){status.textContent=built.length?'Найден открытый фильм. Наличие видео в сети проверяется при запуске.':'Для этой позиции нет встроенного источника. Подключите свой каталог или используйте другие вкладки.';controller=null;return}
     refresh.disabled=true;status.textContent='Поиск онлайн-источников…';
     try{const result=await B24Online.lookupAll(ep,target,globalThis.fetch,local.signal,(partial,settled)=>{
       if(!alive()||settled===partial.total)return;
-      const some=B24Online.merge([...built,...partial.rows]);updateRows(some);status.textContent='Проверено каталогов: '+settled+' из '+partial.total+'. Найдено: '+some.length+'.';
-    });if(!alive())return;const all=B24Online.merge([...built,...result.rows]);updateRows(all);status.textContent=(all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.':'Подходящих источников нет.')+(result.failed?' Недоступно каталогов: '+result.failed+' из '+result.total+'. Повторите поиск позже.':'')}
+      const some=B24Online.merge([...built,...partial.observed]);updateRows(some);status.textContent='Проверено каталогов: '+settled+' из '+partial.total+'. Найдено: '+some.length+'.';
+    });if(!alive())return;const all=B24Online.merge([...built,...result.observed]);updateRows(all);status.textContent=(all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.':'Подходящих источников нет.')+(result.failed?' Недоступно каталогов: '+result.failed+' из '+result.total+'. Повторите поиск позже.':'')}
     catch(_){if(alive())status.textContent='Каталог не ответил или вернул неверные данные. Можно повторить поиск или выбрать другой источник.'}
     finally{if(generation===request){refresh.disabled=false;controller=null}}
   }
@@ -5714,10 +5735,29 @@ function b18SetupSourceTabs(target,backFn){
   const torrent=document.createElement('fieldset');torrent.id='b25TorrentPane';torrent.hidden=true;form.append(torrent);panes.set('torrent',torrent);const torrentPane=b25MountTorrent(target,torrent,backFn);
   const tabs=document.createElement('div');tabs.className='b18-source-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Тип источника');
   const matching=[...homeEngineSources.values()].filter(s=>s.key===playbackProgressKey(target)),count=matching.filter(s=>!homeEngineAvailability(s)).length;
-  const labels={torrent:'Торренты',online:'Онлайн',url:'Ссылка',file:'Локальный файл',home:'Домашний каталог'+(count?' · '+count:'')};
-  let selected=b25Server()&&B25Catalog.candidates(target,b25CatalogEntries(),[]).length?'torrent':b24HasProvider(target)?'online':b18SourceMode(matching.length,!!homeEnginePairedUrl);
-  function choose(mode,focus=false){selected=mode;for(const [name,pane] of panes){pane.classList.add('b18-source-pane');pane.hidden=name!==mode}for(const b of tabs.querySelectorAll('button')){b.setAttribute('aria-pressed',String(b.dataset.mode===mode));if(focus&&b.dataset.mode===mode)b.focus({preventScroll:true})}if(mode==='online')onlinePane.show();else onlinePane.hide();if(mode==='torrent')torrentPane.show();else torrentPane.hide()}
-  for(const name of ['torrent','online','home','url','file']){const b=document.createElement('button');b.type='button';b.className='small-btn';b.dataset.mode=name;b.textContent=labels[name];b.onclick=()=>choose(name);tabs.append(b)}
+  const available=new Set();
+  if(b24HasProvider(target))available.add('online');
+  if(matching.length||homeEnginePairedUrl)available.add('home');
+  if(b25Server())available.add('torrent');
+  const labels={all:'Подключённые',torrent:'Торренты',online:'Онлайн',url:'Ссылка',file:'Локальный файл',home:'Домашний каталог'+(count?' · '+count:'')};
+  const selected=available.size>1?'all':available.has('torrent')&&B25Catalog.candidates(target,b25CatalogEntries(),[]).length?'torrent':available.has('online')?'online':b18SourceMode(matching.length,!!homeEnginePairedUrl);
+  const owner=organizerOwner();
+  let refreshed=false;
+  function choose(mode){
+    const showing=name=>mode===name||mode==='all'&&available.has(name);
+    for(const [name,pane] of panes){pane.classList.add('b18-source-pane');pane.hidden=!showing(name)}
+    for(const button of tabs.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+    if(showing('online'))onlinePane.show();else onlinePane.hide();
+    if(showing('torrent'))torrentPane.show();else torrentPane.hide();
+    if(mode==='all'&&showing('home')&&homeEnginePairedUrl&&!refreshed&&owner===organizerOwner()){
+      refreshed=true;
+      form.querySelector('#homeEngineRefresh').click();
+    }
+  }
+  // Online and local-catalog responses can render independently in the combined pane.
+  panes.get('home').before(online);
+  const modes=available.size>1?['all','torrent','online','home','url','file']:['torrent','online','home','url','file'];
+  for(const name of modes){const button=document.createElement('button');button.type='button';button.className='small-btn';button.dataset.mode=name;button.textContent=labels[name];button.onclick=()=>choose(name);tabs.append(button)}
   form.prepend(tabs);choose(selected);return tabs.querySelector(`[data-mode="${selected}"]`);
 }
 function b18RenderCatalogue({select,open,status,entries,selectedUrl,onSelect}){
@@ -6340,7 +6380,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta32-connected-media-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta33-media-platform-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

@@ -14,6 +14,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.C;
@@ -136,9 +137,14 @@ public final class PlayerActivity extends Activity {
         androidx.media3.datasource.DataSource.Factory data = builtIn ?
             new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(stream);
         player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(5000).setSeekForwardIncrementMs(5000)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(data)).build();
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
+            .setAudioAttributes(AudioAttributes.DEFAULT,true).setHandleAudioBecomingNoisy(true).build();
         String preferred=playbackSettings().getString("audioLanguage",null);
-        if(preferred!=null)player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredAudioLanguage(preferred).build());
+        String subtitles=playbackSettings().getString("subtitleLanguage","");
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+            .setPreferredAudioLanguage(preferred)
+            .setPreferredTextLanguage(subtitles.isEmpty()||"off".equals(subtitles)?null:subtitles)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,"off".equals(subtitles)).build());
         player.setPlaybackSpeed(playbackSettings().getFloat("speed",1f));
         view.setPlayer(player);
         player.addListener(new Player.Listener(){
@@ -176,6 +182,8 @@ public final class PlayerActivity extends Activity {
             view.setResizeMode(zoom?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT);
         });
         if(media.getCurrentTracks().isTypeSupported(C.TRACK_TYPE_TEXT)&&view.getSubtitleView()!=null){
+            labels.add("Язык субтитров");
+            actions.add(()->openSubtitleLanguage(media));
             labels.add("Размер субтитров");
             actions.add(()->new android.app.AlertDialog.Builder(this).setTitle("Размер субтитров")
                 .setItems(new String[]{"Малый","Обычный","Крупный"},(dialog,which)->{
@@ -248,6 +256,33 @@ public final class PlayerActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle(info.isEmpty()?"Настройки видео":info)
             .setItems(labels.toArray(new String[0]),(dialog,which)->{if(player==media)actions.get(which).run();})
             .setNegativeButton("Закрыть",null).show();
+    }
+    private void openSubtitleLanguage(ExoPlayer media){
+        LinkedHashMap<String,String> languages=new LinkedHashMap<>();
+        languages.put("","Авто");languages.put("off","Выключить");
+        for(Tracks.Group group:media.getCurrentTracks().getGroups()){
+            if(group.getType()!=C.TRACK_TYPE_TEXT)continue;
+            for(int i=0;i<group.length;i++){
+                String code=group.getTrackFormat(i).language;
+                if(group.isTrackSupported(i)&&code!=null&&code.matches("[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")&&!"und".equals(code)&&!"off".equals(code)){
+                    languages.putIfAbsent(code,java.util.Locale.forLanguageTag(code).getDisplayName());
+                }
+            }
+        }
+        ArrayList<String> codes=new ArrayList<>(languages.keySet());
+        int selected=codes.indexOf(playbackSettings().getString("subtitleLanguage",""));
+        new android.app.AlertDialog.Builder(this).setTitle("Язык субтитров")
+            .setSingleChoiceItems(languages.values().toArray(new String[0]),selected,(dialog,which)->{
+                if(player==media){
+                    String code=codes.get(which);
+                    media.setTrackSelectionParameters(media.getTrackSelectionParameters().buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,"off".equals(code))
+                        .setPreferredTextLanguage(code.isEmpty()||"off".equals(code)?null:code).build());
+                    playbackSettings().edit().putString("subtitleLanguage",code).apply();
+                }
+                dialog.dismiss();
+            }).show();
     }
     private void openAudioTracks(ExoPlayer media){
         ArrayList<String> labels=new ArrayList<>();

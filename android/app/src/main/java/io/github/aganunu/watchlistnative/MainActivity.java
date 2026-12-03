@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -42,7 +43,12 @@ public final class MainActivity extends Activity {
     private String nativeRequest;
     private boolean journalInFlight;
     private PlaybackJournal playbackJournal;
-    private static final int PLAYBACK_REQUEST = 29;
+    private static final int PLAYBACK_REQUEST = 29, PICK_DOCUMENT_REQUEST = 30, SAVE_BACKUP_REQUEST = 31;
+    private ValueCallback<Uri[]> documentCallback;
+    private int documentGeneration, backupGeneration;
+    private static final int BACKUP_LIMIT = 4 * 1024 * 1024, BACKUP_CHUNK = 16000;
+    private String backupRequest;
+    private byte[] pendingBackup;
     private String patch, patchStatus="ожидание веб-части";
     private static final String TORRENT = "http://127.0.0.1:8090/stream/Big%20Buck%20Bunny.mp4?link=dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&index=2&play";
     private static final String MP4="https://media.w3.org/2010/05/bunny/trailer.mp4";
@@ -59,7 +65,7 @@ public final class MainActivity extends Activity {
         patch=basePatch==null||layoutPatch==null?null:(playbackAdapter==null?"":playbackAdapter+";\n")+basePatch+";\n"+layoutPatch;
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.rgb(16,21,26));
         LinearLayout top = new LinearLayout(this); top.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this); title.setText("Watchlist 32 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
+        TextView title = new TextView(this); title.setText("Watchlist 33 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
         top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         sample = new Button(this);sample.setId(View.generateViewId()); sample.setText("Тест Media3"); sample.setOnClickListener(v -> showTests()); top.addView(sample);
         reload = new Button(this);reload.setId(View.generateViewId()); reload.setText("Обновить страницу"); reload.setOnClickListener(v -> web.reload()); top.addView(reload);
@@ -73,7 +79,35 @@ public final class MainActivity extends Activity {
         settings.setAllowFileAccess(false); settings.setAllowContentAccess(false); settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false); settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){
+                if(documentCallback!=null||view!=web||!StreamPolicy.trustedPage(view.getUrl())){
+                    callback.onReceiveValue(null);
+                    return true;
+                }
+                boolean json=false,video=false;
+                for(String group:params.getAcceptTypes()){
+                    for(String type:group.split(",")){
+                        switch(type.trim()){
+                            case ".json": case "application/json": json=true;break;
+                            case ".mov": case ".qt": case "video/*": video=true;break;
+                        }
+                    }
+                }
+                if(json==video||params.isCaptureEnabled()||params.getMode()!=FileChooserParams.MODE_OPEN){
+                    callback.onReceiveValue(null);
+                    return true;
+                }
+                Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(video?"video/*":"*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                // Some Android providers expose JSON as text/plain or application/octet-stream.
+                if(json)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"});
+                documentCallback=callback;documentGeneration=pageGeneration;
+                try{startActivityForResult(intent,PICK_DOCUMENT_REQUEST);}
+                catch(android.content.ActivityNotFoundException unavailable){finishDocumentSelection(null);}
+                return true;
+            }
+        });
         if(bundled)ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return bundledResponse(request);}
         });
@@ -148,6 +182,14 @@ public final class MainActivity extends Activity {
             if(id!=null&&id.matches("[0-9a-f]{32}"))requestNativePlayback(id);
             return;
         }
+        if("backup".equals(uri.getHost())&&uri.getQueryParameterNames().size()==1&&uri.getQueryParameters("id").size()==1){
+            String id=uri.getQueryParameter("id");
+            if(id!=null&&id.matches("[0-9a-f]{32}")&&backupRequest==null&&pendingBackup==null){
+                backupRequest=id;backupGeneration=pageGeneration;
+                readBackupChunk(id,pageGeneration,web.getUrl(),new StringBuilder());
+            }
+            return;
+        }
         if("updates".equals(uri.getHost())&&uri.getQuery()==null){startActivity(new Intent(this,UpdateActivity.class));return;}
         if("journal".equals(uri.getHost())&&uri.getQuery()==null){deliverNativeJournal();return;}
         if("toolbar".equals(uri.getHost())&&uri.getQuery()==null){sample.requestFocus();return;}
@@ -156,6 +198,42 @@ public final class MainActivity extends Activity {
             if(safe==null){toast("Media3: адрес не разрешён. Используйте HTTPS-видео или локальный TorrServer.");return;}
             confirmPlayback(safe,StreamPolicy.normalizeFormat(uri.getQueryParameter("format")),false);
         }
+    }
+    private void readBackupChunk(String id,int generation,String page,StringBuilder text){
+        if(!id.equals(backupRequest))return;
+        if(web==null||generation!=pageGeneration||!page.equals(web.getUrl())||!StreamPolicy.trustedPage(page)){
+            backupRequest=null;
+            return;
+        }
+        web.evaluateJavascript("window.watchlistNativeReadBackup?.("+JSONObject.quote(id)+","+text.length()+")",value->{
+            if(!id.equals(backupRequest))return;
+            try{
+                if(web==null||generation!=pageGeneration||!page.equals(web.getUrl()))throw new IllegalStateException();
+                Object chunk=new org.json.JSONTokener(value==null?"null":value).nextValue();
+                if(!(chunk instanceof String)||((String)chunk).length()>BACKUP_CHUNK||
+                    text.length()+((String)chunk).length()>BACKUP_LIMIT)throw new IllegalArgumentException();
+                text.append((String)chunk);
+                if(((String)chunk).length()==BACKUP_CHUNK){readBackupChunk(id,generation,page,text);return;}
+                JSONObject data=new JSONObject(text.toString());
+                String format=data.optString("format"),filename;
+                if("watchlist-full-backup".equals(format)&&data.optInt("formatVersion")==1&&
+                    data.optJSONObject("state")!=null&&!data.has("tmdbToken")){
+                    filename="watchlist-backup.json";
+                }else if("watchlist-device-preferences".equals(format)&&data.optInt("version")==1&&text.length()<=32768){
+                    filename="watchlist-device-preferences.json";
+                }else throw new IllegalArgumentException();
+                pendingBackup=text.toString().getBytes(StandardCharsets.UTF_8);
+                backupRequest=null;
+                web.evaluateJavascript("window.watchlistNativeFinishBackup?.("+JSONObject.quote(id)+")",null);
+                Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/json").putExtra(Intent.EXTRA_TITLE,filename);
+                startActivityForResult(intent,SAVE_BACKUP_REQUEST);
+            }catch(Exception invalid){
+                backupRequest=null;pendingBackup=null;
+                if(web!=null&&generation==pageGeneration)web.evaluateJavascript("window.watchlistNativeFinishBackup?.("+JSONObject.quote(id)+")",null);
+                toast("Не удалось подготовить копию без токенов.");
+            }
+        });
     }
     private void requestNativePlayback(String id){
         if(nativeRequest!=null||handoff||isFinishing())return;
@@ -216,6 +294,27 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent result){
         super.onActivityResult(requestCode,resultCode,result);
+        if(requestCode==SAVE_BACKUP_REQUEST){
+            byte[] data=pendingBackup;pendingBackup=null;
+            Uri uri=resultCode==RESULT_OK&&result!=null?result.getData():null;
+            if(data!=null&&backupGeneration==pageGeneration&&uri!=null&&"content".equals(uri.getScheme())&&
+                uri.getAuthority()!=null&&!getPackageName().concat(".updates").equals(uri.getAuthority())){
+                new Thread(()->{
+                    boolean saved=false;
+                    try(java.io.OutputStream output=getContentResolver().openOutputStream(uri,"wt")){
+                        if(output!=null){output.write(data);output.flush();saved=true;}
+                    }catch(Exception ignored){saved=false;}
+                    final boolean written=saved;
+                    runOnUiThread(()->{if(!isDestroyed())toast(written?"Копия сохранена.":"Не удалось записать копию.");});
+                },"watchlist-backup-export").start();
+            }
+            return;
+        }
+        if(requestCode==PICK_DOCUMENT_REQUEST){
+            Uri selected=resultCode==RESULT_OK&&result!=null?result.getData():null;
+            finishDocumentSelection(selected);
+            return;
+        }
         if(requestCode!=PLAYBACK_REQUEST||nativeRequest==null)return;
         String id=nativeRequest;nativeRequest=null;
         if(nativeGeneration!=pageGeneration)return;
@@ -233,6 +332,15 @@ public final class MainActivity extends Activity {
             replyNativePlayback(id,reply.toString());
             deliverNativeJournal();
         }catch(org.json.JSONException e){replyNativePlayback(id,"{}");}
+    }
+    private void finishDocumentSelection(Uri uri){
+        ValueCallback<Uri[]> callback=documentCallback;
+        documentCallback=null;
+        if(callback==null)return;
+        boolean allowed=uri!=null&&"content".equals(uri.getScheme())&&
+            uri.getAuthority()!=null&&!getPackageName().concat(".updates").equals(uri.getAuthority())&&
+            documentGeneration==pageGeneration&&web!=null&&StreamPolicy.trustedPage(web.getUrl());
+        callback.onReceiveValue(allowed?new Uri[]{uri}:null);
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
         if(tv&&event.getAction()==KeyEvent.ACTION_DOWN&&event.getKeyCode()==KeyEvent.KEYCODE_DPAD_DOWN&&(getCurrentFocus()==sample||getCurrentFocus()==reload)){
@@ -259,7 +367,7 @@ public final class MainActivity extends Activity {
             else if(w==1)confirmPlayback(MP4,"mp4",false);
             else if(w==2)confirmPlayback(HLS,"hls",false);
             else if(w==3)confirmPlayback(TORRENT,"auto",false);
-            else new AlertDialog.Builder(this).setTitle("Watchlist 32 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
+            else new AlertDialog.Builder(this).setTitle("Watchlist 33 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
         }).setNegativeButton("Назад",null).show();
     }
     private void confirmPlayback(String url,String format,boolean stopWebPlayer){
@@ -282,5 +390,5 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(web!=null)web.saveState(out);out.putString("nativeRequest",nativeRequest);out.putInt("nativeGeneration",nativeGeneration);}
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();deliverNativeJournal();}
-    @Override protected void onDestroy(){if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){backupRequest=null;pendingBackup=null;finishDocumentSelection(null);if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }
