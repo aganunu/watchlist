@@ -26,13 +26,26 @@ def validate_update(installed, candidate):
         raise ValueError("APK versionCode must exceed the installed version.")
 
 
-def inspect(file, tools):
+def validate_public_signer(identity, certificate_report, approved_digest):
+    if not re.fullmatch(r"[a-fA-F0-9]{64}", approved_digest or "") or identity[2] != approved_digest.lower():
+        raise ValueError("An independently approved release certificate fingerprint is required.")
+    subject = re.findall(r"^Signer #\d+ certificate DN: (.+)$", certificate_report, re.MULTILINE)
+    if len(subject) != 1 or re.search(r"(?:^|,)\s*CN\s*=\s*Android Debug(?:,|$)", subject[0], re.IGNORECASE):
+        raise ValueError("Android debug signing is allowed only for isolated device tests.")
+
+
+def inspect(file, tools, public_signer=None):
     def run(tool, suffix, args):
         command = [str(tools / (tool + (suffix if os.name == "nt" else ""))), *args, str(file)]
         if os.name == "nt" and suffix == ".bat":
             command = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(command)]
         return subprocess.check_output(command, text=True, timeout=30)
-    return apk_identity(run("aapt", ".exe", ["dump", "badging"]), run("apksigner", ".bat", ["verify", "--print-certs"]))
+    badging = run("aapt", ".exe", ["dump", "badging"])
+    certificates = run("apksigner", ".bat", ["verify", "--print-certs"])
+    identity = apk_identity(badging, certificates)
+    if public_signer is not None:
+        validate_public_signer(identity, certificates, public_signer)
+    return identity
 
 
 def main():
