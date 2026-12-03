@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta33-media-platform-1">
-<title>Watchlist Beta 33</title>
+<meta name="watchlist-build" content="beta34-native-control-1">
+<title>Watchlist Beta 34</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -2025,7 +2025,7 @@ function startPlaybackProgressSession(target,media,request){
   const ready=()=>{
     if(request!==playerRequestToken)return;
     session.ready=true;
-    if(attempt?.phase==='loading'){attempt.phase='ready';b251StopLoading();$('#playerStage .player-opening')?.remove()}
+    if(attempt?.phase==='loading'){b34RememberOnline(target,activePlaybackSourceRef);attempt.phase='ready';b251StopLoading();$('#playerStage .player-opening')?.remove()}
     applyPlaybackResume(session);
   };
   ['canplay','can-play'].forEach(type=>listen(type,ready));
@@ -2196,7 +2196,7 @@ function loadHomeInviteQr(){
 }
 const REMOTE_LINK_PREFIX='#tv-remote/';
 const REMOTE_SESSION_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-let deviceRemote=null,deviceRemotePendingId='';
+let deviceRemote=null,deviceRemotePendingId='',nativeRemoteControl=null;
 function captureDeviceRemoteLink(){
   if(!location.hash.startsWith(REMOTE_LINK_PREFIX))return;
   const id=location.hash.slice(REMOTE_LINK_PREFIX.length);
@@ -2210,11 +2210,12 @@ function stopDeviceRemote(session=deviceRemote){
 function deviceRemoteOwner(){
   return loadCloudRecoverySession()?'':cloudSession?.user.id||'';
 }
-async function deviceRemoteRpc(action,payload,owner,signal){
+async function deviceRemoteRpc(action,payload,owner,signal,media=false){
   if(!owner||deviceRemoteOwner()!==owner||signal.aborted)throw new Error('Войдите в тот же аккаунт на телевизоре и телефоне.');
   const auth=await ensureCloudSession({signal});
   if(signal.aborted||!auth||auth.user.id!==owner||deviceRemoteOwner()!==owner)throw new Error('Сессия аккаунта изменилась.');
-  const result=await supabaseJSON('/rest/v1/rpc/watchlist_remote_control',{method:'POST',token:auth.access_token,signal,body:{p_action:action,p_payload:payload}});
+  const endpoint=media?'watchlist_remote_media':'watchlist_remote_control';
+  const result=await supabaseJSON('/rest/v1/rpc/'+endpoint,{method:'POST',token:auth.access_token,signal,body:{p_action:action,p_payload:payload}});
   if(signal.aborted||deviceRemoteOwner()!==owner)throw new Error('Сессия аккаунта изменилась.');
   return result;
 }
@@ -2247,6 +2248,50 @@ async function executeDeviceRemoteCommand(command,session){
     button?.click();
   }
 }
+function nativeRemoteCurrent(link=nativeRemoteControl){
+  return !!link&&nativeRemoteControl===link&&link.request===playerRequestToken&&currentView==='player'&&link.owner===organizerOwner();
+}
+function resetNativeRemote(link=nativeRemoteControl){
+  if(nativeRemoteControl!==link||!link)return;
+  nativeRemoteControl=null;link.abort.abort();link.command=null;
+}
+function beginNativeRemote(request,owner){
+  resetNativeRemote();
+  nativeRemoteControl={request,owner,abort:new AbortController(),busy:false,command:null};
+}
+window.watchlistNativeRemoteStep=(snapshot,receipt)=>{
+  const link=nativeRemoteControl,session=deviceRemote;
+  const active=()=>nativeRemoteCurrent(link)&&deviceRemote===session&&deviceRemoteOwner()===session?.owner&&
+    !session?.abort.signal.aborted&&session?.role==='tv'&&session.status==='approved'&&Date.now()<session.expires;
+  if(!active()||navigator.onLine===false)return null;
+  const command=link.command;link.command=null;
+  if(!link.busy&&!link.unsupported&&(!command||receipt)){
+    link.busy=true;
+    const stop=()=>link.abort.abort();
+    session.abort.signal.addEventListener('abort',stop,{once:true});
+    const payload={id:session.id,key:session.key};
+    const credentials={owner:session.owner,signal:link.abort.signal};
+    (async()=>{
+      if(receipt&&Number.isSafeInteger(receipt.seq))await deviceRemoteRpc('ack',{...payload,seq:receipt.seq,result:receipt.result},credentials.owner,credentials.signal,true);
+      if(!active()||!snapshot)return;
+      const result=await deviceRemoteRpc('poll',{...snapshot,...payload},credentials.owner,credentials.signal,true);
+      if(!active())return;
+      if(result?.status!=='approved'){stopDeviceRemote(session);return}
+      if(result.expiresAt)session.expires=Date.parse(result.expiresAt);
+      if(Number.isSafeInteger(result.seq)&&Number.isSafeInteger(result.ttlMs)&&result.ttlMs>0&&result.command?.name){
+        link.command={...result.command,seq:result.seq,until:Date.now()+Math.min(result.ttlMs,10000)};
+      }
+    })().catch(error=>{if(error?.status===404)link.unsupported=true})
+      .finally(()=>{session.abort.signal.removeEventListener('abort',stop);link.busy=false});
+  }
+  return command;
+};
+window.watchlistNativeRemoteFinish=receipt=>{
+  const link=nativeRemoteControl,session=deviceRemote;
+  if(!receipt||!nativeRemoteCurrent(link)||session?.role!=='tv'||session.status!=='approved'||deviceRemoteOwner()!==session.owner)return;
+  // A terminal command closes PlayerActivity, so acknowledge with the paired session signal.
+  deviceRemoteRpc('ack',{id:session.id,key:session.key,seq:receipt.seq,result:receipt.result},session.owner,session.abort.signal,true).catch(()=>{});
+};
 function updateDeviceRemotePanel(session=deviceRemote,message=''){
   const host=$('#deviceRemotePanel');if(!host)return;
   $('#deviceRemoteStart').hidden=!!session;
@@ -2256,8 +2301,12 @@ function updateDeviceRemotePanel(session=deviceRemote,message=''){
   if(!session){$('#deviceRemoteQr').replaceChildren();$('#deviceRemoteCode').textContent=''}
   const playback=session?.playback;
   const current=playback?.seenAt&&Date.now()-Date.parse(playback.seenAt)<8000;
+  const feedback=session?.requestSeq&&session.receipt?.seq===session.requestSeq
+    ?(session.receipt.result==='applied'?' · Команда выполнена.':' · Команда отклонена.')
+    :session?.requestSeq?(Date.now()-(session.requestAt||0)>10000?' · Устройство не подтвердило команду.':' · Жду выполнения.'):'';
+  const native=current&&Date.now()-Date.parse(session?.nativeState?.seenAt)<8000&&session.nativeState;
   const status={waiting:'Откройте приглашение на телефоне.',pending:session?.role==='tv'?'Подтвердите запрос телефона.':'Жду подтверждения на телевизоре.',approved:'Подключено.'};
-  $('#deviceRemoteStatus').textContent=message||((status[session?.status]||'')+(current?` ${playback.playing?'Воспроизведение':'Пауза'}${playback.position===null?'':` · ${playback.position} с${playback.duration===null?'':` / ${playback.duration} с`}`}`:''));
+  $('#deviceRemoteStatus').textContent=message||((status[session?.status]||'')+(native?.title?` · ${native.title}${native.season&&native.episode?` · S${String(native.season).padStart(2,'0')}E${String(native.episode).padStart(2,'0')}`:''}`:'')+(current?` ${native?.buffering?'Буферизация':playback.playing?'Воспроизведение':'Пауза'}${playback.position===null?'':` · ${playback.position} с${playback.duration===null?'':` / ${playback.duration} с`}`}`:'')+feedback);
 }
 function scheduleDeviceRemote(session,delay=1200){
   if(deviceRemote!==session)return;
@@ -2265,16 +2314,21 @@ function scheduleDeviceRemote(session,delay=1200){
   session.timer=setTimeout(async()=>{
     if(deviceRemote!==session)return;
     if(deviceRemoteOwner()!==session.owner||Date.now()>=session.expires){stopDeviceRemote(session);updateDeviceRemotePanel(null,'Время подключения истекло.');return}
-    if(document.visibilityState==='visible'&&navigator.onLine!==false){
+    if(document.visibilityState==='visible'&&navigator.onLine!==false&&!(session.role==='tv'&&nativeRemoteCurrent())){
       try{
         const payload={id:session.id,key:session.key};
         if(session.role==='tv')Object.assign(payload,deviceRemotePlayback(),{ready:!tvfixModalOpen()});
-        const result=await deviceRemoteRpc(session.role==='tv'?'poll':'status',payload,session.owner,session.abort.signal);
+        let result;
+        if(session.role==='phone'&&!session.mediaUnsupported){
+          try{result=await deviceRemoteRpc('status',payload,session.owner,session.abort.signal,true)}
+          catch(error){if(error?.status!==404)throw error;session.mediaUnsupported=true}
+        }
+        if(!result)result=await deviceRemoteRpc(session.role==='tv'?'poll':'status',payload,session.owner,session.abort.signal);
         if(deviceRemote!==session)return;
         if(!['waiting','pending','approved'].includes(result?.status)){
           stopDeviceRemote(session);updateDeviceRemotePanel(null,'Подключение завершено.');return;
         }
-        session.status=result.status;session.playback=result.playback;
+        session.status=result.status;session.playback=result.playback;session.nativeState=result.native;session.receipt=result.receipt;
         if(result.expiresAt)session.expires=Date.parse(result.expiresAt);
         updateDeviceRemotePanel(session);
         if(result.command&&session.role==='tv')await executeDeviceRemoteCommand(result.command,session);
@@ -2380,6 +2434,7 @@ async function sendDeviceRemoteCommand(command,parameters,report=()=>{}){
   session.sending=true;
   try{
     const result=await deviceRemoteRpc('send',{id:session.id,key:session.key,seq:++session.seq,command,...parameters},session.owner,session.abort.signal);
+    if(deviceRemote===session&&result?.status==='sent'){session.requestSeq=session.seq;session.requestAt=Date.now()}
     if(deviceRemote===session)report(result?.status==='sent'?'Команда отправлена.':result?.status==='busy'?'Подождите перед следующей командой.':'Команда недоступна.');
   }catch(_){if(deviceRemote===session)report('Команда не подтверждена.')}
   finally{session.sending=false}
@@ -2914,13 +2969,13 @@ function openPlaybackSourceSetup(target,{backFn=closeModal,stack=false}={}){
   input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#playbackOpenUrl').click()}};
   requestAnimationFrame(()=>{if(input.isConnected&&!$('#modalBg').classList.contains('hidden')&&initialSourceTab?.isConnected)focusTvElement(initialSourceTab)});
 }
-function choosePlaybackPosition(target,sourceRef,backFn){
+function choosePlaybackPosition(target,sourceRef,backFn,{autoplay=false}={}){
   const key=playbackProgressKey(target);
   if(currentView==='player'&&playerAttempt&&playbackProgressKey(activePlaybackTarget)===key){
     startPlayer(target,sourceRef,playerAttempt.decision,playerRecoveryPosition(playerAttempt));return;
   }
   const progress=resumablePlaybackProgress(target);
-  if(!progress){startPlayer(target,sourceRef);return}
+  if(!progress){startPlayer(target,sourceRef,{mode:'fresh',autoplay});return}
   const label=target.kind==='episode'?`${target.title} · ${playbackTargetLabel(target)}`:target.title;
   openSubModal('Продолжить просмотр?',`<p class="watch-query">${esc(label)}</p><div class="playback-source-actions"><button type="button" class="small-btn gold" id="playerResume">Продолжить с ${playbackClock(progress.currentTime)}</button><button type="button" class="small-btn" id="playerRestart">Смотреть сначала</button></div>`,()=>openPlaybackSourceSetup(target,{backFn}));
   const resume=$('#playerResume');
@@ -3020,8 +3075,10 @@ async function offerNativePlayback(source,target,attempt,options){
   }
   const startAt=attempt.recoveryPosition??(attempt.decision.mode==='resume'?attempt.decision.position:0);
   const format=source.type==='application/x-mpegurl'||source.kind==='hls'?'hls':source.type==='video/mp4'?'mp4':source.type==='video/webm'?'webm':'auto';
-  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000),owner:nativePlaybackOwner(),startedAt:Date.now(),target:{kind:target.kind,identityKey:target.identityKey,libraryId:target.libraryId,tmdbId:target.tmdbId,seasonNumber:target.seasonNumber,episodeNumber:target.episodeNumber},restart:attempt.decision.mode==='restart'&&attempt.recoveryPosition==null,previous:!!attempt.previousAvailable,next:!!attempt.nextAvailable,autoNext:b23AutoNextEnabled()},async reply=>{
+  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000),owner:nativePlaybackOwner(),startedAt:Date.now(),target:{kind:target.kind,identityKey:target.identityKey,libraryId:target.libraryId,tmdbId:target.tmdbId,seasonNumber:target.seasonNumber,episodeNumber:target.episodeNumber},restart:attempt.decision.mode==='restart'&&attempt.recoveryPosition==null,refreshOnRetry:refreshableOnlineSource(sourceRef)||sourceRef.kind==='home-engine'&&!!homeEnginePairedUrl,previous:!!attempt.previousAvailable,next:!!attempt.nextAvailable,autoNext:b23AutoNextEnabled()},async reply=>{
+    if(nativeRemoteControl?.request===request)resetNativeRemote();
     if(request!==playerRequestToken||currentView!=='player'||owner!==organizerOwner())return;
+    if(reply.ready)b34RememberOnline(target,sourceRef);
     if(reply.fallback){const position=reply.ready&&Number.isFinite(reply.positionMs)&&reply.positionMs>=0?reply.positionMs/1000:attempt.recoveryPosition;startPlayer(target,sourceRef,attempt.decision,position,{...options,skipNative:true,prepared:sourceRef.kind==='torrserver'});return}
     const key=playbackProgressKey(target);
     if(!reply.journaled&&reply.ready&&key&&Number.isFinite(reply.positionMs)&&Number.isFinite(reply.durationMs)&&reply.durationMs>0&&reply.positionMs>=0){
@@ -3030,6 +3087,14 @@ async function offerNativePlayback(source,target,attempt,options){
       }
       const currentTime=Math.min(reply.positionMs,reply.durationMs)/1000,duration=reply.durationMs/1000;
       storePlaybackCheckpoint({key,target},{currentTime,duration},{force:true,ended:reply.ended===true});
+    }
+    if(reply.episodeAction==='refresh'){
+      attempt.recoveryPosition=reply.ready&&Number.isFinite(reply.positionMs)&&reply.positionMs>=0?reply.positionMs/1000:attempt.recoveryPosition;
+      attempt.phase='error';
+      renderPlayerFailure(new Error('Media3 не смог продолжить воспроизведение.'));
+      const status=$('#playerRefreshStatus');
+      if(status)await (sourceRef.kind==='online-provider'?refreshFailedOnlineSource:refreshFailedHomeSource)(status);
+      return;
     }
     if(target.kind==='episode'&&['previous','next','continue'].includes(reply.episodeAction)){
       const next=await attempt[reply.episodeAction==='previous'?'previous':'next'];
@@ -3050,7 +3115,7 @@ async function offerNativePlayback(source,target,attempt,options){
     }
     backFromPlayer();
   });
-  if(result)renderPlayerState('Нативный плеер','Видео открывается в Media3.');
+  if(result){beginNativeRemote(request,owner);renderPlayerState('Нативный плеер','Видео открывается в Media3.')}
   return result;
 }
 async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosition=null,b252Options={}){
@@ -3196,9 +3261,9 @@ function renderPlayerFailure(error){
   if(activePlaybackSourceRef?.kind==='torrserver')b252ExternalButton($('#playerFailureBack').parentElement,activePlaybackSourceRef);
   requestAnimationFrame(()=>{if(retry.isConnected&&$('#modalBg').classList.contains('hidden'))(retry.disabled?$('#playerPickAgain'):retry)?.focus()});
 }
-function abandonPlayerView(){cancelPlayerSourceRefresh();playerRequestToken++;playerEpisodeRequest++;destroyActivePlayerMedia();playerRemoteController.deactivate();playerNavState=null;pendingPlayerOrigin=null;activePlaybackTarget=null;activePlaybackSourceRef=null;playerAttempt=null;document.body.classList.remove('player-active')}
+function abandonPlayerView(){resetNativeRemote();cancelPlayerSourceRefresh();playerRequestToken++;playerEpisodeRequest++;destroyActivePlayerMedia();playerRemoteController.deactivate();playerNavState=null;pendingPlayerOrigin=null;activePlaybackTarget=null;activePlaybackSourceRef=null;playerAttempt=null;document.body.classList.remove('player-active')}
 function backFromPlayer(){
-  if(currentView!=='player')return;cancelPlayerSourceRefresh();const snapshot=playerNavState;playerRequestToken++;destroyActivePlayerMedia();playerRemoteController.deactivate();activePlaybackTarget=null;activePlaybackSourceRef=null;playerAttempt=null;playerNavState=null;pendingPlayerOrigin=null;
+  if(currentView!=='player')return;resetNativeRemote();cancelPlayerSourceRefresh();const snapshot=playerNavState;playerRequestToken++;destroyActivePlayerMedia();playerRemoteController.deactivate();activePlaybackTarget=null;activePlaybackSourceRef=null;playerAttempt=null;playerNavState=null;pendingPlayerOrigin=null;
   if(!snapshot){showView('home',{restore:true,scrollTop:false,playerBack:true});return}
   if(snapshot.sourceView==='home'){showView('home',{restore:true,scrollTop:false,playerBack:true});requestAnimationFrame(()=>{window.scrollTo({top:snapshot.scrollY,behavior:'auto'});focusContinuePlayback(snapshot)});return}
   showView('detail',{restore:true,scrollTop:false,playerBack:true});requestAnimationFrame(()=>{window.scrollTo({top:snapshot.scrollY,behavior:'auto'});const focus=snapshot.focusId&&$('#'+snapshot.focusId)||$('#detailBack');focus?.focus({preventScroll:true})});
@@ -4228,7 +4293,7 @@ function openSourceCenter(){
 }
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
-  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 33</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
+  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 34</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
 }
 
 function addedItemFromTmdb(x){
@@ -5387,12 +5452,21 @@ const B24Diagnostics=(()=>{
   return Object.freeze({values,filter,probe,message});
 })();
 function b24OpenProviderCenter(backFn=()=>openTechPanel()){
-  openSubModal('Онлайн-каталоги',`<p class="b16-muted">Настройки этого устройства. Подключайте только доверенные HTTPS-каталоги с разрешённым видео. При проверке передаётся идентификатор открытого фильма Big Buck Bunny (TMDB 10378), без истории и аккаунта.</p><div id="b24CenterRows" class="b24-center-rows"></div><label>Добавить HTTPS API<input type="url" id="b24CenterInput" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></label><button type="button" class="small-btn gold" id="b24CenterAdd">Добавить</button><p id="b24CenterStatus" role="status"></p>`,backFn);
+  openSubModal('Онлайн-каталоги',`<p class="b16-muted">Настройки этого устройства. Подключайте только доверенные HTTPS-каталоги с разрешённым видео. При проверке передаётся идентификатор открытого фильма Big Buck Bunny (TMDB 10378), без истории и аккаунта.</p><div id="b24CenterRows" class="b24-center-rows"></div><label>Предпочтительный каталог <select id="b34PreferredProvider"></select></label><label><input type="checkbox" id="b34OnlineAuto"> Автоматически открыть единственный онлайн-источник при успешной проверке</label><label>Добавить HTTPS API<input type="url" id="b24CenterInput" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></label><button type="button" class="small-btn gold" id="b24CenterAdd">Добавить</button><p id="b24CenterStatus" role="status"></p>`,backFn);
   const root=$('#b24CenterRows'),input=$('#b24CenterInput'),status=$('#b24CenterStatus'),add=$('#b24CenterAdd');let pending=new Set();
   const modal=root.closest('#modalBg');const alive=()=>root.isConnected&&!modal?.classList.contains('hidden');
   const observer=new MutationObserver(()=>{if(!alive()){for(const ctl of pending)ctl.abort();pending.clear();observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
   function save(list){try{if(!b16Save(B24_PROVIDER_KEY,B24Online.endpoints(list)))throw Error('Не удалось сохранить каталог.');return true}catch(err){status.textContent=err.message;return false}}
+  const preference=$('#b34PreferredProvider'),auto=$('#b34OnlineAuto');
+  function savePreferences(){
+    if(!b16Save(B34_PROVIDER_PREF,{endpoint:preference.value,auto:auto.checked}))status.textContent='Не удалось сохранить предпочтения.';
+  }
+  preference.onchange=savePreferences;auto.onchange=savePreferences;
   function draw(){for(const ctl of pending)ctl.abort();pending.clear();root.replaceChildren();const endpoints=b24Endpoints();add.disabled=endpoints.length>=3;input.disabled=add.disabled;
+    const preferred=b34ProviderPrefs();preference.replaceChildren(new Option('Без предпочтения',''));
+    for(const ep of endpoints){const u=new URL(ep);preference.add(new Option(u.host+u.pathname,ep))}
+    preference.value=preferred.endpoint;auto.checked=preferred.auto;
+
     if(!endpoints.length){const p=document.createElement('p');p.textContent='Каталоги не подключены. Встроенные открытые фильмы доступны отдельно.';root.append(p)}
     for(const ep of endpoints){const row=document.createElement('section');row.className='b24-center-row';const title=document.createElement('b'),info=document.createElement('small'),test=document.createElement('button'),remove=document.createElement('button');title.textContent=new URL(ep).hostname;info.textContent=ep;info.className='b16-muted';for(const b of [test,remove]){b.type='button';b.className='small-btn'}test.textContent='Проверить API';remove.textContent='Отключить';const result=document.createElement('p');result.setAttribute('role','status');row.append(title,info,test,remove,result);root.append(row);
       remove.onclick=()=>{if(alive()&&save(b24Endpoints().filter(v=>v!==ep))){draw();status.textContent='Каталог отключён.';add.focus()}};
@@ -5412,10 +5486,25 @@ function b24AttachPlayerDiagnostics(facts,request){
 }
 
 // Device-local provider configuration; no source URLs in cloud snapshots.
-const B24_PROVIDER_KEY='watchlist_b24_provider_endpoint';
+const B24_PROVIDER_KEY='watchlist_b24_provider_endpoint', B34_PROVIDER_PREF='watchlist_b34_provider_preferences';
+const b34SuccessfulOnline=new Map();
+function b34OnlineKey(target){return JSON.stringify([organizerOwner(),playbackProgressKey(target)])}
+function b34OnlineVariant(source){return JSON.stringify([source.providerEndpoint||'',source.format,source.audio,source.quality,source.label])}
+function b34RememberOnline(target,ref){
+  if(ref?.kind!=='online-provider')return;
+  const key=b34OnlineKey(target);
+  b34SuccessfulOnline.delete(key);
+  b34SuccessfulOnline.set(key,b34OnlineVariant(ref));
+  if(b34SuccessfulOnline.size>24)b34SuccessfulOnline.delete(b34SuccessfulOnline.keys().next().value);
+}
+function b34ProviderPrefs(){
+  const raw=b16Load(B34_PROVIDER_PREF,{});
+  return {endpoint:b24Endpoints().includes(raw?.endpoint)?raw.endpoint:'',auto:raw?.auto===true};
+}
+
 function b24Endpoints(){try{return B24Online.endpoints(b16Load(B24_PROVIDER_KEY,[]))}catch(_){return []}}
 function b24HasProvider(target){return !!(B24Online.identity(target)&&(B24Online.openFilms(target).length||b24Endpoints().length))}
-function b24MountOnline(target,pane,backFn){
+function b24MountOnline(target,pane,backFn,allowAuto){
   pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label></div><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><button type="button" class="small-btn b24-online-refresh">Обновить источники</button><details class="b24-provider-config"><summary>Подключить онлайн-каталоги</summary><p class="b16-muted">Только доверенный HTTPS API с разрешённым видео. Каталог получает идентификатор TMDB и номер серии, без аккаунта и истории.</p><label>До трёх адресов API, каждый на новой строке<textarea rows="3" class="b24-online-url" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></textarea></label><button type="button" class="small-btn b24-online-save">Подключить</button> <button type="button" class="small-btn b24-online-clear">Отключить</button></details>';
   const q=s=>pane.querySelector(s),results=q('.b24-online-results'),status=q('.b24-online-status'),refresh=q('.b24-online-refresh'),input=q('.b24-online-url');
   input.value=b24Endpoints().join('\n');const owner=organizerOwner();let generation=0,controller=null,started=false,allRows=[];
@@ -5423,23 +5512,40 @@ function b24MountOnline(target,pane,backFn){
   const preferred={quality:typeof record?.quality==='string'?record.quality:'',audio:typeof record?.audio==='string'?record.audio:''};
   const keys=new WeakMap(),variantKey=r=>JSON.stringify([r.providerEndpoint||'',r.format,r.url,r.quality,r.audio]);const quality=q('.b24-quality'),audio=q('.b24-audio'),filters=q('.b24-variant-filters');const modal=pane.closest('#modalBg'),visible=()=>pane.isConnected&&!pane.hidden&&!modal?.classList.contains('hidden')&&owner===organizerOwner();const observer=new MutationObserver(()=>{if(!pane.isConnected||modal?.classList.contains('hidden')){cancel();observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
   function cancel(){generation++;controller?.abort();controller=null;refresh.disabled=false}
-  function render(rows){const focus=keys.get(document.activeElement);results.replaceChildren();for(const r of B24Online.ordered(rows,b23EFormatPreference())){const button=document.createElement('button');button.type='button';button.className='b18-source-card';keys.set(button,variantKey(r));const title=document.createElement('b'),meta=document.createElement('small');title.textContent=r.label;meta.textContent=[r.provider,r.format.toUpperCase(),r.quality,r.audio,r.attribution].filter(Boolean).join(' · ');button.append(title,meta);button.onclick=()=>{if(!visible())return;const safe=B24Online.row(r,r.provider);if(!safe){status.textContent='Срок ссылки истёк. Обновите источники.';return}choosePlaybackPosition(target,{kind:'online-provider',targetKey:playbackProgressKey(target),...safe,providerEndpoint:r.providerEndpoint},backFn)};results.append(button)}if(focus){const same=[...results.children].find(el=>keys.get(el)===focus);(same||results.firstElementChild||refresh).focus({preventScroll:true})}if(!rows.length&&allRows.length){const p=document.createElement('p');p.textContent='Нет вариантов с выбранными параметрами.';results.append(p)}}
+  function openSource(r,autoplay=false){
+    if(!visible())return;
+    const safe=B24Online.row(r,r.provider);
+    if(!safe){status.textContent='Срок ссылки истёк. Обновите источники.';return}
+    choosePlaybackPosition(target,{kind:'online-provider',targetKey:playbackProgressKey(target),...safe,providerEndpoint:r.providerEndpoint},backFn,{autoplay});
+  }
+  function render(rows){const focus=keys.get(document.activeElement),last=b34SuccessfulOnline.get(b34OnlineKey(target)),provider=b34ProviderPrefs().endpoint;
+    const score=r=>2*Number(b34OnlineVariant(r)===last)+Number(!!provider&&r.providerEndpoint===provider);
+    results.replaceChildren();for(const r of B24Online.ordered(rows,b23EFormatPreference()).sort((a,b)=>score(b)-score(a))){const button=document.createElement('button');button.type='button';button.className='b18-source-card';keys.set(button,variantKey(r));const title=document.createElement('b'),meta=document.createElement('small');title.textContent=r.label;meta.textContent=[r.provider,r.format.toUpperCase(),r.quality,r.audio,r.attribution].filter(Boolean).join(' · ');button.append(title,meta);button.onclick=()=>openSource(r);results.append(button)}if(focus){const same=[...results.children].find(el=>keys.get(el)===focus);(same||results.firstElementChild||refresh).focus({preventScroll:true})}if(!rows.length&&allRows.length){const p=document.createElement('p');p.textContent='Нет вариантов с выбранными параметрами.';results.append(p)}}
   function updateRows(rows){allRows=rows;for(const [el,field] of [[quality,'quality'],[audio,'audio']]){const before=preferred[field];el.replaceChildren(new Option('Любое',''));for(const v of B24Diagnostics.values(rows,field))el.add(new Option(v,v));el.value=[...el.options].some(o=>o.value===before)?before:''}filters.hidden=!rows.some(r=>r.quality||r.audio);drawVariants()}
   function drawVariants(){render(B24Diagnostics.filter(allRows,quality.value,audio.value))}for(const [el,field] of [[quality,'quality'],[audio,'audio']])el.onchange=()=>{preferred[field]=el.value;b16Save(preferenceKey,preferred);drawVariants()};
-  async function load(){if(!visible())return;started=true;cancel();const request=generation;controller=new AbortController();const local=controller;const alive=()=>visible()&&generation===request&&!local.signal.aborted;const built=B24Online.openFilms(target);updateRows(built);
+  function maybeAuto(rows,enabled,failed=0){
+    const preferences=b34ProviderPrefs();
+    if(!enabled||failed||!allowAuto()||!preferences.auto||rows.length!==1)return;
+    const row=rows[0];
+    if(row.expiresAt!=null&&row.expiresAt<=Date.now()+20000)return;
+    if((preferred.quality&&row.quality!==preferred.quality)||(preferred.audio&&row.audio!==preferred.audio))return;
+    if(preferences.endpoint&&row.providerEndpoint!==preferences.endpoint)return;
+    openSource(row,true);
+  }
+  async function load({auto=false}={}){if(!visible())return;started=true;cancel();const request=generation;controller=new AbortController();const local=controller;const alive=()=>visible()&&generation===request&&!local.signal.aborted;const built=B24Online.openFilms(target);updateRows(built);
     if(!B24Online.identity(target)){status.textContent='Для поиска нужна подтверждённая карточка TMDB.';controller=null;return}
-    const ep=b24Endpoints();if(!ep.length){status.textContent=built.length?'Найден открытый фильм. Наличие видео в сети проверяется при запуске.':'Для этой позиции нет встроенного источника. Подключите свой каталог или используйте другие вкладки.';controller=null;return}
+    const ep=b24Endpoints();if(!ep.length){status.textContent=built.length?'Найден открытый фильм. Наличие видео в сети проверяется при запуске.':'Для этой позиции нет встроенного источника. Подключите свой каталог или используйте другие вкладки.';controller=null;maybeAuto(built,auto);return}
     refresh.disabled=true;status.textContent='Поиск онлайн-источников…';
     try{const result=await B24Online.lookupAll(ep,target,globalThis.fetch,local.signal,(partial,settled)=>{
       if(!alive()||settled===partial.total)return;
       const some=B24Online.merge([...built,...partial.observed]);updateRows(some);status.textContent='Проверено каталогов: '+settled+' из '+partial.total+'. Найдено: '+some.length+'.';
-    });if(!alive())return;const all=B24Online.merge([...built,...result.observed]);updateRows(all);status.textContent=(all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.':'Подходящих источников нет.')+(result.failed?' Недоступно каталогов: '+result.failed+' из '+result.total+'. Повторите поиск позже.':'')}
+    });if(!alive())return;const all=B24Online.merge([...built,...result.observed]);updateRows(all);status.textContent=(all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.':'Подходящих источников нет.')+(result.failed?' Недоступно каталогов: '+result.failed+' из '+result.total+'. Повторите поиск позже.':'');maybeAuto(all,auto,result.failed)}
     catch(_){if(alive())status.textContent='Каталог не ответил или вернул неверные данные. Можно повторить поиск или выбрать другой источник.'}
     finally{if(generation===request){refresh.disabled=false;controller=null}}
   }
   refresh.onclick=load;q('.b24-online-save').onclick=()=>{try{const ep=B24Online.endpoints(input.value);if(!b16Save(B24_PROVIDER_KEY,ep))throw Error('Не удалось сохранить адрес.');input.value=ep.join('\n');load()}catch(err){status.textContent=err.message}};
   q('.b24-online-clear').onclick=()=>{if(!b16Save(B24_PROVIDER_KEY,[])){status.textContent='Не удалось удалить адрес.';return}input.value='';load()};
-  return {show(){if(!started)load()},hide(){if(controller){cancel();started=false}}};
+  return {show(auto=false){if(!started)load({auto})},hide(){if(controller){cancel();started=false}}};
 }
 
 // Beta 24 opt-in online auto-next. Never auto-select ambiguous or changed variants.
@@ -5731,7 +5837,8 @@ function b25AttachTracks(facts,request){
 function b18SetupSourceTabs(target,backFn){
   const form=$('#modal .playback-source-form'),fieldsets=form?.querySelectorAll('fieldset');if(!form||fieldsets.length!==3)return;
   const names=['url','file','home'],panes=new Map(names.map((name,i)=>[name,fieldsets[i]]));
-  const online=document.createElement('fieldset');online.id='b24OnlinePane';online.hidden=true;form.append(online);panes.set('online',online);const onlinePane=b24MountOnline(target,online,backFn);
+  const online=document.createElement('fieldset');online.id='b24OnlinePane';online.hidden=true;form.append(online);panes.set('online',online);const onlinePane=b24MountOnline(target,online,backFn,()=>currentView!=='player'&&!homeEnginePairedUrl&&!b25Server()&&
+    ![...homeEngineSources.values()].some(entry=>entry.key===playbackProgressKey(target)));
   const torrent=document.createElement('fieldset');torrent.id='b25TorrentPane';torrent.hidden=true;form.append(torrent);panes.set('torrent',torrent);const torrentPane=b25MountTorrent(target,torrent,backFn);
   const tabs=document.createElement('div');tabs.className='b18-source-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Тип источника');
   const matching=[...homeEngineSources.values()].filter(s=>s.key===playbackProgressKey(target)),count=matching.filter(s=>!homeEngineAvailability(s)).length;
@@ -5743,11 +5850,11 @@ function b18SetupSourceTabs(target,backFn){
   const selected=available.size>1?'all':available.has('torrent')&&B25Catalog.candidates(target,b25CatalogEntries(),[]).length?'torrent':available.has('online')?'online':b18SourceMode(matching.length,!!homeEnginePairedUrl);
   const owner=organizerOwner();
   let refreshed=false;
-  function choose(mode){
+  function choose(mode,initial=false){
     const showing=name=>mode===name||mode==='all'&&available.has(name);
     for(const [name,pane] of panes){pane.classList.add('b18-source-pane');pane.hidden=!showing(name)}
     for(const button of tabs.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
-    if(showing('online'))onlinePane.show();else onlinePane.hide();
+    if(showing('online'))onlinePane.show(initial&&mode==='online');else onlinePane.hide();
     if(showing('torrent'))torrentPane.show();else torrentPane.hide();
     if(mode==='all'&&showing('home')&&homeEnginePairedUrl&&!refreshed&&owner===organizerOwner()){
       refreshed=true;
@@ -5758,7 +5865,7 @@ function b18SetupSourceTabs(target,backFn){
   panes.get('home').before(online);
   const modes=available.size>1?['all','torrent','online','home','url','file']:['torrent','online','home','url','file'];
   for(const name of modes){const button=document.createElement('button');button.type='button';button.className='small-btn';button.dataset.mode=name;button.textContent=labels[name];button.onclick=()=>choose(name);tabs.append(button)}
-  form.prepend(tabs);choose(selected);return tabs.querySelector(`[data-mode="${selected}"]`);
+  form.prepend(tabs);choose(selected,true);return tabs.querySelector(`[data-mode="${selected}"]`);
 }
 function b18RenderCatalogue({select,open,status,entries,selectedUrl,onSelect}){
   const {rows,selected}=b18CatalogueRows(entries,homeEngineAvailability,selectedUrl,b23EFormatPreference());
@@ -6380,7 +6487,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta33-media-platform-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta34-native-control-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

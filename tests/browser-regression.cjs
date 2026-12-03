@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta33-media-platform-1';
+const BUILD_MARKER = 'beta34-native-control-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -355,6 +355,30 @@ async function main() {
         await page.evaluate(()=>fixtureSignal('can-play'));
       }finally{await app.close()}
     });
+    await run('opt-in auto-source waits for an unambiguous successful catalogue lookup',async()=>{
+      const app=await playerApp();
+      const {page}=app;
+      try{
+        let variantCount=1;
+        await page.route('https://catalog.example.test/**',route=>route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},json:{
+          version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},
+          sources:Array.from({length:variantCount},(_,index)=>({format:'mp4',label:'Variant '+index,url:'https://media.example.test/part'+index+'.mp4'}))
+        }}));
+        await page.evaluate(()=>{
+          b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);
+          b16Save(B34_PROVIDER_PREF,{auto:true});
+          openPlaybackSourceSetup(fixtureEpisode);
+        });
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('/part0.mp4'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().paused),false);
+        variantCount=2;
+        await page.evaluate(()=>{backFromPlayer();openPlaybackSourceSetup(fixtureEpisode)});
+        await page.getByText('Variant 1',{exact:true}).waitFor();
+        assert.equal(await page.locator('.b24-online-results button').count(),2);
+        assert.equal(await page.evaluate(()=>activePlayerElement()),null);
+      }finally{await app.close()}
+    });
     await run('Beta 24 settings center is device-local and survives reopening',async()=>{
       const app=await openApp(),{page}=app;
       try{
@@ -594,12 +618,14 @@ async function main() {
         await db.exec("create role authenticated; create role anon; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$");
         await db.query("insert into auth.users values ($1)",[user]);
         await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations/20261130123000_device_remote_control.sql'),'utf8'));
+        await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations/20261203135047_native_remote_receipts.sql'),'utf8'));
         await db.exec('set role authenticated');
         await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]);
         const requests=[];
-        for(const app of [tv,phone])await app.page.route('**/rest/v1/rpc/watchlist_remote_control',async route=>{
+        for(const app of [tv,phone])await app.page.route(/\/rest\/v1\/rpc\/watchlist_remote_(control|media)$/,async route=>{
           const {p_action,p_payload}=route.request().postDataJSON();requests.push({role:app===tv?'tv':'phone',action:p_action,payload:p_payload});
-          const rows=(await db.query('select public.watchlist_remote_control($1,$2) as result',[p_action,p_payload])).rows;
+          const name=route.request().url().endsWith('_media')?'watchlist_remote_media':'watchlist_remote_control';
+          const rows=(await db.query(`select public.${name}($1,$2) as result`,[p_action,p_payload])).rows;
           try{await route.fulfill({json:rows[0].result})}catch(error){if(!/abort|closed/i.test(error.message))throw error}
         });
         await tv.page.evaluate(()=>openDeviceRemotePanel());
@@ -639,6 +665,32 @@ async function main() {
         await Promise.all([tv.close(),phone.close()]);
         await db.close();
       }
+    });
+
+    await run('native polling isolates its session and reports execution instead of delivery',async()=>{
+      const app=await playerApp();
+      try{
+        const result=await app.page.evaluate(async()=>{
+          await startPlayer(window.fixtureTarget,{kind:'user-url',url:'https://media.example.test/fixture.mp4',format:'mp4'});
+          beginNativeRemote(playerRequestToken,organizerOwner());
+          deviceRemoteOwner=()=> 'owner';
+          const makeSession=()=>({role:'tv',owner:'owner',status:'approved',id:'receiver',key:'key',expires:Date.now()+10000,abort:new AbortController()});
+          deviceRemote=makeSession();
+          const reports=[];let respond;
+          deviceRemoteRpc=(action,payload)=>{reports.push({action,payload});if(action==='ack')return Promise.resolve({status:'recorded'});return new Promise(resolve=>{respond=resolve})};
+          const step=(receipt=null)=>window.watchlistNativeRemoteStep({ready:true,position:20},receipt);
+          step();respond({status:'approved',seq:7,ttlMs:1000,command:{name:'seek',seconds:50}});
+          await new Promise(resolve=>setTimeout(resolve,0));
+          const command=step();
+          if(reports.some(r=>r.action==='ack'))throw Error('delivery produced a receipt');
+          step({seq:7,result:'applied'});await new Promise(resolve=>setTimeout(resolve,0));
+          stopDeviceRemote();deviceRemote=makeSession();
+          respond({status:'approved',seq:8,ttlMs:1000,command:{name:'stop'}});
+          await new Promise(resolve=>setTimeout(resolve,0));
+          return {first:command?.name,seq:command?.seq,receipts:reports.filter(r=>r.action==='ack').length,late:step()};
+        });
+        assert.deepEqual(result,{first:'seek',seq:7,receipts:1,late:null});
+      }finally{await app.close()}
     });
 
     await run('nested settings restore parent DOM, scroll and focus across rapid rerender and keyboard Back',async()=>{
@@ -2469,7 +2521,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1'],['78ed2b5e364972714b2f25e45f9cd0ded682f75e','beta32-connected-media-1']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1'],['78ed2b5e364972714b2f25e45f9cd0ded682f75e','beta32-connected-media-1'],['ca3ec5fda17582bb4c9afebb8717f356d56a2793','beta33-media-platform-1']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});
@@ -2515,7 +2567,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta33-media-platform-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta34-native-control-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

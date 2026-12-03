@@ -50,11 +50,14 @@
     pending.payload = null;
     return payload;
   };
+  window.watchlistNativePoll = (id, snapshot, receipt) =>
+    pending?.id === id && !pending.payload ? window.watchlistNativeRemoteStep?.(snapshot, receipt) ?? null : null;
   window.watchlistNativeReply = (id, result) => {
     if (!pending || pending.id !== id) return;
     const {callback, timer} = pending;
     pending = null;
     clearTimeout(timer);
+    window.watchlistNativeRemoteFinish?.(result?.receipt);
     callback(result);
   };
 })();

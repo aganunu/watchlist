@@ -48,8 +48,8 @@ test('isolated PostgREST enforces TTL, account isolation and one concurrent appr
   assert.deepEqual(await call(alice,'DELETE',consume),[]);
 });
 test('isolated PostgREST approves one phone and consumes a command in exactly one concurrent poll',async()=>{
-  const remoteUrl=new URL('/rpc/watchlist_remote_control',url);
-  const rpc=async(user,action,payload={})=>{
+  const rpc=async(user,action,payload={},media=false)=>{
+    const remoteUrl=new URL('/rpc/'+(media?'watchlist_remote_media':'watchlist_remote_control'),url);
     const headers={'Content-Type':'application/json'};
     if(user)headers.Authorization='Bearer '+jwt(user);
     const response=await fetch(remoteUrl,{method:'POST',headers,body:JSON.stringify({p_action:action,p_payload:payload}),signal:AbortSignal.timeout(5000)});
@@ -67,7 +67,14 @@ test('isolated PostgREST approves one phone and consumes a command in exactly on
   assert.equal((await rpc(alice,'send',{...sender,seq:1,command:'play'})).status,'pending');
   assert.equal((await rpc(alice,'approve',receiver)).status,'approved');
   assert.equal((await rpc(alice,'send',{...sender,seq:1,command:'play'})).status,'sent');
-  const polled=await Promise.all([rpc(alice,'poll',receiver),rpc(alice,'poll',receiver)]);
+  const polled=await Promise.all([rpc(alice,'poll',receiver,true),rpc(alice,'poll',receiver,true)]);
+  assert.equal(polled.find(row=>row.command).seq,1);
+  assert.equal((await rpc(alice,'status',sender,true)).receipt,null);
+  assert.equal((await rpc(bob,'ack',{...receiver,seq:1,result:'applied'},true)).status,'unavailable');
+  assert.equal((await rpc(alice,'ack',{...sender,seq:1,result:'applied'},true)).status,'unavailable');
+  const receipts=await Promise.all([rpc(alice,'ack',{...receiver,seq:1,result:'applied'},true),rpc(alice,'ack',{...receiver,seq:1,result:'applied'},true)]);
+  assert.deepEqual(receipts.map(row=>row.status).sort(),['recorded','unavailable']);
+  assert.deepEqual((await rpc(alice,'status',sender,true)).receipt,{seq:1,result:'applied'});
   assert.deepEqual(polled.map(x=>x.command).filter(Boolean),[{name:'play'}]);
   assert.equal((await rpc(alice,'revoke_own',{id:tv.id})).status,'revoked');
   assert.equal((await rpc(alice,'status',sender)).status,'unavailable');

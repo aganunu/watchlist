@@ -87,6 +87,7 @@ jobs:
           sql < supabase/migrations/20261129101501_home_engine_device_invites.sql
           sql < supabase/migrations/20261129102820_home_engine_receiver_pairing.sql
           sql < supabase/migrations/20261130123000_device_remote_control.sql
+          sql < supabase/migrations/20261203135047_native_remote_receipts.sql
           sql <<'SQL'
           insert into public.watchlist_home_invites (id,owner_id,iv,ciphertext,expires_at,awaiting_sender)
           values (repeat('e',43),'00000000-0000-4000-a000-000000000001',repeat('A',16),repeat('A',22),now()-interval '1 minute',true);
