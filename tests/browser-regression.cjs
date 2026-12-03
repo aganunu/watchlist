@@ -448,9 +448,9 @@ async function main() {
           window.dispatchEvent(new PopStateEvent('popstate',{state:history.state}));
         },session(USERS.normal));
         await page.locator('#catalogDiscovery').click();
-        await page.locator('#catalogDiscoveryResults').waitFor();
+        await page.locator('#catalogDiscoveryList').waitFor();
         await page.evaluate(()=>window.dispatchEvent(new HashChangeEvent('hashchange',{newURL:location.href})));
-        assert.equal(await page.locator('#catalogDiscoveryResults').isVisible(),true);
+        assert.equal(await page.locator('#catalogDiscoveryList').isVisible(),true);
       }finally{await app.close()}
     });
 
