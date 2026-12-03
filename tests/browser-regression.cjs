@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta35-media-experience-1';
+const BUILD_MARKER = 'beta101-tv-cinema-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -249,6 +249,121 @@ async function main() {
   try {
     // Beta 24 integrated regression cases. All external traffic uses synthetic fixtures.
 
+
+    for(const viewport of [{width:1280,height:720},{width:960,height:540},{width:1920,height:1080}]){
+      await run(`native TV D-pad reaches every Continue Watching action from the home hero ${viewport.width}`,async()=>{
+        const app=await playerApp({viewport}),{page}=app;
+        try{
+          await page.evaluate(()=>{
+            document.documentElement.dataset.watchlistNativeTv='true';
+            window.__watchlist27Installed=true;
+            fixtureSeed({...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:10378,title:'Big Buck Bunny'},71);
+            showView('home',{restore:true});
+          });
+          const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
+          assert.equal(await page.evaluate(patch),'installed');
+          await page.locator('#randomBtn').focus();
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await page.evaluate(()=>document.activeElement?.id),'continueProgress0');
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await page.evaluate(()=>document.activeElement.matches('#continueCarousel .detail-title')),true);
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await page.evaluate(()=>document.activeElement.matches('.continue-quick')),true);
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await page.evaluate(()=>document.activeElement.matches('.continue-reset')),true);
+          await page.keyboard.press('ArrowUp');
+          await page.keyboard.press('ArrowUp');
+          const card=page.locator('#continueCarousel .continue-card');
+          assert.ok(await card.evaluate(node=>node.getBoundingClientRect().height<innerHeight*0.52));
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+          await page.keyboard.press('Enter');
+          await page.locator('#playbackSetupTarget').waitFor();
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(()=>document.activeElement.matches('#continueCarousel .detail-title'));
+        }finally{await app.close()}
+      });
+    }
+
+    await run('native TV shows a real search grid with card actions and a guest catalogue on Home',async()=>{
+      const app=await openApp({viewport:{width:960,height:540}}),{page}=app;
+      try{
+        await page.evaluate(()=>{
+          document.documentElement.dataset.watchlistNativeTv='true';
+          window.__watchlist27Installed=true;
+        });
+        const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
+        assert.equal(await page.evaluate(patch),'installed');
+        await page.locator('#b101OpenFilms').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('[data-b65-film="593048"]').waitFor();
+        await page.locator('[data-b65-film="593048"]').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('#view-detail.active').waitFor();
+        await page.locator('#detailBack').click();
+        await page.waitForFunction(()=>document.activeElement.id==='b101OpenFilms');
+        await page.evaluate(()=>{
+          showView('search');
+          globalSearchQuery='Movie';globalSearchState.status='ok';
+          globalSearchState.results=Array.from({length:6},(_,i)=>({id:9000+i,media_type:'movie',title:'Movie '+i,overview:'A long description',release_date:'2022-01-02'}));
+          renderSearch();
+        });
+        const posters=page.locator('#searchResults .tmdb-result-poster');
+        assert.equal(await posters.count(),6);
+        const first=await posters.nth(0).boundingBox(),second=await posters.nth(1).boundingBox();
+        assert.equal(first.y,second.y);assert.ok(second.x>first.x);
+        await posters.nth(0).focus();
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('#searchResults article:first-child .tmdb-result-title')),true);
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('#searchResults article:nth-child(2) .tmdb-result-poster')),true);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      }finally{await app.close()}
+    });
+
+    await run('staging artwork decodes direct and relay images and revokes them after sign-out',async()=>{
+      const dir=fs.mkdtempSync(path.join(os.tmpdir(),'watchlist-artwork-test-'));
+      const app=await openApp({autoSync:false}),{page}=app;
+      const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA14AAAAASUVORK5CYII=','base64');
+      let calls=0;
+      try{
+        buildStaging(dir,'sb_publishable_isolated_fixture');
+        await page.route('**/watchlist-staging/**',async route=>{
+          const name=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
+          if(name==='staging-base.js')return route.fulfill({body:BASE_DOCUMENT,contentType:'text/javascript'});
+          const file=path.join(dir,name);
+          return fs.existsSync(file)?route.fulfill({path:file,contentType:contentType(file)}):route.fulfill({status:404});
+        });
+        await page.route('https://image.tmdb.org/t/p/w185/**',route=>
+          route.request().url().endsWith('/direct.png')?route.fulfill({contentType:'image/png',body:png}):route.fulfill({status:204}));
+        await page.route('**/functions/v1/tmdb-artwork',route=>{
+          ++calls;
+          assert.equal(route.request().postDataJSON().path,'/t/p/w185/relay.png');
+          assert.match(route.request().headers().authorization,/^Bearer /);
+          return route.fulfill({contentType:'image/png',body:png});
+        });
+        await page.goto(origin+'/watchlist-staging/#home');
+        await page.waitForFunction(()=>window.__b80ArtworkStarted);
+        await page.evaluate(()=>{
+          for(const kind of ['direct','relay']){
+            const image=document.createElement('img');image.id=kind;image.width=32;image.height=48;
+            image.src='https://image.tmdb.org/t/p/w185/'+kind+'.png';
+            document.querySelector('#view-home').prepend(image);
+          }
+        });
+        await page.waitForFunction(()=>document.querySelector('#direct').naturalWidth===1&&B100Artwork.direct>0&&B100Artwork.failed>0);
+        assert.equal(calls,0);
+        await page.evaluate(value=>{cloudSession=value;window.dispatchEvent(new Event('resize'));},session(USERS.normal));
+        await page.waitForFunction(()=>{
+          const img=document.querySelector('#relay');return img.src.startsWith('blob:')&&img.complete&&img.naturalWidth===1&&B100Artwork.relay===1;
+        });
+        assert.equal(calls,1);
+        await page.evaluate(()=>{cloudSession=null;window.dispatchEvent(new Event('resize'));});
+        await page.waitForFunction(()=>document.querySelector('#relay').src.endsWith('/relay.png'));
+        assert.equal(calls,1);
+      }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
+    });
+
     await run('home catalog shelf uses exact live versions, remains deduplicated and filters the library',async()=>{
       const app=await openApp({viewport:{width:1280,height:720}});
       const {page}=app;
@@ -291,6 +406,369 @@ async function main() {
       }finally{await app.close()}
     });
 
+    // Beta 36: refresh availability without replacing the open detail controls.
+    await run('catalogue expiry and replacement update an open detail without losing focus',async()=>{
+      const app=await openApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.clock.install();
+        await page.evaluate(()=>openLibraryDetail(idFor(items.find(item=>item.type==='M'))));
+        await page.locator('#detailPlay').waitFor();
+        await page.clock.runFor(100);
+        assert.equal(await page.locator('#b35DetailCatalogue').isVisible(),false);
+        await page.locator('#detailPlay').focus();
+        await page.evaluate(()=>{
+          window.__b36OriginalPlay=document.getElementById('detailPlay');
+          const film=items.find(item=>item.type==='M');
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{
+            targetKey:'movie|'+homeLibraryIdentity(film),url:'https://synthetic.example.test/live.mp4',expiresAt:new Date(Date.now()+3000).toISOString()
+          }]}));
+        });
+        await page.locator('#b35DetailCatalogue').waitFor();
+        await page.clock.fastForward(3100);
+        assert.equal(await page.locator('#b35DetailCatalogue').isVisible(),false);
+        assert.equal(await page.evaluate(()=>document.activeElement===window.__b36OriginalPlay&&document.getElementById('detailPlay')===window.__b36OriginalPlay),true);
+        await page.evaluate(()=>{
+          const film=items.find(item=>item.type==='M');
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{
+            targetKey:'movie|'+homeLibraryIdentity(film),url:'https://synthetic.example.test/refreshed.mp4',expiresAt:new Date(Date.now()+60000).toISOString()
+          }]}));
+        });
+        await page.locator('#b35DetailCatalogue').waitFor();
+        assert.equal(await page.evaluate(()=>document.activeElement===window.__b36OriginalPlay),true);
+      }finally{await app.close()}
+    });
+
+    await run('catalogue filtered list removes expired rows and preserves TV focus role',async()=>{
+      const app=await openApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.clock.install();
+        await page.evaluate(()=>{
+          const film=items.find(item=>item.type==='M'),series=items.find(item=>item.type==='S');
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[
+            {targetKey:'movie|'+homeLibraryIdentity(film),url:'https://synthetic.example.test/film.mp4',expiresAt:new Date(Date.now()+5000).toISOString()},
+            {targetKey:'episode|'+homeLibraryIdentity(series)+'|1|1',url:'https://synthetic.example.test/series.mp4',expiresAt:new Date(Date.now()+15000).toISOString()}
+          ]}));
+          b35OpenAvailableLibrary();
+        });
+        await page.clock.runFor(100);
+        assert.equal(await page.locator('#list .row').count(),2);
+        await page.evaluate(()=>{
+          const film=items.find(item=>item.type==='M'),id=idFor(film);
+          [...document.querySelectorAll('#list .row')].find(row=>row.dataset.id===id).querySelector('.detail-title').focus();
+        });
+        await page.clock.fastForward(5100);
+        assert.equal(await page.locator('#list .row').count(),1);
+        assert.equal(await page.evaluate(()=>document.activeElement.classList.contains('detail-title')&&document.activeElement.closest('.row')?.dataset.id===idFor(items.find(item=>item.type==='S'))),true);
+        assert.match(await page.locator('#b18LibraryFilters').innerText(),/В домашнем каталоге/);
+        await page.clock.fastForward(10100);
+        assert.equal(await page.locator('#list .row').count(),0);
+        assert.equal(await page.evaluate(()=>document.activeElement===document.getElementById('b18LibraryFilters')),true);
+      }finally{await app.close()}
+    });
+
+    // Beta 37: source chooser lifetimes, stable selection and recovery.
+    await run('Beta 37 home source expires in an open chooser without silently selecting another',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.clock.install();
+        await page.evaluate(()=>{
+          const key=playbackProgressKey(fixtureTarget);
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[
+            {targetKey:key,url:'https://media.example.test/first.mp4',format:'mp4',expiresAt:new Date(Date.now()+5000).toISOString()},
+            {targetKey:key,url:'https://media.example.test/second.mp4',format:'mp4'}]}));
+          openPlaybackSourceSetup(fixtureTarget);
+        });
+        await selectSourceTab(page,'home');
+        const cards=page.locator('#b18SourceCards button');
+        await cards.first().click();await page.locator('#homeEngineOpen').focus();
+        await page.clock.fastForward(5100);
+        assert.equal(await cards.first().isDisabled(),true);
+        assert.equal(await cards.nth(1).isEnabled(),true);
+        assert.equal(await page.locator('#homeEngineOpen').isDisabled(),true);
+        assert.equal(await page.evaluate(()=>document.activeElement===document.querySelectorAll('#b18SourceCards button')[1]),true);
+        await cards.nth(1).click();assert.equal(await page.locator('#homeEngineOpen').isEnabled(),true);
+      }finally{await app.close()}
+    });
+    await run('Beta 37 catalogue replacement keeps the exact valid choice and TV focus',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.evaluate(()=>{
+          const key=playbackProgressKey(fixtureTarget);
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:key,url:'https://media.example.test/a.mp4',format:'mp4'}]}));
+          openPlaybackSourceSetup(fixtureTarget);
+        });
+        await selectSourceTab(page,'home');
+        const cards=page.locator('#b18SourceCards button');await cards.first().click();await cards.first().focus();
+        const old=await cards.first().getAttribute('data-source-id');
+        await page.evaluate(()=>{
+          const key=playbackProgressKey(fixtureTarget);
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:key,url:'https://media.example.test/a.mp4',format:'mp4'},{targetKey:key,url:'https://media.example.test/b.mp4',format:'mp4'}]}));
+        });
+        await page.waitForFunction(()=>document.querySelectorAll('#b18SourceCards button').length===2);
+        assert.notEqual(await cards.first().getAttribute('data-source-id'),old);
+        assert.equal(await cards.first().getAttribute('aria-pressed'),'true');
+        assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('#b18SourceCards button')),true);
+        assert.equal(await page.locator('#homeEngineOpen').isEnabled(),true);
+      }finally{await app.close()}
+    });
+    await run('Beta 37 online expiry removes stale variants while keeping usable alternatives',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.clock.install();
+        const deadline=await page.evaluate(()=>Date.now()+15000);
+        await page.route('https://catalog.example.test/**',route=>route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[{url:'https://media.example.test/short.mp4',format:'mp4',label:'Short-lived variant',expiresAt:deadline},{url:'https://media.example.test/long.mp4',format:'mp4',label:'Stable variant'}]})}));
+        await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);openPlaybackSourceSetup(fixtureEpisode)});
+        await selectSourceTab(page,'online');
+        const expiring=page.getByText('Short-lived variant',{exact:true});await expiring.waitFor();await page.locator('.b24-online-results button').filter({hasText:'Short-lived variant'}).focus();
+        await page.clock.fastForward(15100);
+        assert.equal(await expiring.count(),0);assert.equal(await page.getByText('Stable variant',{exact:true}).isVisible(),true);
+        assert.match(await page.locator('.b24-online-status').innerText(),/истекли/);
+      }finally{await app.close()}
+    });
+    await run('Beta 37 Retry remembers the original Home Engine route across catalogue replacement',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.route('https://catalog.example.test/catalogue.json',async route=>{
+          const payload=await page.evaluate(()=>({version:1,sources:[{targetKey:playbackProgressKey(fixtureTarget),url:'https://media.example.test/stable.mp4?rev=2',format:'mp4',expiresAt:new Date(Date.now()+60000).toISOString()}]}));
+          await route.fulfill({json:payload});
+        });
+        await page.evaluate(()=>{
+          homeEnginePairedUrl='https://catalog.example.test/catalogue.json';
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:playbackProgressKey(fixtureTarget),url:'https://media.example.test/stable.mp4?rev=1',format:'mp4'}]}));
+          openPlaybackSourceSetup(fixtureTarget);
+        });
+        await selectSourceTab(page,'home');await page.locator('#homeEngineOpen').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+        await page.evaluate(()=>{
+          fixtureSignal('can-play');fixtureSignal('playing');fixtureSignal('timeupdate',45);
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:playbackProgressKey(fixtureTarget),url:'https://media.example.test/other.mp4',format:'mp4'}]}));
+          fixtureSignal('error');
+        });
+        await page.locator('#playerRetry').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('rev=2'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),45);
+      }finally{await app.close()}
+    });
+    // Beta 38: explicit filtering, device preferences and safe focus recovery.
+    await run('Beta 38 format filter, saved sort, reset and source counts',async()=>{
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      try{
+        await page.route('https://catalog.example.test/**',async route=>{
+          await route.fulfill({json:{version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[
+            {url:'https://media.example.test/a.mp4',format:'mp4',label:'B38 MP4',quality:'1080p',audio:'Original'},
+            {url:'https://media.example.test/b.m3u8',format:'hls',label:'B38 HLS',quality:'720p',audio:'Dub'},
+            {url:'https://media.example.test/c.webm',format:'webm',label:'B38 WebM',audio:'Original'}]}});
+        });
+        await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);openPlaybackSourceSetup(fixtureEpisode)});
+        await page.getByText('B38 MP4',{exact:true}).waitFor();
+        await page.locator('.b35-online-order').selectOption('smallest');
+        assert.match(await page.locator('.b24-online-results button').first().innerText(),/B38 HLS/);
+        assert.match(await page.locator('.b24-online-results button').last().innerText(),/B38 WebM/);
+        await page.locator('.b38-format').selectOption('mp4');
+        assert.equal(await page.locator('.b24-online-results button').count(),1);
+        assert.match(await page.locator('.b38-summary').innerText(),/1 из 3/);
+        await page.evaluate(()=>{closeModal();openPlaybackSourceSetup(fixtureEpisode)});
+        await page.getByText('B38 MP4',{exact:true}).waitFor();
+        assert.equal(await page.locator('.b38-format').inputValue(),'mp4');
+        assert.equal(await page.locator('.b35-online-order').inputValue(),'smallest');
+        await page.locator('.b38-clear').click();
+        assert.equal(await page.locator('.b24-online-results button').count(),3);
+        assert.equal(await page.locator('.b38-format').inputValue(),'');
+        assert.equal(await page.locator('.b35-online-order').inputValue(),'preferred');
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      }finally{await app.close()}
+    });
+    await run('Beta 38 missing preferences fall back visibly, unique last success is labelled',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.route('https://catalog.example.test/**',async route=>{
+          await route.fulfill({json:{version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[
+            {url:'https://media.example.test/remember.mp4',format:'mp4',label:'B38 Remember',quality:'1080p',audio:'Original'},
+            {url:'https://media.example.test/other.webm',format:'webm',label:'B38 Other',quality:'720p',audio:'Dub'}]}});
+        });
+        await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);b16Save('watchlist_online_filters_v1',{format:'hls',quality:'2160p'});openPlaybackSourceSetup(fixtureEpisode)});
+        await page.getByText('B38 Remember',{exact:true}).waitFor();
+        assert.match(await page.locator('.b38-summary').innerText(),/предпочтения недоступны/);
+        assert.equal(await page.locator('.b24-online-results button').count(),2);
+        await page.locator('.b38-clear').click();
+        await page.getByText('B38 Remember',{exact:true}).click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('remember.mp4'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        await page.locator('#playerChangeSource').click();await selectSourceTab(page,'online');
+        await page.getByText('B38 Remember',{exact:true}).waitFor();
+        assert.match(await page.locator('.b24-online-results button').first().innerText(),/Последний успешный/);
+        assert.equal(await page.locator('.b24-online-results button').filter({hasText:'Последний успешный'}).count(),1);
+      }finally{await app.close()}
+    });
+    // Beta 39–40: local remembered source, episode navigation and recovery guidance.
+    await run('Beta 39 restores a uniquely remembered source after session memory is cleared, then forgets it',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.route('https://catalog.example.test/**',async route=>{
+          await route.fulfill({json:{version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[
+            {url:'https://media.example.test/b39-other.mp4',format:'mp4',label:'B39 Other',quality:'720p',audio:'Original'},
+            {url:'https://media.example.test/b39-memory.mp4?sig=b39-secret',format:'mp4',label:'B39 Remember',quality:'1080p',audio:'Original'}]}});
+        });
+        await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);openPlaybackSourceSetup(fixtureEpisode)});
+        await page.getByText('B39 Remember',{exact:true}).click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('b39-memory.mp4'));
+        await page.evaluate(async()=>{fixtureSignal('can-play');await b39WriteChain;b34SuccessfulOnline.clear()});
+        assert.doesNotMatch(await page.evaluate(()=>localStorage.getItem(B39_MEMORY_KEY)),/b39-secret|https:|Fixture series/);
+        assert.equal(await page.evaluate(()=>b16Load(B39_MEMORY_KEY,[]).length),1);
+        await page.locator('#playerChangeSource').click();await selectSourceTab(page,'online');
+        await page.locator('.b24-online-results button').filter({hasText:'Последний успешный'}).waitFor();
+        assert.match(await page.locator('.b24-online-results button').first().innerText(),/B39 Remember/);
+        await page.locator('.b39-forget').click();await page.evaluate(()=>b39WriteChain);
+        assert.equal(await page.locator('.b24-online-results button').filter({hasText:'Последний успешный'}).count(),0);
+        assert.equal(await page.evaluate(()=>b16Load(B39_MEMORY_KEY,[]).length),0);
+      }finally{await app.close()}
+    });
+    await run('Beta 40.1 desktop episode jump opens the existing selector and keeps playback',async()=>{
+      const app=await playerApp({viewport:{width:1920,height:1080}}),{page}=app;
+      try{
+        await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));await chooseUrl(page);
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+        await page.evaluate(()=>{fixtureSignal('can-play');fixtureSignal('playing');window.b401Attempt=playerAttempt});
+        assert.equal(await page.locator('#playerContentPanel').isVisible(),false);
+        await page.locator('#b40Episodes').click();
+        const current=page.locator('#playerEpisodeList [aria-current="true"]');
+        await current.waitFor();
+        await page.waitForFunction(()=>document.activeElement?.matches('#playerEpisodeList [aria-current="true"]'));
+        assert.equal(await current.getAttribute('data-episode'),'1');
+        await page.locator('#modalBack').click();
+        await page.locator('#playerSeasonList [data-season="2"]').click();
+        await page.locator('#playerEpisodeList [data-episode="1"]').waitFor();
+        assert.match(await page.locator('#playerEpisodeList').innerText(),/Final/);
+        assert.equal(await page.evaluate(()=>playerAttempt===b401Attempt&&activePlaybackTarget.seasonNumber===1),true);
+        await page.locator('#modalBack').click();
+        await page.locator('#modalBack').click();
+        await page.waitForFunction(()=>document.querySelector('#modalBg').classList.contains('hidden'));
+        await page.waitForFunction(()=>document.activeElement?.id==='b40Episodes');
+        assert.equal(await page.evaluate(()=>playerAttempt===b401Attempt),true);
+      }finally{await app.close()}
+    });
+    await run('Beta 40.1 portrait episode jump focuses the visible panel and switches season',async()=>{
+      const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
+      try{
+        await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode));await chooseUrl(page);
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+        await page.evaluate(()=>{fixtureSignal('can-play');fixtureSignal('playing');window.b401Attempt=playerAttempt});
+        await page.locator('#playerPanelEpisodes [aria-current="true"]').waitFor();
+        await page.locator('#b40Episodes').click();
+        await page.waitForFunction(()=>document.activeElement?.matches('#playerPanelEpisodes [aria-current="true"]'));
+        await page.locator('#playerPanelSeasons [data-season="2"]').click();
+        await page.waitForFunction(()=>document.querySelector('#playerPanelEpisodes')?.textContent.includes('Final'));
+        assert.equal(await page.evaluate(()=>playerAttempt===b401Attempt&&activePlaybackTarget.seasonNumber===1),true);
+      }finally{await app.close()}
+    });
+    await run('Beta 40 playback failure provides source-specific guidance while preserving Retry',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));await chooseUrl(page);
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+        await page.evaluate(()=>{fixtureSignal('can-play');fixtureSignal('playing');fixtureSignal('timeupdate',42);fixtureSignal('error')});
+        await page.locator('#b40FailureAdvice').waitFor();
+        assert.match(await page.locator('#b40FailureAdvice').innerText(),/адрес видео/);
+        await page.locator('#playerRetry').click();await page.waitForFunction(()=>activePlayerElement()?.fixtureSource);
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),42);
+      }finally{await app.close()}
+    });
+    // Beta 41–45: explicit resume, source center, provider comparison and truthful availability.
+    await run('Beta 45 quick continue fetches a fresh unique remembered variant and resumes at checkpoint',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        let queries=0;
+        await page.route('https://catalog.example.test/**',async route=>{
+          queries++;assert.equal(new URL(route.request().url()).search,'?media=tv&tmdbId=8&season=1&episode=1');
+          await route.fulfill({json:{version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[
+            {url:'https://media.example.test/b45-renewed.mp4?sig=fresh-private',format:'mp4',label:'B45 saved',quality:'1080p',audio:'Original'},
+            {url:'https://media.example.test/b45-other.webm',format:'webm',label:'Other',quality:'720p',audio:'Dub'}]}});
+        });
+        await page.evaluate(async()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);await b39RememberChoice(b34OnlineKey(fixtureEpisode),b34OnlineVariant({providerEndpoint:'https://catalog.example.test/sources',format:'mp4',label:'B45 saved',quality:'1080p',audio:'Original'}));b34SuccessfulOnline.clear();fixtureSeed(fixtureEpisode,34)});
+        assert.equal(queries,0);
+        await page.locator('#continueCarousel .continue-quick').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('b45-renewed.mp4'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+        assert.equal(queries,1);
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage.getItem(B39_MEMORY_KEY),cloudPayload(),makeFullBackup(false)])),/fresh-private|b45-renewed/);
+      }finally{await app.close()}
+    });
+    await run('Beta 45 no remembered source performs no lookup, manual fallback does not autoplay',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        let queries=0;
+        await page.route('https://catalog.example.test/**',async route=>{queries++;await route.fulfill({json:{version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[{url:'https://media.example.test/only.mp4',format:'mp4',label:'Only source'}]}})});
+        await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);b16Save(B34_PROVIDER_PREF,{auto:true});fixtureSeed(fixtureEpisode,34)});
+        const quick=page.locator('#continueCarousel .continue-quick');await quick.focus();await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>document.querySelector('#b45QuickStatus')?.textContent.includes('не сохранён'));
+        assert.equal(queries,0);
+        await page.locator('#modalBack').click();await page.waitForFunction(()=>document.activeElement?.classList.contains('continue-quick'));
+        await quick.click();await page.waitForFunction(()=>document.querySelector('#b45QuickStatus')?.textContent.includes('не сохранён'));
+        await page.locator('#b45QuickManual').click();await page.getByText('Only source',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>currentView),'home');assert.equal(queries,1);
+      }finally{await app.close()}
+    });
+    await run('Beta 45 ambiguous remembered source leaves the manual choice and saved position intact',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.route('https://catalog.example.test/**',async route=>{await route.fulfill({json:{version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:['a','b'].map(n=>({url:'https://media.example.test/'+n+'.mp4',format:'mp4',label:'Same',quality:'1080p',audio:'Original'}))}})});
+        await page.evaluate(async()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);await b39RememberChoice(b34OnlineKey(fixtureEpisode),b34OnlineVariant({providerEndpoint:'https://catalog.example.test/sources',format:'mp4',label:'Same',quality:'1080p',audio:'Original'}));fixtureSeed(fixtureEpisode,34)});
+        await page.locator('#continueCarousel .continue-quick').click();await page.waitForFunction(()=>document.querySelector('#b45QuickStatus')?.textContent.includes('не найден однозначно'));
+        assert.equal(await page.evaluate(()=>currentView),'home');assert.equal(await page.evaluate(()=>resumablePlaybackProgress(fixtureEpisode).currentTime),34);
+        await page.locator('#b45QuickManual').click();await page.waitForFunction(()=>document.querySelectorAll('.b24-online-results button').length===2);
+      }finally{await app.close()}
+    });
+    await run('Beta 45 service center is read-only, explicit and respects online-only mode',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        let online=0,home=0,torr=0;
+        await page.route('https://catalog.example.test/**',async route=>{online++;assert.equal(new URL(route.request().url()).search,'?media=movie&tmdbId=10378');await route.fulfill({json:{version:1,target:{media:'movie',tmdbId:10378},sources:[]}})});
+        await page.route('https://home.example.test/**',async route=>{home++;await route.fulfill({json:{version:1,sources:[{targetKey:'movie|tmdb:movie:7',url:'https://media.example.test/health.mp4'}]}})});
+        await page.route('http://127.0.0.1:8090/**',async route=>{torr++;await route.abort()});
+        await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);b25SaveProfiles({mode:'online',local:'http://127.0.0.1:8090'});homeEnginePairedUrl='https://home.example.test/catalog.json';window.b45HealthInitial=[homeEngineSources,homeEngineSourceSequence,b25ActiveServer];openSourceCenter()});
+        assert.equal(home+online+torr,0);await page.locator('#b45CheckAll').click();
+        await page.waitForFunction(()=>document.querySelector('#b45CheckStatus')?.textContent.includes('Проверка завершена'));
+        assert.match(await page.locator('[data-health="home"]').innerText(),/1 из 1.*Видео не проверялось/);
+        assert.match(await page.locator('[data-health="online"]').innerText(),/1 из 1/);
+        assert.match(await page.locator('[data-health="torrent"]').innerText(),/не выполняются/);
+        assert.deepEqual([home,online,torr],[1,1,0]);
+        assert.equal(await page.evaluate(()=>homeEngineSources===b45HealthInitial[0]&&homeEngineSourceSequence===b45HealthInitial[1]&&b25ActiveServer===b45HealthInitial[2]),true);
+      }finally{await app.close()}
+    });
+    await run('Beta 45 source center is reachable from picker and returns without launching media',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.evaluate(()=>openPlaybackSourceSetup(fixtureTarget));await page.locator('#b45SourceCenter').click();await page.locator('#b45CheckAll').waitFor();
+        await page.locator('#modalBack').click();await page.locator('#playbackSetupTarget').waitFor();assert.equal(await page.evaluate(()=>currentView),'home');
+      }finally{await app.close()}
+    });
+    await run('Beta 45 provider comparison keeps same-host catalogs separate and reset restores all',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.route('https://catalog.example.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);await route.fulfill({json:{version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[{url:'https://media.example.test/'+name+'.mp4',format:'mp4',label:'B45 '+name,quality:'1080p'}]}})});
+        await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/one','https://catalog.example.test/two']);openPlaybackSourceSetup(fixtureEpisode)});
+        await page.waitForFunction(()=>document.querySelectorAll('.b24-online-results button').length===2);
+        const select=page.locator('.b45-provider');assert.equal(await select.locator('option').count(),3);
+        await select.selectOption('https://catalog.example.test/two');assert.equal(await page.locator('.b24-online-results button').count(),1);
+        assert.match(await page.locator('.b24-online-results').innerText(),/B45 two/);assert.match(await page.locator('.b24-online-results').innerText(),/Срок не указан/);
+        await page.locator('.b38-clear').click();assert.equal(await page.locator('.b24-online-results button').count(),2);assert.equal(await select.inputValue(),'');
+        assert.equal(await page.evaluate(()=>Object.hasOwn(b16Load('watchlist_online_filters_v1',{}),'provider')),false);
+      }finally{await app.close()}
+    });
+    await run('Beta 45 detail shows exact live variant count and updates without rebuilding the focused control',async()=>{
+      const app=await openApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.evaluate(()=>{const film=items.find(item=>item.type==='M');openLibraryDetail(idFor(film))});await page.locator('#detailPlay').waitFor();await page.locator('#detailPlay').focus();
+        await page.evaluate(()=>{window.b45Original=document.getElementById('detailPlay');const film=items.find(item=>item.type==='M'),key='movie|'+homeLibraryIdentity(film);importHomeEngineCatalogue(JSON.stringify({version:1,sources:['a','b'].map(n=>({targetKey:key,url:'https://media.example.test/'+n+'.mp4'}))}))});
+        await page.waitForFunction(()=>document.querySelector('#b35DetailCatalogue')?.textContent.includes('ссылок: 2'));
+        await page.evaluate(()=>{const film=items.find(item=>item.type==='M');importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:'movie|'+homeLibraryIdentity(film),url:'https://media.example.test/a.mp4'}]}))});
+        await page.waitForFunction(()=>document.querySelector('#b35DetailCatalogue')?.textContent.includes('ссылок: 1'));
+        assert.equal(await page.evaluate(()=>document.activeElement===b45Original&&document.getElementById('detailPlay')===b45Original),true);
+      }finally{await app.close()}
+    });
     await run('Beta 24 open movie from persisted string TMDB ID and resume in existing player', async()=>{
       const app=await playerApp(),{page}=app;
       try{
@@ -393,7 +871,7 @@ async function main() {
         await page.locator('#homeEngineOpen:visible').waitFor();
         await page.getByText('Поиск онлайн-источников…',{exact:true}).waitFor();
         release();
-        await page.getByText(/Недоступно каталогов: 1 из 1/).waitFor();
+        await page.getByText('Поиск не завершён: проблемы с 1 из 1 каталогов. Повторите поиск.',{exact:true}).waitFor();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
         await page.locator('#homeEngineOpen').click();
         await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('/library.mp4'));
@@ -459,6 +937,102 @@ async function main() {
       });
       return calls;
     }
+    // Beta65: guest-safe open films, access actions and exact source filters.
+    await run('Beta 65 signed-out search gives visible direct actions and preserves the query',async()=>{
+      const app=await openApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.evaluate(async()=>{localStorage.removeItem(TOKEN_KEY);showView('search',{explicit:true});globalSearchQuery='big buck bunny';$('#search').value=globalSearchQuery;await runGlobalSearch()});
+        await page.locator('#b65SearchLogin').waitFor();await page.locator('#b65SearchToken').waitFor();
+        assert.match(await page.locator('#b65SearchNotice').innerText(),/войдите в аккаунт/i);
+        assert.equal(await page.evaluate(()=>document.querySelector('#b65SearchHelp').compareDocumentPosition(document.querySelector('#b16GlobalHistory'))&Node.DOCUMENT_POSITION_FOLLOWING),4);
+        await page.locator('#b65SearchLogin').click();assert.equal(await page.locator('#cloudEmail').inputValue(),'');assert.equal(await page.locator('#cloudPassword').inputValue(),'');
+        await page.evaluate(()=>closeModal());assert.equal(await page.locator('#search').inputValue(),'big buck bunny');
+        await page.locator('#b65SearchToken').click();await page.locator('#tokenInput').fill('fixture-token');await page.locator('#tokenSave').click();
+        assert.equal(await page.evaluate(()=>currentView),'search');assert.equal(await page.locator('#search').inputValue(),'big buck bunny');assert.equal(await page.evaluate(()=>localStorage.getItem(TOKEN_KEY)),'fixture-token');
+      }finally{await app.close()}
+    });
+    await run('Beta 65 guest opens a truthful local film card without fetching TMDB or writing to library',async()=>{
+      const app=await openApp({viewport:{width:1920,height:1080}}),{page}=app;
+      try{
+        let metadata=0;await page.route('https://api.themoviedb.org/**',async route=>{metadata++;await route.abort()});
+        await page.evaluate(async()=>{localStorage.removeItem(TOKEN_KEY);showView('search',{explicit:true});globalSearchQuery='big buck bunny';$('#search').value=globalSearchQuery;await runGlobalSearch();window.b65Before=JSON.stringify(state.addedItems)});
+        await page.locator('#b65SearchOpenMatch').click();await page.locator('#detailTitle').waitFor();
+        assert.equal(await page.locator('#detailTitle').innerText(),'Big Buck Bunny');assert.match(await page.locator('#detailPageStatus').innerText(),/встроенная карточка/);assert.equal(await page.locator('#detailAdd').isDisabled(),true);
+        assert.equal(await page.evaluate(()=>addDetailsCache.has(tmdbDetailsCacheKey('movie',10378))),false);assert.equal(await page.evaluate(()=>JSON.stringify(state.addedItems)),await page.evaluate(()=>b65Before));assert.equal(metadata,0);
+        await page.locator('#detailBack').click();await page.waitForFunction(()=>currentView==='search');assert.equal(await page.locator('#search').inputValue(),'big buck bunny');
+      }finally{await app.close()}
+    });
+    await run('Beta 65 public film list works with no account and explicit online selection never autoplays',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await page.evaluate(()=>{localStorage.removeItem(TOKEN_KEY);b16Save(B34_PROVIDER_PREF,{auto:true});showView('search',{explicit:true})});
+        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),5);await page.locator('[data-b65-film="45745"]').click();
+        await page.locator('#b65DetailOnline').click();await page.locator('#b24OnlinePane:visible').waitFor();
+        await page.waitForFunction(()=>document.querySelector('.b24-online-results')?.textContent.includes('Sintel'));
+        assert.equal(await page.evaluate(()=>currentView),'detail');assert.equal(await page.locator('.b18-source-tabs [data-mode="online"]').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#b25TorrentPane').isVisible(),false);
+      }finally{await app.close()}
+    });
+    await run('Beta 65 guest film card opens exact TorrServer file and keeps the existing resume contract',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        const calls=await b25Mock(page);
+        await page.evaluate(()=>{localStorage.removeItem(TOKEN_KEY);b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});fixtureSeed({...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny'},34);showView('search',{explicit:true})});
+        await page.locator('#b65OpenFilmPicker').click();await page.locator('[data-b65-film="10378"]').click();await page.locator('#b65DetailTorrent').click();
+        await page.locator('.b25-quick').waitFor();assert.equal(await page.locator('#b24OnlinePane').isVisible(),false);
+        assert.match(await page.locator('.b65-torrent-count').innerText(),/сервере: 1/);
+        await page.locator('.b25-quick').click();await page.locator('#playerResume').click();await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('/stream/'));await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),34);
+        const source=new URL(await page.evaluate(()=>activePlayerElement().fixtureSource.src));assert.equal(source.searchParams.get('link'),b25FixtureHash);assert.equal(source.searchParams.get('index'),'2');assert.ok(calls.filter(c=>c.path==='/torrents').every(c=>JSON.parse(c.body).action==='list'));
+      }finally{await app.close()}
+    });
+    await run('Beta 65 torrent filters retain unknown audio, show exact counts and reset safely',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await b25Mock(page);await page.evaluate(()=>{b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});openPlaybackSourceSetup({...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny'},{initialMode:'torrent',permitAuto:false})});
+        await page.locator('.b25-quick').waitFor();await page.getByText('Качество, озвучка, размер и сортировка',{exact:true}).click();
+        await page.locator('.b65-torrent-size').selectOption('1');await page.locator('.b65-torrent-ready').check();
+        assert.match(await page.locator('.b65-torrent-count').innerText(),/1 из 1/);
+        await page.locator('.b25-quality').selectOption('2160');assert.match(await page.locator('.b65-torrent-count').innerText(),/0 из 1/);assert.equal(await page.locator('.b25-quick').isVisible(),false);
+        await page.getByText('Сбросить фильтры раздач',{exact:true}).click();assert.equal(await page.locator('.b25-quality').inputValue(),'any');assert.equal(await page.locator('.b65-torrent-ready').isChecked(),false);await page.locator('.b25-quick').waitFor();
+      }finally{await app.close()}
+    });
+    await run('Beta 80 automatic saved torrent catalogue uses exact IDs, no add or playback',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        const calls=await b25Mock(page);let queries=0;
+        await page.route('https://catalog.example.org/catalog.json',route=>{queries++;assert.equal(route.request().method(),'GET');return route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({version:1,entries:[{target:{kind:'movie',mediaType:'movie',tmdbId:7},hash:'a'.repeat(40),fileId:2,fileName:'Owned film.mp4',rights:'Fixture authorised media',title:'Owned movie',length:1024}]})})});
+        await page.evaluate(()=>{b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});b16Save(B80_TORRENT_CATALOG_KEY,'https://catalog.example.org/catalog.json');openPlaybackSourceSetup(fixtureTarget,{initialMode:'torrent',permitAuto:false})});
+        await page.getByText('Owned movie',{exact:true}).waitFor();assert.equal(queries,1);assert.equal(await page.evaluate(()=>currentView),'home');assert.ok(calls.filter(c=>c.path==='/torrents').every(c=>JSON.parse(c.body).action==='list'));
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/catalog\.example\.org/);
+        await page.evaluate(()=>closeModal());await page.evaluate(()=>openPlaybackSourceSetup(fixtureEpisode,{initialMode:'torrent',permitAuto:false}));await page.waitForFunction(()=>b25CatalogEntries().length===1);assert.equal(await page.getByText('Owned movie',{exact:true}).count(),0);
+      }finally{await app.close()}
+    });
+    await run('Beta 80 TV prefers exact TorrServer match but explicit online overrides it',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        await b25Mock(page);await page.evaluate(()=>{document.documentElement.dataset.watchlistNativeTv='true';b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});window.b80Target={...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny'};openPlaybackSourceSetup(b80Target,{permitAuto:false})});
+        await page.locator('.b25-quick').waitFor();assert.equal(await page.locator('.b18-source-tabs [data-mode="torrent"]').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#b24OnlinePane').isVisible(),false);
+        await page.evaluate(()=>closeModal());await page.evaluate(()=>openPlaybackSourceSetup(b80Target,{initialMode:'online',permitAuto:false}));await page.locator('#b24OnlinePane:visible').waitFor();assert.equal(await page.locator('#b25TorrentPane').isVisible(),false);
+      }finally{await app.close()}
+    });
+    await run('Beta 100 extra licensed films integrate with existing source engine and guest picker',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        const info=await page.evaluate(()=>[593048,358332].map(id=>({local:b65OpenFilmDetails('movie',id),rows:B24Online.openFilms({kind:'movie',mediaType:'movie',tmdbId:id})})));
+        assert.equal(info[0].rows.length,1);assert.match(info[0].local.overview,/CC BY 4.0/);assert.match(info[1].local.overview,/CC BY-SA 3.0/);assert.equal(info[1].rows[0].format,'webm');
+        assert.equal(await page.evaluate(()=>B24Online.openFilms({kind:'episode',mediaType:'tv',tmdbId:593048,seasonNumber:1,episodeNumber:1}).length),0);
+      }finally{await app.close()}
+    });
+    await run('Beta 100 partial catalogue results preserve playable variants and block automatic confidence',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        const result=await page.evaluate(async()=>{
+          const t={kind:'movie',mediaType:'movie',tmdbId:7};const f=async()=>new Response(JSON.stringify({version:1,target:{media:'movie',tmdbId:7},sources:[{url:'https://media.example.org/owned.mp4',format:'mp4',label:'Owned film'}],partial:true}),{headers:{'Content-Type':'application/json'}});
+          return B24Online.lookupAll(['https://catalog.example.org/sources'],t,f);
+        });
+        assert.equal(result.failed,1);assert.equal(result.rows.length,1);assert.equal(result.total,1);
+      }finally{await app.close()}
+    });
     await run('Beta 25 settings button Back and device-local connection',async()=>{
       const app=await openApp(),{page}=app;
       try{
@@ -1677,8 +2251,12 @@ async function main() {
       await page.waitForFunction(()=>document.querySelector('#homeEngineStatus').textContent.includes('не загружен'));
       assert.equal(await page.locator('#homeEngineSource option').count(),2);
       await page.evaluate(()=>importHomeEngineCatalogue('{"version":1,"sources":[]}'));
-      await page.locator('#homeEngineOpen').click();
-      assert.match(await page.locator('#homeEngineStatus').innerText(),/больше недоступен/);
+      // Beta 37 proactively disables stale catalogue actions instead of waiting for a click.
+      await page.waitForFunction(()=>document.querySelector('#homeEngineOpen')?.disabled&&
+        document.querySelector('#homeEngineSource')?.options.length===0);
+      assert.equal(await page.locator('#homeEngineOpen').isDisabled(),true);
+      assert.equal(await page.locator('#b18SourceCards button').count(),0);
+      assert.match(await page.locator('#homeEngineStatus').innerText(),/нет источников в каталоге/);
       await chooseUrl(page,'https://media.example.test/manual.mp4');
       await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src.endsWith('/manual.mp4'));
       await app.close();
@@ -2752,7 +3330,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta35-media-experience-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta101-tv-cinema-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

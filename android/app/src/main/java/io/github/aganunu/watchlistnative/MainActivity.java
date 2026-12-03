@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private Button sample,reload;
     private boolean handoff, tv;
     private boolean bundled;
+    private final PosterLoader posters=new PosterLoader();
     private int pageGeneration;
     private int nativeGeneration;
     private String nativeRequest;
@@ -67,10 +68,11 @@ public final class MainActivity extends Activity {
         patch=basePatch==null||layoutPatch==null?null:(playbackAdapter==null?"":playbackAdapter+";\n")+basePatch+";\n"+layoutPatch;
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.rgb(16,21,26));
         LinearLayout top = new LinearLayout(this); top.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this); title.setText("Watchlist 35 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
+        TextView title = new TextView(this); title.setText("Watchlist 101 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
         top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        sample = new Button(this);sample.setId(View.generateViewId()); sample.setText("Тест Media3"); sample.setOnClickListener(v -> showTests()); top.addView(sample);
-        reload = new Button(this);reload.setId(View.generateViewId()); reload.setText("Обновить страницу"); reload.setOnClickListener(v -> web.reload()); top.addView(reload);
+        sample = new Button(this);sample.setId(View.generateViewId()); sample.setText("Медиа / APK"); sample.setOnClickListener(v -> showTests()); top.addView(sample);
+        reload = new Button(this);reload.setId(View.generateViewId()); reload.setText("Обновить страницу"); reload.setOnClickListener(v -> {if(bundled&&!"index.html".equals(StreamPolicy.bundledAsset(web.getUrl(),"GET")))web.loadUrl(home());else web.reload();}); top.addView(reload);
+        if(tv){sample.setMinHeight(dp(38));sample.setMinimumHeight(dp(38));sample.setTextSize(12);reload.setMinHeight(dp(38));reload.setMinimumHeight(dp(38));reload.setTextSize(12);reload.setText("Обновить");title.setTextSize(12);}
         root.addView(top,new LinearLayout.LayoutParams(-1,-2));
         web = new WebView(this);web.setId(View.generateViewId()); web.setBackgroundColor(Color.rgb(16,21,26));
         sample.setNextFocusRightId(reload.getId()); reload.setNextFocusLeftId(sample.getId());
@@ -111,11 +113,11 @@ public final class MainActivity extends Activity {
             }
         });
         if(bundled)ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
-            @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return bundledResponse(request);}
+            @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return artworkOrBundle(request);}
         });
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
-                return bundledResponse(request);
+                return artworkOrBundle(request);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri=request.getUrl(); String url=uri.toString();
@@ -140,13 +142,14 @@ public final class MainActivity extends Activity {
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
                 pageGeneration++;
                 journalInFlight=false;
-                patchStatus="загрузка веб-части";
+                patchStatus="загрузка веб-части";if(tv)top.setVisibility(View.VISIBLE);
                 if (!StreamPolicy.trustedPage(url)) { view.stopLoading(); view.loadUrl(home()); }
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(!StreamPolicy.trustedPage(url)||!StreamPolicy.trustedPage(view.getUrl())||patch==null)return;
                 view.evaluateJavascript("document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
                     patchStatus="\"installed\"".equals(result)||"\"already installed\"".equals(result)?"активны":"не активны: "+result;
+                    if(tv&&"активны".equals(patchStatus)){top.setVisibility(View.GONE);web.requestFocus();}
                     deliverNativeJournal();
                 });
             }
@@ -160,6 +163,10 @@ public final class MainActivity extends Activity {
         if(tv)sample.requestFocus();else web.requestFocus();
     }
     private String home(){return bundled?StreamPolicy.NATIVE_HOME:StreamPolicy.HOME;}
+    private WebResourceResponse artworkOrBundle(WebResourceRequest request){
+        WebResourceResponse local=bundledResponse(request);
+        return local!=null?local:posters.intercept(request);
+    }
     private WebResourceResponse bundledResponse(WebResourceRequest request){
         if(!bundled)return null;
         String file=StreamPolicy.bundledAsset(request.getUrl().toString(),request.getMethod());
@@ -194,7 +201,7 @@ public final class MainActivity extends Activity {
         }
         if("updates".equals(uri.getHost())&&uri.getQuery()==null){startActivity(new Intent(this,UpdateActivity.class));return;}
         if("journal".equals(uri.getHost())&&uri.getQuery()==null){deliverNativeJournal();return;}
-        if("toolbar".equals(uri.getHost())&&uri.getQuery()==null){sample.requestFocus();return;}
+        if("toolbar".equals(uri.getHost())&&uri.getQuery()==null){if(tv)showTests();else sample.requestFocus();return;}
         if("play".equals(uri.getHost())&&uri.getQueryParameterNames().size()==2&&uri.getQueryParameters("url").size()==1&&uri.getQueryParameters("format").size()==1){
             String safe=StreamPolicy.validatePlayback(uri.getQueryParameter("url"));
             if(safe==null){toast("Media3: адрес не разрешён. Используйте HTTPS-видео или локальный TorrServer.");return;}
@@ -388,13 +395,15 @@ public final class MainActivity extends Activity {
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     private void showTests(){
-        String[] choices={"Встроенный MP4 · без интернета","HTTPS MP4 · Big Buck Bunny","HTTPS HLS · тест потока","TorrServer на телевизоре · Big Buck Bunny","Диагностика сборки"};
-        new AlertDialog.Builder(this).setTitle("Тесты Media3").setItems(choices,(d,w)->{
+        String[] choices={"Встроенный MP4 · без интернета","HTTPS MP4 · Big Buck Bunny","HTTPS HLS · тест потока","TorrServer на телевизоре · Big Buck Bunny","Обновление APK (staging)","Диагностика сборки","Обновить веб-часть"};
+        new AlertDialog.Builder(this).setTitle("Media3 и приложение").setItems(choices,(d,w)->{
             if(w==0)launch(null,"mp4",false,true);
             else if(w==1)confirmPlayback(MP4,"mp4",false);
             else if(w==2)confirmPlayback(HLS,"hls",false);
             else if(w==3)confirmPlayback(TORRENT,"auto",false);
-            else new AlertDialog.Builder(this).setTitle("Watchlist 35 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
+            else if(w==4)startActivity(new Intent(this,UpdateActivity.class));
+            else if(w==6)web.reload();
+            else new AlertDialog.Builder(this).setTitle("Watchlist 101 Staging").setMessage("Android TV: "+(tv?"да":"нет")+"\nВеб-часть: "+(bundled&&"index.html".equals(StreamPolicy.bundledAsset(web.getUrl(),"GET"))?"встроенная Beta 101":"опубликованный staging (не Beta 101)")+"\n"+posters.diagnostic()+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
         }).setNegativeButton("Назад",null).show();
     }
     private void confirmPlayback(String url,String format,boolean stopWebPlayer){

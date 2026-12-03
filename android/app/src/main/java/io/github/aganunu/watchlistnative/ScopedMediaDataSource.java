@@ -17,6 +17,11 @@ import java.util.Map;
 /** Enforces the same approved transport on the manifest, segments and keys. */
 @UnstableApi
 final class ScopedMediaDataSource extends BaseDataSource {
+    /** Only allowlisted reason and HTTP code cross the transport boundary; never an address. */
+    static final class Failure extends IOException {
+        final String kind;final int http;
+        Failure(String kind,int http){super("Approved media request: "+kind+(http>0?" HTTP "+http:""));this.kind=kind;this.http=http;}
+    }
     private final String source;
     private HttpURLConnection connection;
     private InputStream stream;
@@ -32,7 +37,7 @@ final class ScopedMediaDataSource extends BaseDataSource {
     @Override public long open(DataSpec spec) throws IOException {
         if (spec.httpMethod != DataSpec.HTTP_METHOD_GET ||
             !StreamPolicy.mediaRequestAllowed(source,spec.uri.toString())) {
-            throw new IOException("Media request is outside the approved source");
+            throw new Failure("scope",0);
         }
         transferInitializing(spec);
         try {
@@ -47,16 +52,16 @@ final class ScopedMediaDataSource extends BaseDataSource {
             }
             int response = connection.getResponseCode();
             if (response != 200 && response != 206) {
-                throw new IOException(response >= 300 && response < 400 ? "Media redirects are disabled" : "Media HTTP " + response);
+                throw new Failure(response>=300&&response<400?"redirect":"http",response);
             }
-            if (response == 206 && !validRange(connection.getHeaderField("Content-Range"),spec.position)) {
-                throw new IOException("Unexpected media byte range");
+            if (response == 206 && !NativePlaybackPolicy.validRange(connection.getHeaderField("Content-Range"),spec.position)) {
+                throw new Failure("range",0);
             }
             stream = connection.getInputStream();
             long skip = response == 200 ? spec.position : 0;
             if (skip > 0) {
                 // Permit a small fallback for origins that ignore Range.
-                if (skip > 8L*1024*1024) throw new IOException("The media server does not support seeking");
+                if (skip > 8L*1024*1024) throw new Failure("range",0);
                 byte[] buffer = new byte[8192];
                 while (skip > 0) {
                     int n = stream.read(buffer,0,(int)Math.min(skip,buffer.length));
@@ -75,12 +80,10 @@ final class ScopedMediaDataSource extends BaseDataSource {
             try { close(); } catch (IOException ignored) {}
             // Don't propagate provider exceptions containing signed URLs.
             if (failure instanceof EOFException) throw new EOFException("Unexpected end of media");
-            throw new IOException("The approved media request failed");
+            if(failure instanceof Failure)throw (Failure)failure;
+            if(failure instanceof java.net.SocketTimeoutException)throw new Failure("timeout",0);
+            throw new Failure("network",0);
         }
-    }
-
-    private static boolean validRange(String value,long start) {
-        return value != null && value.matches("bytes "+start+"-[0-9]+/(?:[0-9]+|\\*)");
     }
 
     @Override public int read(byte[] buffer,int offset,int length) throws IOException {
@@ -95,7 +98,7 @@ final class ScopedMediaDataSource extends BaseDataSource {
             if (remaining != C.LENGTH_UNSET) remaining -= count;
             bytesTransferred(count);
             return count;
-        } catch (IOException failure) { throw new IOException("The media stream was interrupted"); }
+        } catch (IOException failure) { throw new Failure(failure instanceof java.net.SocketTimeoutException?"timeout":"network",0); }
     }
 
     @Override public Uri getUri() { return uri; }

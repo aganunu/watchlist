@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('node:assert/strict'),{test}=require('node:test'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const html=fs.readFileSync(process.env.WATCHLIST_TEST_HTML||path.join(__dirname,'..','index.html'),'utf8');
+const a=html.indexOf('// Beta100: media catalogue additions'),b=html.indexOf('// Beta80: explicit',a);assert(a>=0&&b>a);
+const f=html.indexOf('// Begin Beta100 exact open films'),g=html.indexOf('// End Beta100 exact open films',f);assert(f>=0&&g>f);
+const c=vm.createContext({document:{documentElement:{dataset:{}}},b80PreferredMode:(_,mode)=>mode,b25Server:()=>'',B25Catalog:{candidates:()=>[]},b25CatalogEntries:()=>[]});vm.runInContext(html.slice(f,g)+html.slice(a,b),c);
+const plain=x=>JSON.parse(JSON.stringify(x));
+test('two new exact licensed movie records',()=>{for(const id of [593048,358332]){const rows=c.b100OpenRows(id);assert.equal(rows.length,1);assert.equal(rows[0].format,'webm');assert.equal(new URL(rows[0].url).hostname,'upload.wikimedia.org');assert.match(rows[0].attribution,/CC BY/)}assert.match(c.b100OpenRows(593048)[0].attribution,/CC BY 4\.0/);assert.match(c.b100OpenRows(358332)[0].attribution,/CC BY-SA 3\.0/)});
+test('no fabricated matching sources for unknown identity or prototype properties',()=>{for(const id of [7,0,null,'constructor','__proto__','toString'])assert.deepEqual(plain(c.b100OpenRows(id)),[])});
+test('returns fresh records',()=>{c.b100OpenRows(593048)[0].label='changed';assert.match(c.b100OpenRows(593048)[0].label,/Spring/)});
+test('desktop retains existing chooser preference',()=>assert.equal(c.b100PreferredMode({},'online',new Set(['online','torrent'])),'online'));
+test('TV searches both connected catalogues when no exact torrent',()=>{c.document.documentElement.dataset.watchlistNativeTv='true';c.b25Server=()=> 'local';assert.equal(c.b100PreferredMode({},'torrent',new Set(['online','torrent'])),'all')});
+test('known exact torrent still preferred to duplicate source selection',()=>{c.B25Catalog.candidates=()=>[{}];assert.equal(c.b100PreferredMode({},'all',new Set(['online','torrent'])),'torrent');c.B25Catalog.candidates=()=>[]});
+test('single mode and no catalogues do not create an unavailable combined tab',()=>{assert.equal(c.b100PreferredMode({},'online',new Set(['online'])),'online');assert.equal(c.b100PreferredMode({},'url',new Set()),'url')});
+test('partial failure is not reported as confirmed absence',()=>{assert.match(c.b100NoSourcesMessage(1,2),/не завершён/);assert.match(c.b100NoSourcesMessage(0,2),/нет этого видео/)});
+test('artwork diagnostics report count and category, not full source URLs',()=>{c.b100ArtRecord('failed','прямая загрузка не удалась');c.b100ArtRecord('relayFailed','резервный канал HTTP 404');assert.match(c.b100ArtworkStatus(),/ошибок 1/);assert.match(c.b100ArtworkStatus(),/HTTP 404/);assert.doesNotMatch(c.b100ArtworkStatus(),/https:/)});

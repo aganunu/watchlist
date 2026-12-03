@@ -55,13 +55,20 @@ def main() -> int:
                 "-d", str(classes),
                 str(SOURCES / "StreamPolicy.java"),
                 str(SOURCES / "PlayerOverlayPolicy.java"),
+                str(SOURCES / "NativePlaybackPolicy.java"),
+                str(SOURCES / "PosterPolicy.java"),
                 str(TESTS / "StreamPolicyTest.java"),
                 str(TESTS / "PlayerOverlayPolicyTest.java"),
+                str(TESTS / "NativePlaybackPolicyTest.java"),
+                str(TESTS / "PosterPolicyTest.java"),
             ],
             ROOT,
         )
         run([str(java), "-cp", str(classes), "StreamPolicyTest"], ROOT)
         run([str(java), "-cp", str(classes), "PlayerOverlayPolicyTest"], ROOT)
+        run([str(java), "-cp", str(classes), "NativePlaybackPolicyTest"], ROOT)
+        run([str(java), "-cp", str(classes), "io.github.aganunu.watchlistnative.PosterPolicyTest"], ROOT)
+    run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(TESTS), "-p", "test_native_bundle.py"], ROOT)
     run(["node", str(TESTS / "test_tv_patch.cjs")], ROOT)
     run(["node", str(TESTS / "test_tv_layout_browser.cjs")], ROOT)
     run(

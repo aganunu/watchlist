@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('node:assert/strict'),{test}=require('node:test'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const html=fs.readFileSync(process.env.WATCHLIST_TEST_HTML||path.join(__dirname,'..','index.html'),'utf8');
+const start=html.indexOf('// Beta 39: bounded'),end=html.indexOf('// End Beta 39–40 helpers.',start);assert(start>=0&&end>start);
+const store=new Map(),c=vm.createContext({crypto:require('node:crypto').webcrypto,TextEncoder,b16Load:(k,f)=>store.get(k)??f,b16Save:(k,v)=>{store.set(k,JSON.parse(JSON.stringify(v)));return true}});vm.runInContext(html.slice(start,end),c);
+const prune=c.b39Prune,digest=c.b39Digest,match=c.b39MemoryMatch,hint=c.b40FailureAdvice,focus=c.b40EpisodeFocus,now=1700000000000,day=86400000;
+const hex=i=>i.toString(16).padStart(64,'0'),row=(i,at=now)=>({key:hex(i),variant:hex(i+100),at}),variant=r=>r.variant;
+const plain=x=>JSON.parse(JSON.stringify(x));
+test('memory rejects malformed, expired and future entries',()=>assert.deepEqual(plain(prune([row(1,now-day*30),row(2,now+1),{key:'url',variant:hex(3),at:now},row(4)],now)),[row(4)]));
+test('memory bounded, newest duplicate wins, extra fields removed',()=>{const r=prune([...Array.from({length:60},(_,i)=>row(i,now-i)),{...row(1,now),url:'private'}],now);assert.equal(r.length,48);assert.equal(r.find(x=>x.key===hex(1)).at,now);assert.equal(Object.keys(r[0]).length,3)});
+test('SHA-256 stable and unavailable crypto is safe',async()=>{assert.equal(await digest('abc'),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');assert.equal(await digest('abc',{}),null)});
+async function record(key,v){return [{key:await digest(JSON.stringify(['target',key])),variant:await digest(JSON.stringify(['variant',key,v])),at:now}]}
+test('restores unique matching variant after signed URL rotation',async()=>{const key='account:A|film',a={variant:'provider|mp4',url:'new?secret'};assert.equal(await match(key,[a,{variant:'other'}],await record(key,a.variant),variant,digest,now),a)});
+test('does not match another account or episode',async()=>{const a={variant:'v'},r=await record('account:A|episode1','v');for(const k of ['account:B|episode1','account:A|episode2'])assert.equal(await match(k,[a],r,variant,digest,now),null)});
+test('ambiguous and unavailable variants never restore',async()=>{const r=await record('a','v');assert.equal(await match('a',[{variant:'v'},{variant:'v'}],r,variant,digest,now),null);assert.equal(await match('a',[{variant:'w'}],r,variant,digest,now),null)});
+test('writes only digests, updates and forgets in order',async()=>{const key='private-account',v='https://secret.test/path?token=hidden';await c.b39RememberChoice(key,v);const r=store.get('watchlist_b39_source_memory_v1');assert.equal(r.length,1);assert.doesNotMatch(JSON.stringify(r),/private|https|token|hidden/);await c.b39RememberChoice(key,'other');assert.equal(store.get('watchlist_b39_source_memory_v1').length,1);await c.b39ForgetChoice(key);assert.equal(store.get('watchlist_b39_source_memory_v1').length,0)});
+test('offline advice takes precedence without claiming server failure',()=>assert.match(hint('torrserver',{offline:true}),/не в сети/));
+test('expiry guidance distinguishes refresh support',()=>{assert.match(hint('online-provider',{expired:true,canRefresh:true}),/Обновите ссылку/);assert.doesNotMatch(hint('online-provider',{expired:true}),/Обновите ссылку/)});
+test('source-specific guidance remains conditional',()=>{assert.match(hint('torrserver'),/TorrServer/);assert.match(hint('local-file'),/файла/);assert.match(hint('home-engine'),/каталога/);assert.match(hint('direct'),/адрес видео/)});
+test('episode jump prefers current episode, then selected season',()=>{const current={},season={},panel={querySelector:s=>s.includes('aria-current')?current:s.includes('aria-pressed')?season:null};assert.equal(focus(panel),current);assert.equal(focus({querySelector:s=>s.includes('aria-pressed')?season:null}),season);assert.equal(focus(null),null)});

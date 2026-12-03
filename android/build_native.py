@@ -10,6 +10,7 @@ import tempfile
 from zipfile import ZipFile
 
 from verify_update import inspect
+from native_bundle import stamp_bundle, verify_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = ROOT / "android"
@@ -118,15 +119,17 @@ def main():
         bundle = Path(directory)
         subprocess.run(["node", ROOT / "tools" / "build_staging.cjs", bundle, "--native"], cwd=ROOT, env=build_env, check=True)
         shutil.copyfile(base, bundle / "staging-base.js")
+        expected_assets = stamp_bundle(bundle, ROOT / "index.html", env["WATCHLIST_STAGING_SOURCE_REF"])
         args = ["--no-daemon", "--console=plain", f"-PwatchlistBundle={bundle}", f":app:assemble{variant}"]
         runner = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(["gradlew.bat", *args])] if WINDOWS else ["./gradlew", *args]
         subprocess.run(runner, cwd=ANDROID, env=build_env, check=True)
     output = ANDROID / "app" / "build" / "outputs" / "apk" / variant.lower()
     apk = output / ("app-release-unsigned.apk" if options.release else "app-debug.apk")
+    verify_bundle(apk, expected_assets)
     with ZipFile(apk) as data:
         shell = data.read("assets/native-bundle/index.html")
         source_marker = b'content="' + env["WATCHLIST_STAGING_SOURCE_REF"].encode("ascii") + b'"'
-        if source_marker not in shell or b"beta35-staging-media-1" not in shell or b"owiqnzkavzjqbckstegc" in shell:
+        if source_marker not in shell or b"beta101-staging-tv-1" not in shell or b"owiqnzkavzjqbckstegc" in shell:
             raise SystemExit("APK staging marker or source provenance check failed.")
     if options.release:
         signed = output / "watchlist-staging-release.apk"

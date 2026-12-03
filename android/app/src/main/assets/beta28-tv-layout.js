@@ -7,7 +7,7 @@
   const rail=document.querySelector('.desktop-side'), header=document.querySelector('.top'), tools=document.querySelector('.top-tools');
   if (!rail || !header || !tools || typeof tvDirectionalCandidate!=='function' || typeof tvCarouselNeighbor!=='function' || typeof isTvEditable!=='function') return 'unsupported TV layout';
   const root=document.documentElement;
-  root.classList.add('wl28-tv');
+  root.classList.add('wl28-tv');const versionLabel=document.querySelector('.top .brand .title');if(versionLabel)versionLabel.textContent='Watchlist 101 · STAGING';
   const style=document.createElement('style'); style.id='watchlist28-style';
   style.textContent=`
   html.wl28-tv{--wl28-rail:clamp(120px,13vw,190px);--wl28-head:58px;scroll-padding-top:calc(var(--wl28-head) + 10px);scroll-padding-bottom:16px;scroll-behavior:auto!important}
@@ -39,6 +39,116 @@
   .wl28-tv.tvx-frozen .top{pointer-events:none}
   @media(max-height:400px){.wl28-tv{--wl28-head:48px!important}.wl28-tv body:not(.player-active)>.desktop-side{justify-content:flex-start;gap:4px;padding:6px}.wl28-tv .desktop-side button{min-height:38px;padding:5px}.wl28-tv .top-tools button{min-height:36px}}
   `;
+  style.textContent+=`
+/* Native TV only. Keep desktop/mobile density and existing keyboard/modal contracts intact. */
+html[data-watchlist-native-tv="true"] #detailTrustedCast{display:none!important}
+html[data-watchlist-native-tv="true"].wl28-tv{--wl28-head:48px}
+.wl28-tv #modalBg:not(.rc6-editing){align-items:flex-start!important;justify-content:center!important;padding:12px!important}
+.wl28-tv #modalBg:not(.rc6-editing) #modal{margin:0 auto!important;box-sizing:border-box;max-height:calc(100vh - 24px)!important;width:min(1080px,calc(100vw - 24px))!important;padding:12px!important;scroll-padding-block:12px!important}
+.wl28-tv #modal h2{font-size:clamp(19px,2.1vw,26px);margin:8px 0}
+.wl28-tv #modal .b18-source-tabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:6px 0}
+.wl28-tv #modal .b18-source-tabs button{min-height:40px;padding:7px 8px;white-space:normal}
+.wl28-tv #modal .playback-source-form{gap:7px}
+.wl28-tv #modal .b18-source-pane{padding:9px;margin:5px 0}
+.wl28-tv #modal .b24-variant-filters{gap:5px;margin:4px 0}
+.wl28-tv #modal .b24-online-results{gap:5px;margin:4px 0}
+.wl28-tv #modal .b25-catalog{gap:5px;margin:4px 0}
+.wl28-tv #modal .b25-match{padding:7px;gap:4px}
+.wl28-tv #modal .b16-muted{font-size:.87em;line-height:1.35;margin:5px 0}
+.wl28-tv .detail-page-actions{gap:6px;flex-wrap:wrap}
+.wl28-tv .detail-page-actions button,.wl28-tv .detail-page-actions a{min-height:40px;padding:8px 10px;white-space:normal}
+.wl28-tv .page-title{font-size:clamp(25px,3vw,36px)}
+.wl28-tv .search-wrap{margin:8px 0}
+.wl28-tv .tmdb-result{gap:8px;padding:8px;min-width:0}
+.wl28-tv .tmdb-result-overview{-webkit-line-clamp:2}
+.wl28-tv .tmdb-result-actions button{white-space:normal;min-height:38px}
+.wl28-tv .b16-history{margin:5px 0}
+.b80-catalog-actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.b80-catalog-actions button{white-space:normal;max-width:100%}
+#b80SourceHint{margin:8px 0;overflow-wrap:anywhere}
+
+`;
+  style.textContent+=`
+/* Beta100: TV layout only; existing phone/desktop layout is unchanged. */
+html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
+.wl28-tv body:not(.player-active) .app{width:100%;max-width:100%;box-sizing:border-box;padding:calc(var(--wl28-head) + 10px) 14px 20px!important}
+.wl28-tv body:not(.player-active)>.desktop-side{padding:10px 6px;gap:6px}
+.wl28-tv .desktop-side button{font-size:16px;min-height:40px;padding:7px 5px}
+.wl28-tv .top-tools button{min-width:36px;min-height:36px}
+.wl28-tv #view-home.active{display:flex;flex-direction:column;gap:10px}
+.wl28-tv #view-home>.hero{order:0;margin:0;padding:4px 0;min-height:0;gap:8px}
+.wl28-tv #view-home>.hero h1{font-size:clamp(20px,2.4vw,30px);margin:0 0 2px}
+.wl28-tv #view-home>.hero p{font-size:12px;margin:0}
+.wl28-tv #view-home>#b16Shelves{order:1;min-width:0}
+.wl28-tv #view-home>#b23FocusPreview{order:2}
+.wl28-tv #view-home>.search-wrap{order:3;margin:0}
+.wl28-tv #view-home>.b16-toolbar{order:4;margin:0}
+.wl28-tv #view-home>.quick-actions{order:5;margin:0}
+.wl28-tv #view-home>#homeStats{order:6;margin:0}
+.wl28-tv #b16Shelves .section{margin-block:0 16px;min-width:0}
+.wl28-tv #b16Shelves .section-head{margin:0 0 6px}
+.wl28-tv #b16Shelves .section-head h2{font-size:clamp(18px,2vw,24px);margin:0}
+.wl28-tv #b16Shelves .carousel-shell{min-width:0;max-width:100%}
+.wl28-tv .detail-page-header{margin:0 0 8px}
+.wl28-tv .detail-page-shell{grid-template-columns:minmax(0,22%) minmax(0,1fr);gap:16px;padding:12px;border-radius:12px;overflow:clip}
+.wl28-tv .detail-page-shell>.detail-page-poster{width:100%;max-width:220px;align-self:start;margin:0;border-radius:10px}
+.wl28-tv .detail-page-main h1{font-size:clamp(22px,3.8vw,42px);line-height:1.12;margin:0 0 4px;overflow-wrap:anywhere;outline:none!important}
+.wl28-tv .detail-page-original,.wl28-tv .detail-page-meta{margin:4px 0 8px;font-size:14px;gap:5px}
+.wl28-tv .detail-page-meta .detail-fact-chip{padding:4px 7px}
+.wl28-tv .detail-page-main .detail-page-facts{font-size:13px;line-height:1.4;margin:8px 0}
+.wl28-tv .detail-page-overview{font-size:14px;line-height:1.45;margin:8px 0}
+.wl28-tv .detail-page-actions{gap:6px;margin:6px 0;display:flex;flex-wrap:wrap}
+.wl28-tv .detail-primary-actions{position:sticky;top:calc(var(--wl28-head) + 4px);z-index:3;padding:6px;background:var(--panel);border-radius:8px}
+.wl28-tv .detail-primary-actions #detailPlay{width:auto;min-width:112px}
+.wl28-tv .detail-page-actions button,.wl28-tv .detail-page-actions a{font-size:13px;min-height:36px;padding:6px 9px;width:auto}
+.wl28-tv #view-search .page-title{margin:0;font-size:24px}
+.wl28-tv #view-search .page-sub{margin:3px 0}
+.wl28-tv #view-search .b16-history{max-height:88px;overflow:auto;margin:4px 0}
+.wl28-tv #view-search .tmdb-result{min-width:0;grid-template-columns:minmax(56px,76px) minmax(0,1fr) minmax(108px,25%);gap:8px;padding:6px}
+.wl28-tv #view-search .tmdb-result-actions{min-width:0;max-width:100%}
+.wl28-tv #view-search .tmdb-result-actions button{width:100%;min-width:0;max-width:100%;font-size:12px;padding:6px;overflow-wrap:anywhere}
+.wl28-tv #modalBg:not(.rc6-editing){align-items:center!important;padding:12px!important}
+.wl28-tv #modalBg:not(.rc6-editing) #modal{box-sizing:border-box;max-height:calc(100vh - 32px)!important;width:min(1080px,94vw)!important;scroll-padding-block:12px!important;overflow-y:auto;overflow-x:hidden}
+.wl28-tv #modal .b18-source-tabs{position:sticky;top:0;z-index:5;background:var(--panel);padding:4px;gap:4px}
+.wl28-tv #modal .b18-source-tabs button{min-height:34px;padding:5px;font-size:13px}
+.wl28-tv #modal .b18-source-pane{scroll-margin-top:92px}
+.wl28-tv #modal .b18-source-pane button{scroll-margin-top:92px}
+.wl28-tv #modal .b25-match{padding:6px}
+.wl28-tv #modal .b24-center-rows,.wl28-tv #modal .b25-rows{min-width:0}
+.wl28-tv #modal .b16-muted{font-size:12px;line-height:1.35}
+/* Keep hidden sections hidden, including conditional shelves. */
+.wl28-tv #view-home:not(.active){display:none!important}
+.wl28-tv #view-home [hidden],.wl28-tv #view-home .hidden{display:none!important}
+/* TV shelves and search cards use the room available beside the navigation rail. */
+.wl28-tv .desktop-side .wl28-nav-label{white-space:nowrap;overflow-wrap:normal}
+.wl28-tv #continueCarousel{grid-auto-columns:min(340px,88%)}
+.wl28-tv #continueCarousel .continue-card{display:grid;grid-template-columns:clamp(72px,9vw,100px) minmax(0,1fr);align-items:start;gap:10px;padding:8px;min-width:0}
+.wl28-tv #continueCarousel .continue-card>.poster{height:auto;min-height:0;aspect-ratio:2/3}
+.wl28-tv #continueCarousel .card-info{padding:0;min-width:0;overflow-wrap:anywhere}
+.wl28-tv #continueCarousel .continue-open:not(.poster),.wl28-tv #continueCarousel .continue-reset,.wl28-tv #continueCarousel .continue-quick{min-height:36px;margin:0;padding:4px 8px;white-space:normal}
+.wl28-tv #b16Shelves .section:has(.carousel.favorites-empty){display:none}
+.wl28-tv #b23FocusPreview{grid-template-columns:minmax(0,1fr);padding:10px 12px;margin:0;gap:0}
+.wl28-tv #b23FocusPreview small,.wl28-tv #b23PreviewArt{display:none}
+.wl28-tv #b23PreviewTitle{font-size:clamp(18px,2vw,24px)}
+.wl28-tv #b23PreviewDesc{-webkit-line-clamp:1;margin:4px 0}
+.wl28-tv #b23FocusPreview .b16-actions{margin:4px 0}
+.wl28-tv .b101-tv-discovery{display:flex;flex:0 0 100%;flex-wrap:wrap;gap:8px}
+.wl28-tv #homeStats .stat{padding:8px}
+.wl28-tv #homeStats .stat strong{font-size:22px}
+.wl28-tv #searchResults{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(158px,100%),1fr));align-items:start;gap:10px}
+.wl28-tv #searchResults .tmdb-result{grid-template-columns:minmax(0,1fr);padding:7px}
+.wl28-tv #searchResults .tmdb-result-poster{width:100%;height:auto;aspect-ratio:2/3;background-size:cover}
+.wl28-tv #searchResults .tmdb-result-overview{display:none}
+.wl28-tv #searchResults .tmdb-result-body{min-width:0;overflow-wrap:anywhere}
+.wl28-tv #catalogDiscoveryResults{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(158px,100%),1fr));align-items:start;gap:10px}
+.wl28-tv #catalogDiscoveryResults .b23-discovery-row{display:grid;grid-template-columns:minmax(0,1fr);padding:4px;gap:6px;min-width:0}
+.wl28-tv #catalogDiscoveryResults .b23-discovery-row>button{text-align:left;overflow-wrap:anywhere}
+.wl28-tv .b101-discovery-poster{display:block;aspect-ratio:2/3;background:#20262c center/cover;border-radius:8px;margin-bottom:6px}
+.wl28-tv #catalogDiscoveryResults .b23-discovery-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+
+.b100-art-status{font-size:12px;line-height:1.4;overflow-wrap:anywhere;color:var(--muted)}
+
+`;
   document.head.append(style);
   const names={home:'Главная',list:'Мой список',search:'Поиск',profile:'Профиль'};
   for(const b of rail.querySelectorAll('button')){
@@ -76,6 +186,42 @@
   function go(event,target){event.preventDefault();event.stopPropagation();if(target)focusTvElement(target);}
   function nearestHeader(active){return tvDirectionalCandidate(active,'up',topControls())||topControls()[0];}
   function alignedLeft(active,candidates){const a=active.getBoundingClientRect();return candidates.filter(e=>{if(e===active)return false;const r=e.getBoundingClientRect();return (r.left+r.right)<(a.left+a.right)-6&&r.bottom>a.top+2&&r.top<a.bottom-2;});}
+  function homeShelfTarget(active,direction,list){
+    const host=document.getElementById('b16Shelves');
+    if(!host||currentView!=='home')return null;
+    const card=active.closest('.media-card');
+    if(card){
+      const actions=list.filter(e=>card.contains(e));
+      const next=actions[actions.indexOf(active)+(direction==='down'?1:-1)];
+      if(next)return next;
+    }
+    const shelves=[...host.children];
+    const current=shelves.find(section=>section.contains(active));
+    const entries=section=>list.filter(e=>section.contains(e)&&e.matches('.detail-poster,.row-poster'));
+    const controlsIn=section=>list.filter(e=>section.contains(e));
+    const nearest=pool=>{
+      const rect=active.getBoundingClientRect();
+      const center=e=>{const r=e.getBoundingClientRect();return (r.left+r.right)/2};
+      return pool.sort((a,b)=>Math.abs(center(a)-(rect.left+rect.right)/2)-Math.abs(center(b)-(rect.left+rect.right)/2))[0];
+    };
+    if(!current)return direction==='down'&&active.closest('.hero')?
+      shelves.map(section=>entries(section)[0]||controlsIn(section)[0]).find(Boolean):null;
+    const heading=active.closest('.section-head');
+    const posters=entries(current);
+    if(heading&&direction==='down'&&posters.length)return nearest(posters);
+    if(!heading&&direction==='up'){
+      const headerActions=controlsIn(current).filter(e=>e.closest('.section-head'));
+      if(headerActions.length)return nearest(headerActions);
+    }
+    const index=shelves.indexOf(current);
+    const adjacent=direction==='down'?shelves.slice(index+1):shelves.slice(0,index).reverse();
+    for(const section of adjacent){
+      const target=nearest(entries(section))||controlsIn(section)[0];
+      if(target)return target;
+    }
+    if(direction==='up')return list.find(e=>e.closest('.hero'));
+    return tvDirectionalCandidate(active,direction,list.filter(e=>!host.contains(e)&&!e.closest('.hero')))||active;
+  }
   handleTvDirection=function(event){
     const keys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
     if(event.defaultPrevented||!keys.includes(event.key)||tvfixModalOpen()||currentView==='player'||isTvEditable(event.target))return oldDirection(event);
@@ -105,7 +251,10 @@
       if(neighbor===false)return go(event,active);
       return go(event,tvDirectionalCandidate(active,direction,list)||active);
     }
-    const target=tvDirectionalCandidate(active,direction,list);
+    const result=currentView==='search'&&active.closest('#searchResults .tmdb-result');
+    const actions=result?list.filter(e=>result.contains(e)):[];
+    const step=actions.indexOf(active)+(direction==='down'?1:-1);
+    const target=actions[step]||homeShelfTarget(active,direction,list)||tvDirectionalCandidate(active,direction,list);
     return go(event,target||(direction==='up'?nearestHeader(active):active));
   };
   // Menu focus is intentionally separate from content scroll position. Back from a main page

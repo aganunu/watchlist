@@ -58,15 +58,20 @@ public final class PlayerActivity extends Activity {
     private long playDeadline;
     private JSONObject remoteReceipt;
 
-    private boolean playWhenReady=true, failed;
+    private boolean playWhenReady=true, failed, attemptReady;
+    private final NativePlaybackPolicy.BufferMonitor bufferMonitor=new NativePlaybackPolicy.BufferMonitor();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){@Override public void run(){
         if(player==null)return;
         checkpoint(false);
         writeJournal(false);
         if(!failed && player.getPlaybackState()==Player.STATE_BUFFERING){
-            long seconds=Math.max(0,player.getBufferedPosition()-player.getCurrentPosition())/1000;
-            status.setText("Media3 · подготовка видео · буфер плеера: "+seconds+" с");status.setVisibility(View.VISIBLE);updateOverlay();
+            long at=player.getCurrentPosition(), buffered=player.getBufferedPosition();
+            long seconds=bufferMonitor.bufferSeconds(at,buffered);
+            boolean stalled=bufferMonitor.observe(android.os.SystemClock.elapsedRealtime(),at,buffered);
+            status.setText(stalled?"Буфер не продвигается · "+seconds+" с. Можно повторить.":"Media3 · подготовка видео · буфер плеера: "+seconds+" с");
+            boolean retryFocused=retry.hasFocus();retry.setVisibility(stalled?View.VISIBLE:View.GONE);status.setVisibility(View.VISIBLE);updateOverlay();
+            if(retryFocused&&!stalled)view.requestFocus();
         }
         pollPlaybackRemote();
         handler.postDelayed(this,1000);
@@ -132,7 +137,7 @@ public final class PlayerActivity extends Activity {
     private void updateOverlay(){
         if(top==null)return;
         boolean showBack=PlayerOverlayPolicy.showBack(tv,controllerVisible,failed);
-        boolean restoreFocus=!showBack&&back.hasFocus();
+        View focused=top.findFocus();
         back.setVisibility(showBack?View.VISIBLE:View.GONE);
         boolean showEpisode=controllerVisible||ended;
         boolean showOptions=controllerVisible&&ready&&!failed;
@@ -141,11 +146,11 @@ public final class PlayerActivity extends Activity {
         nextEpisode.setVisibility(showEpisode&&hasNext?View.VISIBLE:View.GONE);
         top.setVisibility(PlayerOverlayPolicy.showTop(tv,controllerVisible,failed,status.getVisibility()==View.VISIBLE)||
             showOptions||showEpisode&&(hasNext||hasPrevious)?View.VISIBLE:View.GONE);
-        if(restoreFocus)view.requestFocus();
+        if(focused!=null&&!focused.isShown())view.requestFocus();
     }
     private void initialize(){
         if(player!=null || stream==null)return;
-        failed=false;retry.setVisibility(View.GONE);webFallback.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText(builtIn?"Media3 · встроенный MP4":StreamPolicy.validate(stream)!=null?"Media3 · локальный TorrServer":"Media3 · HTTPS");updateOverlay();
+        failed=false;attemptReady=false;bufferMonitor.reset();retry.setVisibility(View.GONE);webFallback.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText(builtIn?"Media3 · встроенный MP4":StreamPolicy.validate(stream)!=null?"Media3 · локальный TorrServer":"Media3 · HTTPS");updateOverlay();
         androidx.media3.datasource.DataSource.Factory data = builtIn ?
             new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(stream);
         player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(5000).setSeekForwardIncrementMs(5000)
@@ -154,6 +159,7 @@ public final class PlayerActivity extends Activity {
         String preferred=playbackSettings().getString("audioLanguage",null);
         String subtitles=playbackSettings().getString("subtitleLanguage","");
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+            .setMaxVideoSize(Integer.MAX_VALUE,NativePlaybackPolicy.maxHeight(playbackSettings().getInt("qualityCap",0)))
             .setPreferredAudioLanguage(preferred)
             .setPreferredTextLanguage(subtitles.isEmpty()||"off".equals(subtitles)?null:subtitles)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,"off".equals(subtitles)).build());
@@ -162,9 +168,9 @@ public final class PlayerActivity extends Activity {
         player.addListener(new Player.Listener(){
             @Override public void onPlaybackStateChanged(int state){
                 if(failed)return;
-                if(state==Player.STATE_READY){ready=true;checkpoint(false);if(deliberate)writeJournal(true);status.setVisibility(View.INVISIBLE);retry.setVisibility(View.GONE);}
-                else if(state==Player.STATE_BUFFERING){status.setVisibility(View.VISIBLE);status.setText("Media3 · подготовка видео…");}
-                else if(state==Player.STATE_ENDED){ended=true;checkpoint(false);writeJournal(true);status.setVisibility(View.VISIBLE);status.setText("Просмотр завершён");if(hasNext&&autoNext)finishPlayback(false,"continue");}
+                if(state==Player.STATE_READY){ready=true;attemptReady=true;bufferMonitor.reset();checkpoint(false);if(deliberate)writeJournal(true);status.setVisibility(View.INVISIBLE);retry.setVisibility(View.GONE);}
+                else if(state==Player.STATE_BUFFERING){bufferMonitor.reset();retry.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText("Media3 · подготовка видео…");}
+                else if(state==Player.STATE_ENDED){bufferMonitor.reset();retry.setVisibility(View.GONE);ended=true;checkpoint(false);writeJournal(true);status.setVisibility(View.VISIBLE);status.setText("Просмотр завершён");if(hasNext&&autoNext)finishPlayback(false,"continue");}
                 updateOverlay();
             }
             @Override public void onTracksChanged(Tracks tracks){view.setShowSubtitleButton(tracks.isTypeSupported(C.TRACK_TYPE_TEXT));}
@@ -173,7 +179,7 @@ public final class PlayerActivity extends Activity {
                 if(reason==Player.DISCONTINUITY_REASON_SEEK){ended=false;deliberate=true;checkpoint(true);writeJournal(true);}
             }
             @Override public void onPlayerError(PlaybackException error){
-                checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Ошибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")"+(error.getCause()==null?"":" · "+error.getCause().getClass().getSimpleName()));retry.setVisibility(View.VISIBLE);if(getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
+                checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Источник: "+(builtIn?"встроенное видео":StreamPolicy.validate(stream)!=null?"TorrServer":String.valueOf(android.net.Uri.parse(stream).getHost()))+"\nОшибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")\n"+playbackErrorAdvice(error));retry.setVisibility(View.VISIBLE);if(getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
             }
         });
         MediaItem.Builder media=new MediaItem.Builder().setUri(stream).setMediaMetadata(new MediaMetadata.Builder().setTitle(mediaTitle).setSubtitle(mediaLabel).build());
@@ -194,6 +200,8 @@ public final class PlayerActivity extends Activity {
             view.setResizeMode(zoom?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT);
         });
         if(media.getCurrentTracks().isTypeSupported(C.TRACK_TYPE_TEXT)&&view.getSubtitleView()!=null){
+            labels.add("Выбрать дорожку субтитров");
+            actions.add(()->openSubtitleTracks(media));
             labels.add("Язык субтитров");
             actions.add(()->openSubtitleLanguage(media));
             labels.add("Размер субтитров");
@@ -203,6 +211,8 @@ public final class PlayerActivity extends Activity {
                     playbackSettings().edit().putFloat("subtitleSize",size).apply();view.getSubtitleView().setFractionalTextSize(size);
                 }).show());
         }
+        labels.add("Предпочтительный предел качества: "+NativePlaybackPolicy.qualityLabel(playbackSettings().getInt("qualityCap",0)));
+        actions.add(()->openQualityCap(media));
         LinkedHashMap<String,TrackSelectionOverride> levels=new LinkedHashMap<>();
         LinkedHashMap<String,String> languages=new LinkedHashMap<>();
         for(Tracks.Group group:media.getCurrentTracks().getGroups()){
@@ -223,7 +233,11 @@ public final class PlayerActivity extends Activity {
                 new android.app.AlertDialog.Builder(this).setTitle("Качество видео").setItems(options.toArray(new String[0]),(dialog,which)->{
                     if(player!=media)return;
                     androidx.media3.common.TrackSelectionParameters.Builder builder=media.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO);
-                    if(which>0)builder.setOverrideForType(levels.get(options.get(which)));
+                    if(which>0){
+                        TrackSelectionOverride chosen=levels.get(options.get(which));
+                        if(!validOverride(media,chosen,C.TRACK_TYPE_VIDEO))return;
+                        builder.setOverrideForType(chosen);
+                    }
                     media.setTrackSelectionParameters(builder.build());
                 }).show();
             });
@@ -268,6 +282,66 @@ public final class PlayerActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle(info.isEmpty()?"Настройки видео":info)
             .setItems(labels.toArray(new String[0]),(dialog,which)->{if(player==media)actions.get(which).run();})
             .setNegativeButton("Закрыть",null).show();
+    }
+    private String playbackErrorAdvice(PlaybackException error){
+        boolean refresh=getIntent().getBooleanExtra("refreshOnRetry",false);
+        Throwable cause=error;
+        for(int i=0;i<8&&cause!=null;i++,cause=cause.getCause())if(cause instanceof ScopedMediaDataSource.Failure){
+            ScopedMediaDataSource.Failure failure=(ScopedMediaDataSource.Failure)cause;
+            return NativePlaybackPolicy.transportAdvice(failure.kind,failure.http,refresh);
+        }
+        return NativePlaybackPolicy.errorAdvice(error.getErrorCodeName(),refresh);
+    }
+    private boolean validOverride(ExoPlayer media,TrackSelectionOverride override,int type){
+        if(player!=media||override==null)return false;
+        for(Tracks.Group group:media.getCurrentTracks().getGroups()){
+            if(group.getType()!=type||!group.getMediaTrackGroup().equals(override.mediaTrackGroup))continue;
+            if(override.trackIndices.isEmpty())return false;
+            for(int index:override.trackIndices)if(index<0||index>=group.length||!group.isTrackSupported(index))return false;
+            return true;
+        }
+        return false;
+    }
+    private void openQualityCap(ExoPlayer media){
+        int[] values={0,480,720,1080,2160};String[] labels={"Авто","До 480p","До 720p","До 1080p","До 2160p"};
+        int cap=NativePlaybackPolicy.qualityCap(playbackSettings().getInt("qualityCap",0)),selected=0;
+        for(int i=0;i<values.length;i++)if(values[i]==cap)selected=i;
+        new android.app.AlertDialog.Builder(this).setTitle("Предпочтительное качество (если доступно)")
+            .setSingleChoiceItems(labels,selected,(dialog,which)->{
+                if(player==media){int value=values[which];
+                    media.setTrackSelectionParameters(media.getTrackSelectionParameters().buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_VIDEO).setMaxVideoSize(Integer.MAX_VALUE,NativePlaybackPolicy.maxHeight(value)).build());
+                    playbackSettings().edit().putInt("qualityCap",value).apply();
+                }
+                dialog.dismiss();
+            }).setNegativeButton("Отмена",null).show();
+    }
+    private void openSubtitleTracks(ExoPlayer media){
+        ArrayList<String> labels=new ArrayList<>();ArrayList<TrackSelectionOverride> choices=new ArrayList<>();
+        labels.add("Авто");labels.add("Выключить");
+        int selected=media.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)?1:0;
+        for(Tracks.Group group:media.getCurrentTracks().getGroups()){
+            if(group.getType()!=C.TRACK_TYPE_TEXT)continue;
+            for(int i=0;i<group.length;i++){
+                if(!group.isTrackSupported(i))continue;
+                Format f=group.getTrackFormat(i);String lang=f.language==null||"und".equals(f.language)?"":java.util.Locale.forLanguageTag(f.language).getDisplayName();
+                String label=f.label==null||f.label.trim().isEmpty()?lang:f.label;
+                TrackSelectionOverride choice=new TrackSelectionOverride(group.getMediaTrackGroup(),i);choices.add(choice);
+                labels.add("Дорожка "+choices.size()+(label.isEmpty()?"":" · "+label)+((f.selectionFlags&C.SELECTION_FLAG_FORCED)!=0?" · принудительная":""));
+                if(selected!=1&&choice.equals(media.getTrackSelectionParameters().overrides.get(group.getMediaTrackGroup())))selected=labels.size()-1;
+            }
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Дорожка субтитров").setSingleChoiceItems(labels.toArray(new String[0]),selected,(dialog,which)->{
+            if(player==media){
+                androidx.media3.common.TrackSelectionParameters.Builder builder=media.getTrackSelectionParameters().buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,which==1);
+                if(which>=2){TrackSelectionOverride choice=choices.get(which-2);if(!validOverride(media,choice,C.TRACK_TYPE_TEXT)){dialog.dismiss();return;}builder.setOverrideForType(choice);}
+                if(which==0||which==1)builder.setPreferredTextLanguage(null);
+                media.setTrackSelectionParameters(builder.build());
+                if(which<2||"off".equals(playbackSettings().getString("subtitleLanguage","")))playbackSettings().edit().putString("subtitleLanguage",which==1?"off":"").apply();
+            }
+            dialog.dismiss();
+        }).setNegativeButton("Отмена",null).show();
     }
     private void openSubtitleLanguage(ExoPlayer media){
         LinkedHashMap<String,String> languages=new LinkedHashMap<>();
@@ -406,7 +480,7 @@ public final class PlayerActivity extends Activity {
         setReceipt(seq,applied);
     }
     private void checkpoint(boolean deliberateSeek){
-        if(!ready||player==null||failed)return;
+        if(!ready||!attemptReady||player==null||failed)return;
         long duration=player.getDuration(), time=player.getCurrentPosition();
         if(duration<=0||time<0)return;
         lastDuration=duration;

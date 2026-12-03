@@ -110,11 +110,13 @@ final class ApkUpdate {
         task.check();
         HttpURLConnection connection=(HttpURLConnection)new URL(address).openConnection();
         task.connection=connection;
+        long deadline=android.os.SystemClock.elapsedRealtime()+(expected>0?600000L:45000L);
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(10000);connection.setReadTimeout(12000);
             connection.setUseCaches(false);connection.setRequestProperty("Accept-Encoding","identity");
             int status=connection.getResponseCode();
+            if(android.os.SystemClock.elapsedRealtime()>=deadline)throw fail("Превышено время загрузки обновления.");
             if(status==404)throw fail("Канал staging ещё не опубликован.");
             if(status!=200)throw fail("Сервер обновлений: HTTP "+status+".");
             long length=connection.getContentLengthLong();
@@ -123,6 +125,7 @@ final class ApkUpdate {
                 byte[] buffer=new byte[65536];long total=0;int last=-1;
                 for(int n;(n=input.read(buffer))!=-1;){
                     task.check();
+                    if(android.os.SystemClock.elapsedRealtime()>=deadline)throw fail("Превышено время загрузки обновления.");
                     total+=n;
                     if(total>limit)throw fail("Превышен размер загрузки.");
                     output.write(buffer,0,n);

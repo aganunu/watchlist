@@ -1,5 +1,27 @@
 # Lean physical acceptance
 
+## Beta 101 TV Cinema delta
+
+Previously passed on the physical Xiaomi TV with Beta 100: in-place APK upgrade,
+sign-in, global TMDB search, detail, MP4 and HLS playback, TorrServer MatriX.142,
+pause, audio, seek, player Back, and Big Buck Bunny resume through the catalogue.
+Repeat only the changed paths below.
+
+1. Update over the installed Beta 100 APK without uninstalling. With one existing
+   Continue Watching card, start on “Что посмотреть?” and press Down. Navigate
+   through poster, title, quick resume when offered, and reset. Open the source picker,
+   press Back and confirm focus returns to the same action. Check the rail and search grid.
+2. On the same TV, open one known TMDB poster and view artwork diagnostics. Use an
+   authorised test account to compare direct artwork with the staging relay after the
+   relay has been deployed. Record the category or status and whether a poster rendered.
+3. On a title with a working local or TorrServer variant and a failed online catalogue,
+   confirm the results describe the partial search and allow choosing the working source.
+
+Use the separately verified APK and the corresponding staging web ZIP. Keep the
+Beta 100 APK and an app backup before installation. Android rejects an ordinary APK
+downgrade; if rollback is needed, rebuild the known-good Beta 100 source with the same
+signer and a higher version code or restore that source to the staging web path.
+
 For the Beta 31 delta, test one staging update from Profile through installer cancellation and confirmation on TV after a manifest is published. Verify the video options and next-episode countdown using a multilingual series with two playable episodes.
 
 Beta 30 delta for Xiaomi TV: update over Beta 29 from Downloader, play an episode and force-close during playback, then reopen and check its resume position. Check one configured source with captions and verify the existing hardware Back behavior.

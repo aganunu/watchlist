@@ -1,2 +1,5 @@
 [functions.tmdb]
 verify_jwt = true
+
+[functions.tmdb-artwork]
+verify_jwt = true
