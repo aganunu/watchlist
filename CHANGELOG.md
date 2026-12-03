@@ -60,3 +60,8 @@ Beta 33: connected-source chooser, source management, shared URL expiration, And
 ## Beta 34 integration
 
 Beta 34 adds Media3 remote commands with a separate receiver receipt, catalog-aware native Retry and opt-in single-source opening.
+
+
+## Beta 35 integration
+
+Added a Home Engine shelf based on actual catalogue entries and TTL, direct source settings on Home, earlier playback controls in details, optional resolution sorting, phone remote progress and distinct TorrServer diagnostics. The Windows runner and pinned TV browser fixtures are integrated into regression CI.

@@ -31,3 +31,8 @@ Beta 33 adds connected-source discovery and a release signing workflow. Next: va
 ## Beta 34 integration
 
 Next: preserve the reviewed native remote path while completing trusted-device registration, TV selection and identity-only casting.
+
+
+## Beta 35 integration
+
+The home catalogue and source picker changes ship together with reproducible Windows and TV checks. Follow-up acceptance includes end-to-end media on physical TV, sending a specific episode with a compatible receiver contract, and hosted staging with the existing migrations.

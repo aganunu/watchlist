@@ -13,6 +13,15 @@ const B251Cinema=(()=>{
   }
   function expired(state,now){return now-state.start>=LIMIT?'limit':now-state.last>=IDLE?'idle':null}
   function poster(value){try{const u=new URL(value);return u.protocol==='https:'&&u.hostname==='image.tmdb.org'&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/t\/p\/(?:w\d+|original)\/[a-zA-Z0-9_.-]+\.(?:jpg|jpeg|png|webp)$/i.test(u.pathname)?u.href:''}catch(_){return ''}}
-  return Object.freeze({begin,update,expired,poster,IDLE,LIMIT});
+
+  function transferStatus(entry, sample, now){
+    if(!entry)return 'missing';
+    if(sample.percent===100)return 'ready';
+    if(sample.speed>0||now-sample.state.last<10000)return 'waiting';
+    if(entry.peers===0&&entry.seeds===0&&!(sample.state.loaded>0)&&!(sample.state.preloaded>0))return 'no-peers';
+    if((sample.preloaded!==null||sample.state.loaded!==null)&&sample.speed===0)return 'stalled';
+    return 'waiting';
+  }
+  return Object.freeze({begin,update,expired,poster,transferStatus,IDLE,LIMIT});
 })();
 if(typeof module!=='undefined')module.exports=B251Cinema;

@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta34-native-control-1';
+const BUILD_MARKER = 'beta35-media-experience-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -248,6 +248,49 @@ async function main() {
 
   try {
     // Beta 24 integrated regression cases. All external traffic uses synthetic fixtures.
+
+    await run('home catalog shelf uses exact live versions, remains deduplicated and filters the library',async()=>{
+      const app=await openApp({viewport:{width:1280,height:720}});
+      const {page}=app;
+      try{
+        await page.clock.install();
+        await page.evaluate(()=>{
+          const film=items.find(item=>item.type==='M'),series=items.find(item=>item.type==='S');
+          const movieKey='movie|'+homeLibraryIdentity(film),episodeKey='episode|'+homeLibraryIdentity(series)+'|1|1';
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[
+            {targetKey:movieKey,url:'https://synthetic.example.test/a.mp4',expiresAt:new Date(Date.now()+4000).toISOString()},
+            {targetKey:movieKey,url:'https://synthetic.example.test/b.mp4',expiresAt:new Date(Date.now()+10000).toISOString()},
+            {targetKey:episodeKey,url:'https://synthetic.example.test/old.mp4',expiresAt:new Date(Date.now()-1000).toISOString()}
+          ]}));
+        });
+        const shelf=page.locator('#b35CatalogueShelf');
+        assert.equal(await shelf.locator('.media-card').count(),1);
+        assert.equal(await page.locator('#topCarousel .media-card').count(),1);
+        assert.match(await shelf.locator('p').innerText(),/Фильмы · 1/);
+        await page.locator('#b35HomeSources').press('Enter');
+        await page.getByRole('button',{name:/Домашний каталог · 2 действующих ссылок из 3/}).waitFor();
+        await page.locator('#modalBack').press('Enter');
+        assert.equal(await page.locator('#modalBg').isVisible(),false);
+        await shelf.locator('.detail-poster').first().press('Enter');
+        await page.locator('#b35DetailCatalogue').waitFor();
+        assert.equal(await page.locator('#detailPlay').evaluate(button=>!!(button.compareDocumentPosition(document.querySelector('.detail-page-overview'))&Node.DOCUMENT_POSITION_FOLLOWING)),true);
+        await page.locator('#detailBack').press('Enter');
+        await shelf.locator('.detail-poster').first().waitFor();
+        const first=shelf.locator('.detail-poster').first();
+        await first.focus();
+        await page.clock.fastForward(5000);
+        assert.equal(await first.evaluate(el=>el===document.activeElement),true);
+        await shelf.getByRole('button',{name:'Весь список'}).press('Enter');
+        assert.equal(await page.locator('#list .row').count(),1);
+        assert.match(await page.locator('#b18LibraryFilters').innerText(),/В домашнем каталоге/);
+        await page.evaluate(()=>showView('home'));
+        await page.clock.fastForward(6000);
+        assert.equal(await shelf.isVisible(),false);
+        assert.equal(await page.locator('#topCarousel .media-card').count(),2);
+        assert.equal(await page.evaluate(()=>JSON.stringify(cloudPayload()).includes('synthetic.example.test')),false);
+      }finally{await app.close()}
+    });
+
     await run('Beta 24 open movie from persisted string TMDB ID and resume in existing player', async()=>{
       const app=await playerApp(),{page}=app;
       try{
@@ -273,10 +316,12 @@ async function main() {
           await page.route('https://catalog.example.test/**',async route=>{
             const u=new URL(route.request().url());
             assert.equal(u.search,'?media=tv&tmdbId=8&season=1&episode=1');
-            await route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[{url:secret,format:'mp4',label:'Fixture MP4',quality:'1080p',audio:'Original'},{url:'https://media.example.test/episode.webm?sig=beta24-fixture-private',format:'webm',label:'Fixture WebM',quality:'720p',audio:'Original'}]})});
+            await route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},sources:[{url:secret,format:'mp4',label:'Fixture MP4',quality:'1080p',audio:'Original'},{url:'https://media.example.test/episode.webm?sig=beta24-fixture-private',format:'webm',label:'Fixture WebM',quality:'2160p',audio:'Original'}]})});
           });
           await page.evaluate(()=>{b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);fixtureSeed(fixtureEpisode,34);openPlaybackSourceSetup(fixtureEpisode)});
           await page.getByText('Fixture MP4',{exact:true}).waitFor();
+          await page.locator('.b35-online-order').selectOption('resolution');
+          assert.match(await page.locator('.b24-online-results button').first().innerText(),/2160p/);
           await page.locator('.b24-quality').selectOption('1080p');
           assert.equal(await page.locator('.b24-online-results button').count(),1);
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -655,6 +700,7 @@ async function main() {
         await phone.page.locator('#deviceRemoteSeconds').fill('64');
         await phone.page.locator('[data-remote-command="seek"]').click();
         await tv.page.waitForFunction(()=>activePlayerElement()?.currentTime===64);
+        await phone.page.waitForFunction(()=>document.querySelector('#deviceRemoteClock')?.textContent.startsWith('1:04 /'));
         assert.match(await phone.page.locator('#deviceRemoteStatus').innerText(),/Подключено|Команда отправлена/);
         assert.equal(requests.filter(x=>x.action==='send').length,1);
         const stored=await phone.page.evaluate(()=>JSON.stringify({snapshot:cloudPayload(),storage:{...localStorage},session:{...sessionStorage}}));
@@ -2660,7 +2706,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1'],['78ed2b5e364972714b2f25e45f9cd0ded682f75e','beta32-connected-media-1'],['ca3ec5fda17582bb4c9afebb8717f356d56a2793','beta33-media-platform-1']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1'],['78ed2b5e364972714b2f25e45f9cd0ded682f75e','beta32-connected-media-1'],['ca3ec5fda17582bb4c9afebb8717f356d56a2793','beta33-media-platform-1'],['920ce6149474852bdc0d141f16a22867fa36af90','beta34-native-control-1']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});
@@ -2706,7 +2752,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta34-native-control-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta35-media-experience-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

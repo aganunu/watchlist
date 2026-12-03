@@ -3,14 +3,18 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "test": "node --test tests/static-regression.test.cjs tests/home-pairing-policy.test.cjs tests/tmdb-catalog-edge.test.cjs tests/cas-compatibility.test.cjs tests/staging-smoke.test.cjs tests/beta24-online.test.cjs tests/beta24-artwork.test.cjs tests/beta24-diagnostics.test.cjs tests/beta25/torr-core.test.cjs tests/beta25/torr-catalog.test.cjs tests/beta25/torr-tracks.test.cjs tests/beta25/torr-profiles.test.cjs tests/beta251/cinema-core.test.cjs tests/beta252/playback-core.test.cjs && python -m unittest tests/test_local_server.py && node tests/browser-regression.cjs",
+    "test": "npm run test:node && npm run test:python && npm run test:browser",
     "test:static": "node --test tests/static-regression.test.cjs && python -m unittest tests/test_local_server.py",
     "test:browser": "node tests/browser-regression.cjs",
     "test:staging": "node tools/staging_smoke.mjs",
     "test:online": "node --test tests/beta24-online.test.cjs tests/beta24-artwork.test.cjs tests/beta24-diagnostics.test.cjs",
     "test:torrserver": "node --test tests/beta25/torr-core.test.cjs tests/beta25/torr-catalog.test.cjs tests/beta25/torr-tracks.test.cjs tests/beta25/torr-profiles.test.cjs",
     "test:cinema": "node --test tests/beta251/cinema-core.test.cjs",
-    "test:playback252": "node --test tests/beta252/playback-core.test.cjs"
+    "test:playback252": "node --test tests/beta252/playback-core.test.cjs",
+    "test:node": "node --test tests/static-regression.test.cjs tests/home-pairing-policy.test.cjs tests/tmdb-catalog-edge.test.cjs tests/cas-compatibility.test.cjs tests/staging-smoke.test.cjs tests/beta24-online.test.cjs tests/beta24-artwork.test.cjs tests/beta24-diagnostics.test.cjs tests/beta25/torr-core.test.cjs tests/beta25/torr-catalog.test.cjs tests/beta25/torr-tracks.test.cjs tests/beta25/torr-profiles.test.cjs tests/beta251/cinema-core.test.cjs tests/beta252/playback-core.test.cjs",
+    "test:python": "python -B -m unittest tests/test_local_server.py && python -B -m unittest discover -s integrations/jellyfin -p test_jellyfin_bridge.py",
+    "test:android": "python -B tools/run_android_checks.py",
+    "test:postgrest": "node --test tests/home-pairing-postgrest.test.cjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",

@@ -40,3 +40,8 @@ Beta 33 is an integration candidate over Beta 32. The public updater is gated on
 ## Beta 34 integration
 
 Beta 34 is based on Beta 33 Draft PR #47. Documentation, SQL and native control are in the Codex integration line.
+
+
+## Beta 35 integration
+
+Beta 35 is a stacked candidate over Draft #48. See [the Beta 35 notes](BETA35-MEDIA-EXPERIENCE.md) for restored work, implemented changes and reproducible test targets.

@@ -12,7 +12,7 @@ const redirect = read('v6-beta15.html');
 const manifest = JSON.parse(read('manifest.webmanifest'));
 
 test('canonical shell contains the Beta 15 build marker and valid JavaScript', () => {
-  assert.match(html, /name="watchlist-build"\s+content="beta34-native-control-1"/);
+  assert.match(html, /name="watchlist-build"\s+content="beta35-media-experience-1"/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'inline application script is present');
   assert.doesNotThrow(() => new Function(script[1]));
@@ -28,7 +28,7 @@ test('native TV compatibility hook accepts the staging bundle marker', () => {
 test('Android native backup hands off only selected backup formats by a single-use identifier', () => {
   const script=read('android/app/src/main/assets/watchlist-native-playback.js');
   const vm=require('node:vm');
-  const sandbox={window:{},location:{href:''},crypto:require('node:crypto').webcrypto,
+  const sandbox={window:{},location:{href:''},TextEncoder,crypto:require('node:crypto').webcrypto,
     alert:()=>{},setTimeout:()=>0,clearTimeout:()=>{}};
   vm.runInNewContext(script,sandbox);
   const api=sandbox.window;
@@ -46,6 +46,19 @@ test('Android native backup hands off only selected backup formats by a single-u
   assert.equal(api.watchlistNativeReadBackup(id,0),null);
 });
 
+test('Android backup rejects UTF-8 data over 4 MiB before opening a file', () => {
+  const script=read('android/app/src/main/assets/watchlist-native-playback.js');
+  const vm=require('node:vm'),alerts=[];
+  const sandbox={window:{},location:{href:''},TextEncoder,alert:message=>alerts.push(message)};
+  vm.runInNewContext(script,sandbox);
+  const backup={format:'watchlist-full-backup',formatVersion:1,state:{notes:{id:'\u044f'.repeat(2200000)}}};
+  const text=JSON.stringify(backup),limit=4*1024*1024;
+  assert.ok(text.length<limit&&Buffer.byteLength(text,'utf8')>limit);
+  assert.equal(sandbox.window.watchlistNativeExportBackup(backup),true);
+  assert.equal(sandbox.location.href,'');
+  assert.match(alerts[0],/слишком большая.*браузерную версию/);
+  assert.match(read('android/app/src/main/java/io/github/aganunu/watchlistnative/MainActivity.java'),/if\(encoded.length>BACKUP_LIMIT\)/);
+});
 test('staging rewrites only approved storage identifiers and preserves every API path', () => {
   const {buildStaging,isolateStorageKeys}=require('../tools/build_staging.cjs');
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'watchlist-native-rpc-'));
@@ -74,8 +87,8 @@ test('manifest keeps the installed PWA identity', () => {
 });
 
 test('service worker validates the canonical shell before caching it', () => {
-  assert.match(sw, /const CACHE = 'watchlist-beta34-native-control-1'/);
-  assert.match(sw, /const BUILD_MARKER = 'beta34-native-control-1'/);
+  assert.match(sw, /const CACHE = 'watchlist-beta35-media-experience-1'/);
+  assert.match(sw, /const BUILD_MARKER = 'beta35-media-experience-1'/);
   assert.match(sw, /responseHasCurrentBuild\(canonical\)/);
   assert.match(sw, /throw new Error\(`Canonical shell is missing build marker/);
   assert.match(sw, /response\.ok && isCanonical && await responseHasCurrentBuild\(response\)/);

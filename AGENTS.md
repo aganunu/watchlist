@@ -49,3 +49,8 @@ For UI changes:
 ## Beta 34 integration
 
 Beta 34 development uses the canonical `index.html`. Preserve the separate OpenCode worktrees. See `docs/BETA34-NATIVE-CONTROL.md` before changing the Android remote bridge or its staging rollout.
+
+
+## Beta 35 integration
+
+Work on the Beta 35 task branch. Preserve OpenCode and Harness worktrees. See `docs/BETA35-MEDIA-EXPERIENCE.md` for current validation commands and staging boundaries.

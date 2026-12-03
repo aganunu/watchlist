@@ -1,0 +1,32 @@
+# Local tooling
+node_modules/
+npm-debug.log*
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Android local state and build output
+android/.gradle/
+android/local.properties
+android/.local-tools/
+android/build/
+android/app/build/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Local test and build scratch space
+.tmp/
+tmp/
+*.log
+/supabase/.temp/

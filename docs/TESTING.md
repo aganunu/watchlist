@@ -60,3 +60,8 @@ temporary browser contexts and are discarded after each case.
 
 The Python server tests bind to a random loopback port rather than port 8765, so
 they do not stop or alter the user's existing Watchlist server.
+
+
+## Beta 35 local commands
+
+Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test_local.ps1 -Android` on Windows. The script runs under PowerShell 5.1 and applies any execution policy selection only to that process. Use `-SkipBrowser` for Node/SQL and Python checks, or `-Postgrest` with the disposable workflow fixture already running. All requested test steps must exit successfully.
