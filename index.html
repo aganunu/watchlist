@@ -2202,8 +2202,22 @@ function applyAppRoute({initial=false}={}){
     }
   }
 }
-let appRouteApplyScheduled=false;
-function scheduleAppRouteApply(){if(!appRouteReady||appRouteApplyScheduled)return;appRouteApplyScheduled=true;queueMicrotask(()=>{appRouteApplyScheduled=false;captureDeviceRemoteLink();const invite=takeHomeEngineInviteHash();applyAppRoute();if(invite&&!loadCloudRecoverySession())openHomeEngineAccountPairing(invite)})}
+let appRouteApplyScheduled=false,appAppliedPopstate=null;
+function scheduleAppRouteApply(event){
+  if(!appRouteReady)return;
+  // A hash-changing history traversal dispatches both events. The second event
+  // must not dismiss a dialog that the first event restored.
+  if(event?.type==='hashchange'&&appAppliedPopstate?.href===location.href&&appAppliedPopstate.state===history.state){
+    appAppliedPopstate=null;return;
+  }
+  if(appRouteApplyScheduled)return;
+  appRouteApplyScheduled=true;appAppliedPopstate=null;
+  queueMicrotask(()=>{
+    appRouteApplyScheduled=false;captureDeviceRemoteLink();const invite=takeHomeEngineInviteHash();applyAppRoute();
+    if(event?.type==='popstate')appAppliedPopstate={href:location.href,state:history.state};
+    if(invite&&!loadCloudRecoverySession())openHomeEngineAccountPairing(invite);
+  });
+}
 /** @typedef {{kind:'movie'|'episode',identityKey:string,mediaType:'movie'|'tv',title:string,year:string|number,poster?:string,libraryId?:string,tmdbId?:string|number,seasonNumber?:number,episodeNumber?:number,episodeTitle?:string}} PlaybackTarget */
 /** @typedef {{kind:'direct'|'hls'|'user-url'|'local-file'|'home-engine'|'provider',url?:string,format?:string,file?:File,sourceId?:number}} PlaybackSourceRef */
 /** @typedef {{kind:'direct'|'hls',src:string,type:string}|{kind:'local-file',file:File}} ResolvedPlaybackSource */
@@ -5649,7 +5663,7 @@ function rc7OnPopState(event){
   const pending=rc7Closing;
   if(pending){clearTimeout(pending.timer);rc7Closing=null;if(location.href===pending.k.historyURL){rc7FinishClose(pending.k,pending.commit);return}rc7FinishClose(pending.k,false)}
   if(rc5Keyboard){const k=rc5Keyboard,same=location.href===k.historyURL;rc7CloseKeyboard(false,true);if(same)return}
-  scheduleAppRouteApply();
+  scheduleAppRouteApply(event);
 }
 function rc7BackKey(event){return ['Escape','BrowserBack','GoBack','Backspace','Back','Cancel','XF86Back'].includes(event.key)||[4,166,461,10009].includes(event.keyCode)}
 

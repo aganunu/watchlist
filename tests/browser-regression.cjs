@@ -438,6 +438,22 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('a duplicate hashchange following restored Discovery does not close it',async()=>{
+      const app=await openApp({autoSync:false}),{page}=app;
+      try{
+        await page.route('**/functions/v1/tmdb',route=>route.fulfill({json:{total_pages:1,results:[]}}));
+        await page.evaluate(value=>{
+          cloudSession=value;showView('search',{restore:true});
+          // Save the processed entry for a history traversal.
+          window.dispatchEvent(new PopStateEvent('popstate',{state:history.state}));
+        },session(USERS.normal));
+        await page.locator('#catalogDiscovery').click();
+        await page.locator('#catalogDiscoveryResults').waitFor();
+        await page.evaluate(()=>window.dispatchEvent(new HashChangeEvent('hashchange',{newURL:location.href})));
+        assert.equal(await page.locator('#catalogDiscoveryResults').isVisible(),true);
+      }finally{await app.close()}
+    });
+
     await run('Home ignores a pending TMDB response after sign-out and keeps guest actions',async()=>{
       const app=await openApp({autoSync:false}),{page}=app;
       try{
