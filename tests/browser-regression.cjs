@@ -1324,6 +1324,115 @@ async function main() {
       });
     }
 
+    await run('connected-provider discovery on detail reports independent availability with no autoplay',async()=>{
+      const app=await playerApp({viewport:{width:961,height:541},autoSync:false}),{page}=app;
+      try{
+        const shared='https://media.example.test/edition.mp4';
+        let release;
+        const delayed=new Promise(resolve=>{release=resolve});
+        await page.route('https://fast.example.test/lookup?**',route=>route.fulfill({json:{
+          version:1,target:{media:'movie',tmdbId:157336},sources:[{url:shared,format:'mp4',label:'Домашняя копия'}]
+        }}));
+        await page.route('https://slow.example.test/lookup?**',async route=>{
+          await delayed;
+          await route.fulfill({contentType:'text/plain',body:'temporarily unavailable'}).catch(()=>{});
+        });
+        await page.evaluate(async url=>{
+          document.documentElement.dataset.watchlistNativeTv='true';
+          b106SaveLegacyEndpoints(['https://fast.example.test/lookup','https://slow.example.test/lookup']);
+          importHomeEngineCatalogue(JSON.stringify({version:1,sources:[{targetKey:'movie|tmdb:movie:157336',url,format:'mp4'}]}));
+          addDetailsCache.set(tmdbDetailsCacheKey('movie',157336),{id:157336,title:'Интерстеллар',media_type:'movie'});
+          await openTmdbDetail('movie',157336);
+        },shared);
+        const info=page.locator('#detailProviderAvailability');
+        await page.waitForFunction(()=>$('#detailProviderAvailability p')?.textContent.includes('Вариантов по каталогам: 1'));
+        assert.match(await info.locator('p').innerText(),/Проверяю поставщиков/);
+        release();
+        await page.waitForFunction(()=>$('#detailProviderAvailability p')?.textContent.includes('частично'));
+        const reports=info.locator('summary');
+        await reports.focus();await page.keyboard.press('Enter');
+        assert.match(await info.locator('li').filter({hasText:'fast.example.test'}).innerText(),/вариантов: 1/);
+        assert.match(await info.locator('li').filter({hasText:'slow.example.test'}).innerText(),/недоступен/);
+        assert.match(await info.locator('li').filter({hasText:'Домашний каталог'}).innerText(),/вариантов: 1/);
+        assert.equal(await page.evaluate(()=>currentView),'detail');
+        assert.equal(await page.locator('#modalBg').isVisible(),false);
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/edition\.mp4|fast\.example/);
+      }finally{await app.close()}
+    });
+
+    await run('opening the chooser reuses recent safe detail results and does not issue duplicate requests',async()=>{
+      const app=await playerApp({autoSync:false}),{page}=app;
+      try{
+        let calls=0;
+        await page.route('https://configured.example.test/lookup?**',route=>{
+          calls++;
+          return route.fulfill({json:{version:1,target:{media:'movie',tmdbId:157336},sources:[
+            {url:'https://media.example.test/unique.mp4',format:'mp4',label:'Проверенный вариант',expiresAt:Date.now()+60000}
+          ]}});
+        });
+        await page.evaluate(async()=>{
+          b106SaveLegacyEndpoints(['https://configured.example.test/lookup']);
+          addDetailsCache.set(tmdbDetailsCacheKey('movie',157336),{id:157336,title:'Интерстеллар',media_type:'movie'});
+          await openTmdbDetail('movie',157336);
+        });
+        await page.waitForFunction(()=>$('#detailProviderAvailability p')?.textContent==='Вариантов по каталогам: 1');
+        await page.locator('#detailPlay').click();
+        await page.locator('.b24-online-results button').waitFor();
+        assert.equal(calls,1);
+        assert.equal(await page.evaluate(()=>currentView),'detail');
+      }finally{await app.close()}
+    });
+
+    await run('TV rail Right enters a visible poster instead of the random action',async()=>{
+      const app=await playerApp({viewport:{width:961,height:541}}),{page}=app;
+      try{
+        await page.evaluate(()=>{
+          document.documentElement.dataset.watchlistNativeTv='true';window.__watchlist27Installed=true;
+          fixtureSeed(fixtureTarget,34);renderCarousels();
+        });
+        const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
+        assert.equal(await page.evaluate(patch),'installed');
+        await page.locator('#randomBtn').focus();
+        await page.locator('.desktop-side [data-view="home"]').focus();
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await page.evaluate(()=>document.activeElement?.id),'continueProgress0');
+      }finally{await app.close()}
+    });
+
+    await run('a disconnected TV sees source guidance before the manual URL form',async()=>{
+      const app=await playerApp({viewport:{width:961,height:541}}),{page}=app;
+      try{
+        await page.evaluate(()=>{
+          document.documentElement.dataset.watchlistNativeTv='true';
+          openPlaybackSourceSetup(fixtureTarget);
+        });
+        await page.locator('#b108SourceOverview').waitFor();
+        assert.equal(await page.locator('#playbackUrl').isVisible(),false);
+        assert.equal(await page.locator('#b45SourceCenter').isVisible(),true);
+        await page.locator('.b18-source-tabs [data-mode=url]').click();
+        await page.locator('#playbackUrl').waitFor();
+        assert.equal(await page.locator('#b108SourceOverview').isVisible(),false);
+      }finally{await app.close()}
+    });
+
+    await run('edits a declared provider in place without re-enabling it or storing it in cloud state',async()=>{
+      const app=await openApp({autoSync:false}),{page}=app;
+      const config={version:1,id:'family-library',name:'Семейный каталог',adapter:'snapshot',endpoint:'https://family.example.test/library.json'};
+      try{
+        await page.evaluate(config=>{
+          b106SaveSettings({entries:[{config,enabled:false}],disabled:[]});
+          b24OpenProviderCenter();
+        },config);
+        await page.getByRole('button',{name:'Изменить декларацию'}).click();
+        await page.locator('#b106ProviderText').fill(JSON.stringify({...config,name:'Новая библиотека',endpoint:'https://family.example.test/catalogue.json'}));
+        await page.locator('#b106ImportProvider').click();
+        await page.getByText('Декларация обновлена.',{exact:true}).waitFor();
+        assert.deepEqual(await page.evaluate(()=>b106ProviderSettings().entries.map(entry=>[entry.config.id,entry.config.name,entry.enabled])),[[config.id,'Новая библиотека',false]]);
+        assert.deepEqual(await page.evaluate(()=>b24Endpoints()),[]);
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/family\.example/);
+      }finally{await app.close()}
+    });
+
     await run('TV library reveals the full focused card rather than only its title',async()=>{
       const app=await openApp({viewport:{width:961,height:541},autoSync:false}),{page}=app;
       try{

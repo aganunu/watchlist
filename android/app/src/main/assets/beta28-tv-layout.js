@@ -140,7 +140,7 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .wl28-tv #modal.tv-source-screen #b38SourceHint,.wl28-tv #modal.tv-source-screen .b24-provider-config{display:none}
 .wl28-tv #modal.tv-source-screen #b45SourceCenter{justify-self:start;margin:0}
 .wl28-tv #modal.tv-source-screen #playbackSetupTarget,.wl28-tv #modal.tv-source-screen #b24OnlinePane>legend+p{display:none}
-.wl28-tv #modal.tv-source-screen .b18-source-tabs{grid-template-columns:repeat(auto-fit,minmax(115px,1fr))}
+.wl28-tv #modal.tv-source-screen .b18-source-tabs{position:static;grid-template-columns:repeat(auto-fit,minmax(115px,1fr))}
 .wl28-tv #modal.tv-source-screen .tv-source-filters summary{cursor:pointer;min-height:34px;padding:7px 8px;width:fit-content}
 .wl28-tv #modal.tv-source-screen .b24-variant-filters{margin-block:4px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
 .wl28-tv #modal.tv-source-screen .b24-variant-filters select,.wl28-tv #modal.tv-source-screen .b24-variant-filters input{min-height:34px;padding:5px 8px}
@@ -186,7 +186,18 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
   const validContent=e=>!!e&&e.isConnected&&viewRoot()?.contains(e)&&isTvFocusable(e);
   const visible=e=>{if(!validContent(e))return false;const r=e.getBoundingClientRect();return r.bottom>header.getBoundingClientRect().bottom+4&&r.top<innerHeight-4&&r.right>rail.getBoundingClientRect().right&&r.left<innerWidth;};
   const byPosition=(a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top||a.getBoundingClientRect().left-b.getBoundingClientRect().left;
-  const returnContent=()=>{const last=remembered.get(currentView);if(visible(last))return last;const list=controls();return list.filter(visible).sort(byPosition)[0]||list[0]||null;};
+  const returnContent=()=>{
+    const last=remembered.get(currentView),list=controls();
+    if(currentView==='home'){
+      if(visible(last)&&last.closest('.media-card'))return last;
+      const posters=list.filter(e=>visible(e)&&e.matches('.media-card .detail-poster'));
+      const railItem=document.activeElement;
+      const nearby=rail.contains(railItem)?tvDirectionalCandidate(railItem,'right',posters):posters.sort(byPosition)[0];
+      if(nearby)return nearby;
+    }
+    if(visible(last))return last;
+    return list.filter(visible).sort(byPosition)[0]||list[0]||null;
+  };
   // Avoid the original scrollIntoView on fixed chrome: it can jump the page to the top/bottom.
   focusTvElement=function(e){
     if(!isTvFocusable(e))return false;
