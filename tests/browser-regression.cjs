@@ -3626,7 +3626,7 @@ async function main() {
       const calls=[];
       try{
         await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
-          const req=route.request().postDataJSON();calls.push(req);
+          const req=route.request().postDataJSON();if(req.operation==='catalog/list')return route.fulfill({json:{results:[],total_pages:1}});calls.push(req);
           const drama={id:710,title:'Recommended drama',genre_ids:[18],release_date:'2022-02-01',vote_average:7};
           const rows=[drama,{...drama,id:700,title:'Known'},{...drama,id:711,title:'Hidden'},
             {...drama,id:712,adult:true,title:'Adult content'},
@@ -3664,7 +3664,7 @@ async function main() {
       try{
         await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
           requests++;
-          const req=route.request().postDataJSON();assert.equal(req.operation,'catalog/theme');
+          const req=route.request().postDataJSON();if(req.operation==='catalog/list')return route.fulfill({json:{results:[],total_pages:1}});assert.equal(req.operation,'catalog/theme');
           if(requests===1)await route.fulfill({status:503,json:{message:'fixture'}});
           else await route.fulfill({json:{results:[{id:800,title:'Light fixture'}],total_pages:1}});
         });
