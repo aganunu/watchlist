@@ -25,14 +25,16 @@ a pending 4-second retry in a fresh test.
 Diagnostic builds record only stages, booleans, clocks, status codes and
 lengths. The browser refreshes the matching visible Detail after applying
 native progress. HTTP 429 retries at most twice per player load policy, honors
-Retry-After seconds or HTTP dates and leaves longer waits to an explicit retry
-or source change. Seek validation uses verified response lengths and rejects
+Retry-After seconds or HTTP dates. Longer waits disable retry and preserve Back to choose a different source. Same-URL web fallback is suppressed on 429. Seek validation uses verified response lengths and rejects
 a changed direct resource size within a single native attempt.
 
 The built-in Wikimedia source now offers two public-domain films identified
 by exact TMDB movie ID: [A Trip to the Moon](https://commons.wikimedia.org/wiki/File:Le_Voyage_dans_la_Lune_(1902).webm)
 and [The Cabinet of Dr. Caligari](https://commons.wikimedia.org/wiki/File:The_Cabinet_of_Dr._Caligari_(1920).webm).
 Both delivered verified VP9 640 × 480 ranges and rendered a frame in Chromium.
+The actual Android guest-card route selected the first film, read its WebM
+index and selected the VP9 track. Wikimedia returned HTTP 429 on the next
+range before a frame. The public request was not repeated.
 
 Reproduce the two-file torrent with licensed synthetic fixtures:
 
@@ -44,7 +46,7 @@ python -B tools/test_torrserver_media.py <TorrServer.exe> <S01E01.mp4> --second-
 
 | Item | Result | Scope |
 |---|---|---|
-| A Automatic search to Media3 | PARTIAL | Real Wikimedia decodes in Chromium; native replay uses controlled TorrServer |
+| A Automatic search to Media3 | PARTIAL | Real Wikimedia decodes in Chromium; native lookup reached the VP9 track, with 429 before first frame |
 | B TorrServer to first frame | PASS | Real MatriX.152, native video and audio tracks, frame and READY |
 | C TorrServer seek, Back, resume | PASS | Native S01E02 retained 18.083 s; resumed first frame at the same time and advanced to 20.619 s |
 | D Exact episode file | PASS | S01E02 selected from a synthetic series card, matched distinct file and rendered in Media3 |

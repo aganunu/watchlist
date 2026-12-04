@@ -78,7 +78,7 @@ public final class PlayerActivity extends Activity {
             boolean retryFocused=retry.hasFocus();retry.setVisibility(stalled?View.VISIBLE:View.GONE);status.setVisibility(View.VISIBLE);updateOverlay();
             if(retryFocused&&!stalled)view.requestFocus();
         }
-        if(failed)retry.setEnabled(clock>=retryAvailableAt);
+        if(failed)updateRetryButton(clock);
         if(controllerVisible&&ready&&!failed&&player.getPlaybackState()==Player.STATE_READY)updatePlayingSummary();
         pollPlaybackRemote();
         handler.postDelayed(this,1000);
@@ -142,6 +142,11 @@ public final class PlayerActivity extends Activity {
     }
     // TV uses the hardware Back key; the extra Back button is error-only.
     // Never let a stale Media3 visibility callback put it on top of normal video.
+    private void updateRetryButton(long clock){
+        long wait=Math.max(0,retryAvailableAt-clock);
+        retry.setEnabled(wait==0);
+        retry.setText(wait==0?"Повторить":wait<=99_000?"Через "+((wait-1)/1000+1)+" с":"Подождите");
+    }
     private void updatePlayingSummary(){
         if(player==null||status==null)return;
         long at=player.getCurrentPosition(),duration=player.getDuration();
@@ -191,7 +196,7 @@ public final class PlayerActivity extends Activity {
         final NativePlaybackPolicy.ResourceLength size="hls".equals(format)?null:new NativePlaybackPolicy.ResourceLength();
         androidx.media3.datasource.DataSource.Factory data = builtIn ?
             new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(stream,size,message->handler.post(()->{if(generation==mediaGeneration)trace(message);}));
-        rateLimitWaitUntil=0;retryAvailableAt=0;retry.setEnabled(true);
+        rateLimitWaitUntil=0;retryAvailableAt=0;updateRetryButton(0);
         DefaultMediaSourceFactory mediaFactory=new DefaultMediaSourceFactory(data).setLoadErrorHandlingPolicy(
             new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(){
                 private int attempts;
@@ -248,9 +253,9 @@ public final class PlayerActivity extends Activity {
                 if(failure!=null&&failure.http==429){
                     long now=android.os.SystemClock.elapsedRealtime();
                     retryAvailableAt=now+Math.min(Long.MAX_VALUE-now,Math.max(2000,failure.retryAfterMs));
-                    retry.setEnabled(false);
+                    updateRetryButton(now);
                 }
-                checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Источник: "+(builtIn?"встроенное видео":StreamPolicy.validate(stream)!=null?"TorrServer":String.valueOf(android.net.Uri.parse(stream).getHost()))+"\nОшибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")\n"+playbackErrorAdvice(error));retry.setVisibility(View.VISIBLE);if(getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
+                checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Источник: "+(builtIn?"встроенное видео":StreamPolicy.validate(stream)!=null?"TorrServer":String.valueOf(android.net.Uri.parse(stream).getHost()))+"\nОшибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")\n"+playbackErrorAdvice(error));retry.setVisibility(View.VISIBLE);if((failure==null||failure.http!=429)&&getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
             }
         });
         MediaItem.Builder media=new MediaItem.Builder().setUri(stream).setMediaMetadata(new MediaMetadata.Builder().setTitle(mediaTitle).setSubtitle(mediaLabel).build());
