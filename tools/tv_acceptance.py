@@ -161,7 +161,7 @@ def main():
     parser.add_argument("--apk", type=Path, help="Optional verified in-place STAGING update.")
     parser.add_argument("--build-tools", type=Path, default=sdk / "build-tools" / "35.0.0")
     parser.add_argument("--steps", nargs="+", choices=KEYS, default=[])
-    parser.add_argument("--playback", choices=["dpad", "open-mp4-dpad", "spring-dpad", "cosmos-dpad", "tears-dpad", "torrent-dpad"])
+    parser.add_argument("--playback", choices=["dpad", "open-mp4-dpad", "spring-dpad", "cosmos-dpad", "tears-dpad", "xiph-dpad", "sintel-dpad", "torrent-dpad"])
     parser.add_argument("--torrent", type=torrent_url)
     options = parser.parse_args()
     if (options.playback == "torrent-dpad") != bool(options.torrent):

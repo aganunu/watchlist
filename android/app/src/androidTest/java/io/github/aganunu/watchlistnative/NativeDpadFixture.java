@@ -19,10 +19,12 @@ final class NativeDpadFixture {
     static final String SPRING = "https://upload.wikimedia.org/wikipedia/commons/a/a5/Spring_-_Blender_Open_Movie.webm";
     static final String COSMOS = "https://upload.wikimedia.org/wikipedia/commons/3/36/Cosmos_Laundromat_-_First_Cycle_-_Official_Blender_Foundation_release.webm";
     static final String TEARS = "https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov";
+    static final String XIPH_TEARS = "https://media.xiph.org/mango/tears_of_steel_1080p.webm";
+    static final String SINTEL = "https://download.blender.org/demo/movies/Sintel.2010.1080p.mkv";
     private NativeDpadFixture() {}
 
     private static PlayerActivity open(Instrumentation test,String source,long position) {
-        String format=SPRING.equals(source)||COSMOS.equals(source)?"webm":TEARS.equals(source)?"auto":"mp4";
+        String format=SPRING.equals(source)||COSMOS.equals(source)||XIPH_TEARS.equals(source)?"webm":TEARS.equals(source)||SINTEL.equals(source)?"auto":"mp4";
         Intent launch=new Intent(test.getTargetContext(),PlayerActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("builtIn",source==null).putExtra("stream",source).putExtra("format",format)
@@ -32,7 +34,7 @@ final class NativeDpadFixture {
 
     static void run(Instrumentation test, String source) {
         if(source!=null&&!OPEN_MP4.equals(source)&&!SPRING.equals(source)&&!COSMOS.equals(source)&&
-            !TEARS.equals(source)&&StreamPolicy.validate(source)==null)throw new IllegalArgumentException("Expected a validated local TorrServer or fixed open movie fixture.");
+            !TEARS.equals(source)&&!XIPH_TEARS.equals(source)&&!SINTEL.equals(source)&&StreamPolicy.validate(source)==null)throw new IllegalArgumentException("Expected a validated local TorrServer or fixed open movie fixture.");
         PlayerActivity activity=open(test,source,5000L);
         long checkpoint;
         try{

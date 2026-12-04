@@ -23,6 +23,8 @@ public final class UpdateVerifierFixture extends Instrumentation {
             case "spring-dpad":torrentFixture=NativeDpadFixture.SPRING;break;
             case "cosmos-dpad":torrentFixture=NativeDpadFixture.COSMOS;break;
             case "tears-dpad":torrentFixture=NativeDpadFixture.TEARS;break;
+            case "xiph-dpad":torrentFixture=NativeDpadFixture.XIPH_TEARS;break;
+            case "sintel-dpad":torrentFixture=NativeDpadFixture.SINTEL;break;
             default:remoteFixture=false;
         }
         start();
