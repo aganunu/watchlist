@@ -21,12 +21,33 @@ COMPONENT = EXPECTED_PACKAGE + "/io.github.aganunu.watchlistnative.MainActivity"
 TEST_PACKAGE = EXPECTED_PACKAGE + ".test"
 RUNNER = TEST_PACKAGE + "/io.github.aganunu.watchlistnative.UpdateVerifierFixture"
 KEYS = {name.lower(): "KEYCODE_DPAD_" + name for name in ("UP", "DOWN", "LEFT", "RIGHT", "CENTER")}
-KEYS["back"] = "KEYCODE_BACK"
+KEYS.update(back="KEYCODE_BACK", pageup="KEYCODE_PAGE_UP", pagedown="KEYCODE_PAGE_DOWN")
 PNG = bytes.fromhex("89504e470d0a1a0a")
 PLAYBACK = re.compile(
-    r"WatchlistPlayback:\s+(first-frame|seek|state=\d+|error=\d+|return ready=(?:true|false) ended=(?:true|false) journaled=(?:true|false)|"
-    r"source=(?:https|torrserver|bundled)(?: [a-z]+=[A-Za-z0-9._-]+)*?) posMs=(-?\d+) durationMs=(-?\d+)\s*$"
+    r"WatchlistPlayback:\s+(first-frame|seek|state=\d+|error=\d+|open-timeout|rate-limit retryMs=\d+|"
+    r"http=\d{3} rangeStart=\d+ requestedLength=-?\d+ contentLength=-?\d+|"
+    r"return ready=(?:true|false) ended=(?:true|false) journaled=(?:true|false)|"
+    r"source=(?:https|torrserver|bundled) target=(?:none|verified) format=(?:hls|mp4|webm|auto))"
+    r" posMs=(-?\d+) durationMs=(-?\d+)\s*$"
 )
+
+
+def playback_events(lines):
+    matches = [PLAYBACK.search(line) for line in lines]
+    return [dict(event=match[1], positionMs=int(match[2]), durationMs=int(match[3]))
+            for match in matches if match]
+
+
+def has_playback_evidence(events, mode):
+    source = "torrserver" if mode == "torrent-dpad" else "bundled" if mode == "dpad" else "https"
+    starts = [index for index,row in enumerate(events) if row["event"].startswith("source="+source+" ")]
+    if len(starts)<2:
+        return False
+    initial = events[starts[-2]:starts[-1]]
+    reopened = events[starts[-1]:]
+    return (any(row["event"] == "first-frame" for row in initial)
+            and sum(row["event"] == "seek" for row in initial) >= 2
+            and any(row["event"] == "state=3" for row in reopened))
 
 
 def run(argv, timeout=30):
@@ -120,9 +141,7 @@ class Television:
 
     def events(self, since):
         lines = self.shell("logcat", "-d", "-T", since, "-s", "WatchlistPlayback:D").splitlines()
-        matches = [PLAYBACK.search(line) for line in lines]
-        return [dict(event=match[1], positionMs=int(match[2]), durationMs=int(match[3]))
-                for match in matches if match]
+        return playback_events(lines)
 
 
 def torrent_url(value):
@@ -182,8 +201,8 @@ def main():
             try:
                 report["playbackEvents"] = tv.events(since)
                 if options.playback and report["result"] == "PASS":
-                    if not any(row["event"] == "first-frame" for row in report["playbackEvents"]):
-                        report.update(result="FAIL", reason="No actual Media3 first frame recorded.")
+                    if not has_playback_evidence(report["playbackEvents"],options.playback):
+                        report.update(result="FAIL", reason="Missing Media3 first-frame, seek or reopen evidence.")
             except (OSError, subprocess.SubprocessError):
                 report.update(result="FAIL", reason="Could not collect Media3 events.")
         (options.output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
