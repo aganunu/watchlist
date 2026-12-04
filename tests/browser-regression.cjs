@@ -303,6 +303,29 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('source filters use only reported HDR and sort actual file sizes',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.route('https://catalog-tech.example.test/sources?*',route=>route.fulfill({json:{version:1,
+          target:{media:'movie',tmdbId:7},sources:[
+            {url:'https://video.example.test/large.mp4',format:'mp4',label:'Reported HDR',technical:{width:3840,height:2160,hdr:'HDR10',sizeBytes:209715200,videoCodec:'HEVC'}},
+            {url:'https://video.example.test/small.mp4',format:'mp4',label:'Reported SDR',technical:{hdr:'SDR',sizeBytes:104857600}},
+            {url:'https://video.example.test/unknown.mp4',format:'mp4',label:'HDR in label only'}
+          ]}}));
+        await page.evaluate(()=>{
+          b16Save(B24_PROVIDER_KEY,['https://catalog-tech.example.test/sources']);
+          openPlaybackSourceSetup(fixtureTarget);
+        });
+        await page.locator('.b24-online-results button').first().waitFor();
+        await page.locator('.b35-online-order').selectOption('size');
+        assert.match(await page.locator('.b24-online-results button').first().innerText(),/Reported SDR/);
+        await page.locator('.b104-source-hdr').selectOption('hdr');
+        const cards=page.locator('.b24-online-results button');
+        assert.equal(await cards.count(),1);
+        assert.match(await cards.first().innerText(),/3840×2160 · HDR10 · HEVC · 200.0 МиБ/);
+      }finally{await app.close()}
+    });
+
     for(const viewport of [{width:1280,height:720},{width:960,height:540},{width:1920,height:1080}]){
       await run(`native TV D-pad reaches every Continue Watching action from the home hero ${viewport.width}`,async()=>{
         const app=await playerApp({viewport}),{page}=app;
@@ -1129,7 +1152,7 @@ async function main() {
     // Beta 25: synthetic API only, no connection to real TorrServer.
     const b25FixtureHash='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c';
     const b25FixtureRows=[{hash:b25FixtureHash,title:'Big Buck Bunny',connected_seeders:2,active_peers:5,file_stats:[{id:2,path:'Big Buck Bunny/Big Buck Bunny.mp4',length:276134947},{id:1,path:'Big Buck Bunny.en.srt'}]}];
-    async function b25Mock(page){
+    async function b25Mock(page,rows=b25FixtureRows){
       const calls=[];
       await page.route('http://127.0.0.1:8090/**',async route=>{
         const req=route.request(),u=new URL(req.url());
@@ -1138,11 +1161,42 @@ async function main() {
         calls.push({path:u.pathname,method:req.method(),body:req.postData()});
         if(u.pathname==='/echo')return route.fulfill({headers,contentType:'text/plain',body:'MatriX.142.2'});
         if(u.pathname==='/gst/echo')return route.fulfill({headers,contentType:'application/json',body:JSON.stringify({gstreamer:{available:true,works:true,version:'1.28.3'}})});
-        if(u.pathname==='/torrents'&&req.method()==='POST'&&req.postDataJSON().action==='list')return route.fulfill({headers,contentType:'application/json',body:JSON.stringify(b25FixtureRows)});
+        if(u.pathname==='/torrents'&&req.method()==='POST'&&req.postDataJSON().action==='list')return route.fulfill({headers,contentType:'application/json',body:JSON.stringify(rows)});
         return route.fulfill({status:404,headers,body:'Unexpected fixture request'});
       });
       return calls;
     }
+    await run('TorrServer multi-file picker restores exact opener and rechecks file identity before playing',async()=>{
+      const app=await playerApp({viewport:{width:960,height:540}}),{page}=app;
+      try{
+        const rows=[{hash:b25FixtureHash,title:'Synthetic episodes',file_stats:[
+          {id:1,path:'Show/S01E02.mp4',length:1300000},{id:2,path:'Show/S01E01.mp4',length:1400000}
+        ]}];
+        const calls=await b25Mock(page,rows);
+        await page.evaluate(()=>{
+          document.documentElement.dataset.watchlistNativeTv='true';
+          b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
+          openPlaybackSourceSetup(fixtureEpisode,{initialMode:'torrent',permitAuto:false});
+        });
+        await page.getByText('Дополнительные параметры и локальные раздачи',{exact:true}).click();
+        const opener=page.locator('.b25-rows button').filter({hasText:'Synthetic episodes'});
+        await opener.focus();await page.keyboard.press('Enter');
+        await page.locator('#b104TorrentFiles button').first().waitFor();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(()=>document.activeElement.textContent.includes('Synthetic episodes'));
+        assert.equal(await opener.evaluate(el=>el===document.activeElement),true);
+        await page.keyboard.press('Enter');
+        const file=page.locator('#b104TorrentFiles button').filter({hasText:'S01E01.mp4'});
+        assert.match(await file.innerText(),/Совпадает номер серии/);
+        await file.focus();
+        page.once('dialog',dialog=>dialog.accept());
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('index=2'));
+        assert.ok(calls.filter(call=>call.path==='/torrents').length>=2);
+        await page.evaluate(()=>fixtureSignal('can-play'));
+      }finally{await app.close()}
+    });
+
     // Beta65: guest-safe open films, access actions and exact source filters.
     await run('Beta 65 signed-out search gives visible direct actions and preserves the query',async()=>{
       const app=await openApp({viewport:{width:1280,height:720}}),{page}=app;

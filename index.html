@@ -7224,13 +7224,79 @@ function b25OpenSettings(backFn=()=>openTechPanel()){
   disconnect.onclick=()=>{stop();if(alive()){if(b25SaveProfiles({...b25Profiles(),[slot.value]:''})){showSlot();status.textContent='Сервер удалён.'}else status.textContent='Не удалось сохранить настройку.'}};
   connect.onclick=async()=>{if(!alive()||ctl)return;let server;const k=slot.value;try{server=B25Torr.base(input.value);if(B25Profiles.slot(server)!==k)throw Error('Адрес не соответствует выбранному типу сервера.');if(k!=='local'&&!consent.checked)throw Error('Подтвердите доверенный сервер.')}catch(e){status.textContent=e.message;return}const request=new AbortController();ctl=request;connect.disabled=true;status.textContent='Проверяю API…';try{const d=await B25Torr.diagnose(server,{signal:request.signal});if(!alive()||ctl!==request||request.signal.aborted)return;await B25Torr.list(server,{signal:request.signal});if(!alive()||ctl!==request||request.signal.aborted)return;if(!b25SaveProfiles({...b25Profiles(),[k]:server}))throw Error('Не удалось сохранить адрес.');status.textContent=`Подключён: ${d.version}. GStreamer: ${d.gst?d.gstVersion||'доступен':'не подтверждён'}.`;}catch(e){if(alive()&&ctl===request&&!request.signal.aborted)status.textContent='Не удалось подключиться. Проверьте TorrServer, доступ к сети и HTTPS.'}finally{if(ctl===request){ctl=null;connect.disabled=false}}};
 }
+function openTorrentFileChoice(target,torrent,files,{server,gst,backFn}){
+  const owner=b25Owner();
+  openSubModal('Файлы раздачи',`<p class="watch-query">${esc(torrent.title)}</p><div id="b104TorrentFiles" class="b25-rows"></div><p id="b104TorrentFileStatus" role="status"></p>`,closeModal,{stack:true});
+  const host=$('#b104TorrentFiles'),status=$('#b104TorrentFileStatus'),signal=modalWork.signal;
+  const alive=()=>!signal.aborted&&tvfixModalOpen()&&host.isConnected&&owner===b25Owner()&&server===b25Server();
+  const exactFiles=new Set(B25Catalog.candidates(target,b25CatalogEntries(),[torrent],{gst}).filter(row=>row.ready).map(row=>row.fileId));
+  const suggested=files.filter(file=>{
+    if(target.kind!=='episode')return false;
+    const matches=[...file.name.matchAll(/(?:^|[^a-z0-9])S([0-9]{1,2})E([0-9]{1,3})(?![0-9]|[ ._-]*E[0-9])/gi)];
+    return matches.length===1&&Number(matches[0][1])===target.seasonNumber&&Number(matches[0][2])===target.episodeNumber;
+  });
+  const rank=file=>exactFiles.has(file.id)?2:suggested.length===1&&suggested[0]===file?1:0;
+  const ordered=[...files].sort((a,b)=>rank(b)-rank(a));
+  let checking=false;
+  for(const file of ordered){
+    const button=document.createElement('button');button.type='button';button.className='b18-source-card';
+    const title=document.createElement('b'),info=document.createElement('small');title.textContent=file.name;
+    const match=rank(file);
+    button.disabled=file.ext==='mkv'&&!gst;
+    info.textContent=[file.format.toUpperCase(),file.length===null?'':(file.length/1048576).toFixed(1)+' МиБ',
+      match===2?'Точное совпадение':match===1?'Совпадает номер серии в имени':'',button.disabled?'Нужен GStreamer':''].filter(Boolean).join(' · ');
+    button.append(title,info);host.append(button);
+    button.onclick=async()=>{
+      if(!alive()||checking)return;
+      checking=true;button.setAttribute('aria-busy','true');status.textContent='Проверяю файл на сервере…';
+      try{
+        const rows=await B25Torr.list(server,{signal});
+        if(!alive())return;
+        const liveTorrent=rows.find(row=>row.hash===torrent.hash);
+        const liveFile=liveTorrent?.files.find(row=>row.id===file.id&&row.name===file.name&&row.length===file.length);
+        if(!liveFile){status.textContent='Файл изменился. Вернитесь назад и обновите список.';return}
+        if(!B25Torr.exactOpen(target,liveTorrent,liveFile)&&!confirm('Подтвердите, что выбранный файл соответствует позиции и доступен вам законно.')){
+          status.textContent='Выбор отменён.';return;
+        }
+        choosePlaybackPosition(target,b25Ref(target,server,rows,liveTorrent,liveFile,gst),backFn);
+      }catch(_){if(alive())status.textContent='Не удалось подтвердить файл. Проверьте подключение к TorrServer.'}
+      finally{checking=false;if(alive())button.removeAttribute('aria-busy')}
+    };
+  }
+}
 function b25MountTorrent(target,pane,backFn){
   pane.innerHTML=`<legend>Торренты</legend><p class="b16-muted">Выберите разрешённую раздачу и видеофайл для текущей позиции. Watchlist не ищет и не загружает раздачи без вашего действия.</p><div class="b25-actions"><button type="button" class="small-btn b25-refresh">Обновить список</button><button type="button" class="small-btn b25-settings">Настройки TorrServer</button></div><p class="b25-status" role="status"></p><label>Фильтр локальных раздач<input type="search" class="b25-filter" autocomplete="off" placeholder="Название раздачи или файла"></label><div class="b25-rows"></div><details class="b25-add-panel"><summary>Добавить свою раздачу</summary><label>Magnet-ссылка<input type="text" class="b25-magnet" autocomplete="off" spellcheck="false" placeholder="magnet:?xt=urn:btih:…"></label><button type="button" class="small-btn b25-add">Добавить в TorrServer</button></details><button type="button" class="small-btn b25-open-add" hidden>Добавить открытый Big Buck Bunny</button>`;
   const q=s=>pane.querySelector(s),status=q('.b25-status'),root=q('.b25-rows'),refresh=q('.b25-refresh'),filter=q('.b25-filter'),magnet=q('.b25-magnet'),add=q('.b25-add'),openAdd=q('.b25-open-add');const owner=b25Owner();let ctl=null,rows=[],diag=null,server='',catalog=null,pollCtl=null;
   const alive=()=>pane.isConnected&&!pane.hidden&&!pane.closest('#modalBg')?.classList.contains('hidden')&&b25Owner()===owner;const stop=()=>{catalog?.stop();pollCtl?.abort();pollCtl=null;ctl?.abort();ctl=null;rows=[];diag=null;server='';root.replaceChildren();magnet.value='';refresh.disabled=add.disabled=openAdd.disabled=false};b25Watch(pane,alive,stop);
   const current=req=>alive()&&ctl===req&&!req.signal.aborted&&server===b25Server();
   function draw(){root.replaceChildren();if(!alive()||!diag||server!==b25Server())return;const query=filter.value.trim().toLowerCase();const found=rows.filter(t=>!query||[t.title,...t.files.map(f=>f.name)].some(v=>v.toLowerCase().includes(query)));const ordered=[...found].sort((a,b)=>Number(b.files.some(f=>B25Torr.exactOpen(target,b,f)))-Number(a.files.some(f=>B25Torr.exactOpen(target,a,f))));let count=0;
-    for(const t of ordered){for(const f of t.files){if(count++>=100)break;const button=document.createElement('button');button.type='button';button.className='b18-source-card';const title=document.createElement('b'),meta=document.createElement('small');title.textContent=f.name;const exact=B25Torr.exactOpen(target,t,f);meta.textContent=[exact?'Точное совпадение · открытый фильм':t.title,f.format.toUpperCase(),f.length===null?'':(f.length/1048576).toFixed(1)+' МиБ',t.seeds===null?'':'Сиды: '+t.seeds,t.peers===null?'':'Пиры: '+t.peers].filter(Boolean).join(' · ');button.append(title,meta);button.disabled=f.ext==='mkv'&&!diag.gst;if(button.disabled)meta.textContent+=' · нужен GStreamer';button.onclick=()=>{if(!alive()||!diag||server!==b25Server()||ctl)return;if(!exact&&!confirm('Подтвердите, что выбранный файл соответствует фильму или серии «'+String(target.title||'').slice(0,120)+'» и доступен вам законно.'))return;try{choosePlaybackPosition(target,b25Ref(target,server,rows,t,f,diag.gst),backFn)}catch(e){status.textContent=e.message}};root.append(button)}if(count>=100)break}
+    for(const t of ordered){
+      if(count>=100)break;
+      const files=t.files.slice(0,100-count);
+      if(!files.length)continue;
+      count+=files.length;
+      const button=document.createElement('button');button.type='button';button.className='b18-source-card';
+      const title=document.createElement('b'),meta=document.createElement('small');button.append(title,meta);root.append(button);
+      if(t.files.length>1){
+        const exact=files.find(file=>B25Torr.exactOpen(target,t,file));
+        title.textContent=t.title||'Раздача';
+        meta.textContent=[`Выбрать файл · ${files.length}`,exact?'Есть точное совпадение':'',t.peers===null?'':'Пиры: '+t.peers].filter(Boolean).join(' · ');
+        button.onclick=()=>{if(alive()&&diag&&server===b25Server()&&!ctl)openTorrentFileChoice(target,t,files,{server,gst:diag.gst,backFn})};
+        continue;
+      }
+      const [f]=files;
+      const exact=B25Torr.exactOpen(target,t,f);
+      title.textContent=f.name;
+      meta.textContent=[exact?'Точное совпадение · открытый фильм':t.title,f.format.toUpperCase(),f.length===null?'':(f.length/1048576).toFixed(1)+' МиБ',
+        t.seeds===null?'':'Сиды: '+t.seeds,t.peers===null?'':'Пиры: '+t.peers].filter(Boolean).join(' · ');
+      button.disabled=f.ext==='mkv'&&!diag.gst;
+      if(button.disabled)meta.textContent+=' · нужен GStreamer';
+      button.onclick=()=>{
+        if(!alive()||!diag||server!==b25Server()||ctl)return;
+        if(!exact&&!confirm('Подтвердите, что выбранный файл соответствует фильму или серии «'+String(target.title||'').slice(0,120)+'» и доступен вам законно.'))return;
+        try{choosePlaybackPosition(target,b25Ref(target,server,rows,t,f,diag.gst),backFn)}catch(e){status.textContent=e.message}
+      };
+    }
     if(!root.childElementCount){const p=document.createElement('p');p.textContent='Подходящие видеофайлы не найдены.';root.append(p)}catalog?.draw()
   }
   async function run(link=null,expectedHash=null){if(!alive()||ctl)return;server=b25Server();if(!server){status.textContent='В режиме «Только онлайн» используйте вкладку «Онлайн»; иначе подключите TorrServer в настройках.';return}pollCtl?.abort();pollCtl=null;const req=new AbortController();ctl=req;refresh.disabled=add.disabled=openAdd.disabled=true;root.replaceChildren();status.textContent=link?'Добавляю раздачу. Это может занять до минуты…':'Проверяю сервер и список раздач…';try{if(!link){const p=b25Profiles(),fingerprint=JSON.stringify(p),found=await B25Profiles.find(p,{signal:req.signal,valid:()=>alive()&&ctl===req&&JSON.stringify(b25Profiles())===fingerprint});if(!alive()||ctl!==req||req.signal.aborted||JSON.stringify(b25Profiles())!==fingerprint)return;if(!found){diag=null;rows=[];status.textContent='Сохранённые серверы недоступны. Выберите вкладку «Онлайн» или проверьте настройки.';return}server=found.server;b25ActiveServer=server;diag=found.diag;rows=found.rows;}else{diag=await B25Torr.diagnose(server,{signal:req.signal});if(!current(req))return;}if(link){const actual=await B25Torr.add(server,link,{signal:req.signal});if(!current(req))return;if(expectedHash&&actual!==expectedHash)throw Error('Сервер вернул другой хеш.');magnet.value='';rows=await B25Torr.list(server,{signal:req.signal})}if(!current(req))return;status.textContent=`${diag.version} · Раздач: ${rows.length}. GStreamer: ${diag.gst?'доступен':'не подтверждён'}.`;draw()}catch(e){if(current(req)){diag=null;rows=[];status.textContent=link?'Не удалось подтвердить добавление. Обновите список перед повтором.':'Не удалось получить список. Проверьте TorrServer и разрешение локальной сети.';root.replaceChildren()}}finally{if(ctl===req){ctl=null;refresh.disabled=add.disabled=openAdd.disabled=false;catalog?.draw()}}}
