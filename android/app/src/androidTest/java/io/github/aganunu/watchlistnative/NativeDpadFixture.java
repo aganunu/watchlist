@@ -66,7 +66,7 @@ final class NativeDpadFixture {
             if(playing.get())throw new AssertionError("Seek must preserve paused state");
             checkpoint=position(test,view);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
-            until(test,"Back closes player",activity::isFinishing);
+            until(test,"Back destroys the previous player",activity::isDestroyed);
         }finally{
             test.runOnMainSync(activity::finish);
         }

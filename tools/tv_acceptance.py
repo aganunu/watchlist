@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "android"))
@@ -152,8 +153,11 @@ class Television:
         return "PASS"
 
     def events(self, since):
-        lines = self.shell("logcat", "-d", "-T", since, "-s", "WatchlistPlayback:D").splitlines()
-        return playback_events(lines)
+        lines = self.shell("logcat","-b","main","-d","-v","epoch","-s","WatchlistPlayback:D").splitlines()
+        def current(line):
+            stamp=re.match(r"^\s*([0-9]{9,12})\.[0-9]+\s",line)
+            return stamp and int(stamp[1])>=since
+        return playback_events(line for line in lines if current(line))
 
 
 def torrent_url(value):
@@ -194,9 +198,10 @@ def main():
         report["installedBefore"] = tv.installed()
         if options.apk:
             report["installedAfter"] = tv.upgrade(options.apk, options.build_tools)
-        since = tv.shell("date", "+%m-%d_%H:%M:%S.000").strip().replace("_", " ")
-        if not re.fullmatch(r"\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.000", since):
+        epoch = tv.shell("date","+%s").strip()
+        if not re.fullmatch(r"[0-9]{9,12}",epoch):
             raise ValueError("Unexpected device log timestamp.")
+        since=int(epoch)
         tv.shell("am", "start", "-W", "-n", COMPONENT)
         tv.confirm_foreground()
         report["screenshots"].append(tv.screenshot("00-start"))
@@ -220,7 +225,12 @@ def main():
             try:
                 report["playbackEvents"] = tv.events(since)
                 if options.playback and report["result"] == "PASS":
-                    if not has_playback_evidence(report["playbackEvents"],options.playback):
+                    for _ in range(4):
+                        if has_playback_evidence(report["playbackEvents"],options.playback):
+                            break
+                        time.sleep(.25)
+                        report["playbackEvents"] = tv.events(since)
+                    else:
                         report.update(result="FAIL", reason="Missing Media3 first-frame, seek or reopen evidence.")
             except (OSError, subprocess.SubprocessError):
                 report.update(result="FAIL", reason="Could not collect Media3 events.")
