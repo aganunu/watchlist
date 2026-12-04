@@ -3663,8 +3663,8 @@ async function main() {
       let requests=0;
       try{
         await page.route('https://'+SUPABASE_HOST+'/functions/v1/tmdb',async route=>{
-          requests++;
           const req=route.request().postDataJSON();if(req.operation==='catalog/list')return route.fulfill({json:{results:[],total_pages:1}});assert.equal(req.operation,'catalog/theme');
+          requests++;
           if(requests===1)await route.fulfill({status:503,json:{message:'fixture'}});
           else await route.fulfill({json:{results:[{id:800,title:'Light fixture'}],total_pages:1}});
         });
