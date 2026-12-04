@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta103-cinema-providers-1';
+const BUILD_MARKER = 'beta104-cinema-transport-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -3590,7 +3590,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta103-cinema-providers-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta104-cinema-transport-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

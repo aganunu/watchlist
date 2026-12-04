@@ -2,7 +2,7 @@
 
 ## Current local integration
 
-Beta 103 Cinema Providers is the active local candidate over Beta 102. See [the current handoff](AGENT-HANDOFF.md) and [the acceptance matrix](BETA103-CINEMA-PROVIDERS.md). Published staging remains the separately verified Beta 80 build.
+Beta 104 Cinema Transport is the current local candidate. See [the transport acceptance notes](BETA104-CINEMA-TRANSPORT.md) and [the handoff](AGENT-HANDOFF.md). Published staging remains the separately verified Beta 80 build.
 
 Beta 31 is stacked on Beta 30 (#44). It adds an Android staging updater, format-aware Media3 settings, episode navigation through the existing queue/source workflow and local journal reset protection.
 

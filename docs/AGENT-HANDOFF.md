@@ -1,5 +1,13 @@
 # Agent handoff
 
+## Beta 104 continuation
+
+The cumulative candidate is on `codex/beta103-cinema-providers` in the permanent
+Beta 103 worktree. See [the transport acceptance notes](BETA104-CINEMA-TRANSPORT.md).
+Resume with the Media3 checkpoint gate for real TorrServer media and the hosted
+staging Auth/artwork gate. Keep the public Spring HTTP result separate from the
+synthetic HTTP Range test. The next physical gates are Xiaomi TV and iPhone.
+
 ## Beta 103 continuation
 
 Branch `codex/beta103-cinema-providers` in the permanent Beta 103 worktree.
