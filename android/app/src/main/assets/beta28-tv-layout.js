@@ -120,7 +120,7 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .wl28-tv #view-home:not(.active){display:none!important}
 .wl28-tv #view-home [hidden],.wl28-tv #view-home .hidden{display:none!important}
 /* TV shelves and search cards use the room available beside the navigation rail. */
-.wl28-tv .desktop-side .wl28-nav-label{white-space:nowrap;overflow-wrap:normal}
+.wl28-tv .desktop-side .wl28-nav-label{min-width:0;white-space:normal;overflow-wrap:normal}
 .wl28-tv #continueCarousel{grid-auto-columns:clamp(110px,12vw,180px);gap:10px}
 .wl28-tv #continueCarousel .continue-card{display:grid;align-content:start;gap:5px;padding:4px;min-width:0}
 .wl28-tv #continueCarousel .continue-card>.poster{height:auto;min-height:0;aspect-ratio:5/6;max-height:34vh;background-position:center 25%}
@@ -138,7 +138,11 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .wl28-tv #modal.tv-source-screen .b103-source-layout{grid-template-columns:minmax(116px,19%) minmax(0,1fr);gap:14px}
 .wl28-tv #modal.tv-source-screen #b38SourceHint,.wl28-tv #modal.tv-source-screen .b24-provider-config{display:none}
 .wl28-tv #modal.tv-source-screen #b45SourceCenter{justify-self:start;margin:0}
-.wl28-tv #modal.tv-source-screen .b24-variant-filters{margin-block:4px}
+.wl28-tv #modal.tv-source-screen #playbackSetupTarget,.wl28-tv #modal.tv-source-screen #b24OnlinePane>legend+p{display:none}
+.wl28-tv #modal.tv-source-screen .b18-source-tabs{grid-template-columns:repeat(auto-fit,minmax(115px,1fr))}
+.wl28-tv #modal.tv-source-screen .tv-source-filters summary{cursor:pointer;min-height:34px;padding:7px 8px;width:fit-content}
+.wl28-tv #modal.tv-source-screen .b24-variant-filters{margin-block:4px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.wl28-tv #modal.tv-source-screen .b24-variant-filters select,.wl28-tv #modal.tv-source-screen .b24-variant-filters input{min-height:34px;padding:5px 8px}
 
 .wl28-tv #b16Shelves .section:has(.carousel.favorites-empty){display:none}
 .wl28-tv #b23FocusPreview{grid-template-columns:minmax(0,1fr);padding:10px 12px;margin:0;gap:0}

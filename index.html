@@ -1940,7 +1940,10 @@ function tvSourceDirection(active,direction){
   const currentTab=screen.querySelector('.b18-source-tabs [aria-pressed=true]');
   const choices=[...screen.querySelectorAll('.b24-online-results button,#b18SourceCards button,.b25-catalog [data-b25-candidate],.b25-rows .b18-source-card')].filter(isTvFocusable);
   if(direction==='down'&&tabs&&choices.length)return choices[0];
-  if(direction==='up'&&choices[0]===active&&isTvFocusable(currentTab))return currentTab;
+  const filter=screen.querySelector('.tv-source-filters summary');
+  if(direction==='up'&&choices[0]===active)return [filter,currentTab].find(isTvFocusable);
+  if(active===filter&&direction==='up'&&isTvFocusable(currentTab))return currentTab;
+  if(active===filter&&direction==='down'&&!filter.parentElement.open)return choices[0];
   return null;
 }
 function handleTvDirection(event){
@@ -2168,7 +2171,7 @@ function renderDetailPageModel(model,{preserveInteraction=false,focusId=''}={}){
     const primary=host.querySelector('.detail-primary-actions'),secondary=host.querySelector('.detail-page-main > .detail-page-actions:last-child');
     if(!resume)$('#detailPlay').textContent='▶ Смотреть';
     const favourite=$('#detailFav')||$('#detailAdd');
-    if(favourite)$('#detailPlay').after(favourite);
+    if(favourite&&!favourite.disabled)$('#detailPlay').after(favourite);
     if(secondary){
       const more=document.createElement('details'),label=document.createElement('summary');
       more.className='tv-detail-more';more.open=!!moreOpen;label.id='tvDetailMore';label.textContent='Другие действия';
@@ -7098,6 +7101,12 @@ function b24MountOnline(target,pane,backFn,allowAuto){
   const preferred=b38OnlinePrefs(record);let interacted=false;
   const keys=new WeakMap(),variantKey=r=>JSON.stringify([r.providerEndpoint||'',r.format,r.url,r.quality,r.audio]);const quality=q('.b24-quality'),audio=q('.b24-audio'),filters=q('.b24-variant-filters'),order=q('.b35-online-order');const modal=pane.closest('#modalBg'),visible=()=>pane.isConnected&&!pane.hidden&&!modal?.classList.contains('hidden')&&owner===organizerOwner();const observer=new MutationObserver(()=>{if(!pane.isConnected||modal?.classList.contains('hidden')){cancel();observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
   const fmt=q('.b38-format'),summary=q('.b38-summary'),clear=q('.b38-clear'),forget=q('.b39-forget'),providerFilter=q('.b45-provider');
+  let tvFilters=null;
+  if(document.documentElement.dataset.watchlistNativeTv==='true'){
+    tvFilters=document.createElement('details');tvFilters.className='tv-source-filters';tvFilters.hidden=true;
+    const label=document.createElement('summary');label.textContent='Фильтры и сортировка';
+    filters.before(tvFilters);tvFilters.append(label,filters);
+  }
   let selectedProvider='';
   const search=q('.b103-source-query'),health=q('.b103-catalog-health'),hdr=q('.b104-source-hdr');
   function reportCatalogs(reports=[]){
@@ -7169,7 +7178,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     for(const p of providers){const slot=b24Endpoints().indexOf(p.key);providerFilter.add(new Option(p.label+(slot>=0?' · №'+(slot+1):'')+' · '+p.count,p.key))}
     if(!providers.some(p=>p.key===selectedProvider))selectedProvider='';providerFilter.value=selectedProvider;
     const hide=!rows.length;
-    if(hide&&filters.contains(document.activeElement))b37FocusSource([clear,refresh,document.querySelector('.b18-source-tabs [data-mode=online]')]);filters.hidden=hide;
+    if(hide&&filters.contains(document.activeElement))b37FocusSource([clear,refresh,document.querySelector('.b18-source-tabs [data-mode=online]')]);filters.hidden=hide;if(tvFilters)tvFilters.hidden=hide;
     drawVariants();
   }
   function drawVariants(){

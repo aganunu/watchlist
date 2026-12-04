@@ -284,6 +284,14 @@ async function main() {
           for(let hop=0;hop<18&&!(await variant.evaluate(node=>document.activeElement===node));hop++)await page.keyboard.press('ArrowDown');
           assert.equal(await variant.evaluate(node=>document.activeElement===node),true);
           await capture('sources');
+          const filter=source.locator('.tv-source-filters summary');
+          await page.keyboard.press('ArrowUp');
+          assert.equal(await filter.evaluate(node=>document.activeElement===node),true);
+          await page.keyboard.press('Enter');
+          assert.equal(await source.locator('.b24-quality').isVisible(),true);
+          await page.keyboard.press('Enter');
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await variant.evaluate(node=>document.activeElement===node),true);
           await page.keyboard.press('Enter');
           await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('Big_Buck_Bunny_4K.webm.480p.vp9.webm'));
           await page.evaluate(()=>fixtureSignal('can-play'));
@@ -386,7 +394,7 @@ async function main() {
           assert.ok(await card.evaluate(node=>node.getBoundingClientRect().height<innerHeight*0.52));
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
           await page.keyboard.press('Enter');
-          await page.locator('#playbackSetupTarget').waitFor();
+          await page.locator('#modal.tv-source-screen .b103-source-context h3').waitFor();
           await page.keyboard.press('Escape');
           await page.waitForFunction(()=>document.activeElement.matches('#continueCarousel .detail-title'));
         }finally{await app.close()}
