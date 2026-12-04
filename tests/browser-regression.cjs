@@ -4126,17 +4126,15 @@ async function main() {
         await page.goto(pwaOrigin+'/?fixture=rc#home-send/'+'A'.repeat(43));
         await page.locator('#homeInvitePhoneApprove').waitFor();
         assert.equal(new URL(page.url()).hash,'#home');
-        // An automatic update may fetch the new worker at the old registration URL.
-        await page.waitForFunction(async marker=>navigator.serviceWorker.controller&&
-          (await caches.keys()).includes('watchlist-'+marker),BUILD_MARKER);
-        await page.evaluate(async()=>{
-          for(let probe=0;probe<50;probe++){
-            if((await caches.keys()).filter(key=>key.startsWith('watchlist-')).length===1)return;
-            await new Promise(resolve=>setTimeout(resolve,100));
-          }
-          throw new Error('RC Service Worker did not finish clearing old caches.');
-        });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta109-cinema-platform-2']);
+        // A cache is created at install time. Wait for activation and for cleanup,
+        // which may happen after a worker update at either registration URL.
+        const newCache='watchlist-'+BUILD_MARKER;
+        await page.waitForFunction(async cache=>{
+          const keys=await caches.keys();
+          return navigator.serviceWorker.controller?.state==='activated'&&keys.includes(cache)&&
+            keys.filter(key=>key.startsWith('watchlist-')).length===1;
+        },newCache,{timeout:30000});
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache',newCache]);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
