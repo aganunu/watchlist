@@ -6563,14 +6563,15 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
     <div id="b24CenterRows" class="b24-center-rows"></div>
     <label>Предпочтительный каталог <select id="b34PreferredProvider"></select></label>
     <label><input type="checkbox" id="b34OnlineAuto"> Автоматически открыть единственный онлайн-источник при успешной проверке</label>
-    <label>Добавить HTTPS API<input type="url" id="b24CenterInput" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></label>
+    <label>Тип подключения<select id="b106ProviderAdapter"><option value="lookup">API поиска</option><option value="snapshot">Статический JSON-каталог</option></select></label>
+    <label>Адрес HTTPS<input type="url" id="b24CenterInput" data-rc7-search="true" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></label>
     <button type="button" class="small-btn gold" id="b24CenterAdd">Добавить</button>
     <details><summary>Импорт декларации каталога</summary><p class="b16-muted">JSON v1 с адресом HTTPS без пароля и параметров. Декларация содержит настройки подключения; код стороннего поставщика не запускается.</p>
     <label>Декларация JSON<textarea id="b106ProviderText" rows="4" maxlength="16000" autocomplete="off" spellcheck="false"></textarea></label>
     <button type="button" class="small-btn" id="b106ImportProvider">Импортировать</button></details>
     <p id="b24CenterStatus" role="status"></p>`,backFn);
   const root=$('#b24CenterRows'),input=$('#b24CenterInput'),status=$('#b24CenterStatus'),add=$('#b24CenterAdd');
-  const configuration=$('#b106ProviderText'),importButton=$('#b106ImportProvider'),preference=$('#b34PreferredProvider'),auto=$('#b34OnlineAuto');
+  const adapter=$('#b106ProviderAdapter'),configuration=$('#b106ProviderText'),importButton=$('#b106ImportProvider'),preference=$('#b34PreferredProvider'),auto=$('#b34OnlineAuto');
   const signal=modalWork.signal,pending=new Map(),settings=b106ProviderSettings();
   const alive=()=>root.isConnected&&!signal.aborted;
   signal.addEventListener('abort',()=>{for(const ctl of pending.values())ctl.abort();pending.clear()},{once:true});
@@ -6585,7 +6586,7 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
   function draw(focus=''){
     for(const ctl of pending.values())ctl.abort();pending.clear();root.replaceChildren();
     const connections=joined();
-    add.disabled=connections.length>=3;input.disabled=add.disabled;importButton.disabled=add.disabled;
+    add.disabled=connections.length>=3;input.disabled=adapter.disabled=importButton.disabled=add.disabled;
     const preferred=b34ProviderPrefs();
     preference.replaceChildren(new Option('Без предпочтения',''));
     for(const ep of b24Endpoints())preference.add(new Option(b106ProviderName(ep),ep));
@@ -6621,7 +6622,8 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
         if(!alive())return;
         const next={entries:settings.entries.filter(entry=>entry.config.endpoint!==ep),disabled:settings.disabled.filter(v=>v!==ep)};
         try{
-          if(config)b106SaveSettings(next);else{b106SaveLegacyEndpoints(b106LegacyEndpoints().filter(v=>v!==ep));b106Health.delete(ep)}
+          if(!config)b106SaveLegacyEndpoints(b106LegacyEndpoints().filter(v=>v!==ep));
+          b106SaveSettings(next);
           Object.assign(settings,next);draw();add.focus();status.textContent='Каталог удалён.';
         }catch(err){status.textContent=err.message}
       };
@@ -6680,12 +6682,18 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
     search.oninput=()=>{limit=20;drawResults()};page.onclick=()=>{limit+=20;drawResults()};
     drawResults();
   }
+  adapter.onchange=()=>{input.placeholder=adapter.value==='snapshot'?'https://…/catalog.json':'https://…/sources'};
   add.onclick=()=>{
-    if(!alive())return;
+    if(!alive()||add.disabled)return;
     try{
       const ep=B24Online.endpoint(input.value.trim());
       if(joined().some(connection=>connection.ep===ep))throw Error('Этот каталог уже подключён.');
-      b106SaveLegacyEndpoints([...b106LegacyEndpoints(),ep]);
+      if(adapter.value==='snapshot'){
+        const config=B24Online.declaration({version:1,id:'catalogue-'+crypto.getRandomValues(new Uint32Array(2)).join('-'),
+          name:new URL(ep).hostname,adapter:'snapshot',endpoint:ep});
+        const next={entries:[...settings.entries,{config,enabled:true}],disabled:settings.disabled};
+        b106SaveSettings(next);Object.assign(settings,next);
+      }else b106SaveLegacyEndpoints([...b106LegacyEndpoints(),ep]);
       input.value='';draw(ep);status.textContent='Каталог подключён.';
     }catch(err){status.textContent=err.message}
   };
@@ -7128,11 +7136,13 @@ function b24MountOnline(target,pane,backFn,allowAuto){
   async function load({auto=false,fresh=false}={}){if(!visible())return;started=true;cancel();const request=generation;controller=new AbortController();const local=controller;const alive=()=>visible()&&generation===request&&!local.signal.aborted;const built=B24Online.openFilms(target);reportCatalogs();updateRows(built);
     if(!B24Online.identity(target)){status.textContent='Для поиска нужна подтверждённая карточка TMDB.';controller=null;return}
     const ep=b24Endpoints();if(!ep.length){status.textContent=built.length?'Найден открытый фильм. Наличие видео в сети проверяется при запуске.':'Для этой позиции нет встроенного источника. Подключите свой каталог или используйте другие вкладки.';controller=null;maybeAuto(built,auto);return}
+    const signature=JSON.stringify(ep);
+    const stillConfigured=()=>alive()&&signature===JSON.stringify(b24Endpoints());
     refresh.disabled=true;status.textContent='Поиск онлайн-источников…';
     try{const result=await b106LookupAll(ep,target,globalThis.fetch,local.signal,(partial,settled)=>{
-      if(!alive())return;reportCatalogs(partial.reports);if(settled===partial.total)return;
+      if(!stillConfigured())return;reportCatalogs(partial.reports);if(settled===partial.total)return;
       const some=B24Online.merge([...built,...partial.observed]);updateRows(some);status.textContent='Проверено каталогов: '+settled+' из '+partial.total+'. Найдено: '+some.length+'.';
-    },{fresh});if(!alive())return;reportCatalogs(result.reports);const all=B24Online.merge([...built,...result.observed]);updateRows(all);status.textContent=all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.'+
+    },{fresh});if(!stillConfigured()){if(alive())status.textContent='Подключения изменились. Обновите источники.';return}reportCatalogs(result.reports);const all=B24Online.merge([...built,...result.observed]);updateRows(all);status.textContent=all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.'+
       (result.failed?' Недоступно каталогов: '+result.failed+' из '+result.total+'. Показаны полученные варианты.':''):
       b100NoSourcesMessage(result.failed,result.total);maybeAuto(all,auto,result.failed)}
     catch(_){if(alive())status.textContent='Каталог не ответил или вернул неверные данные. Можно повторить поиск или выбрать другой источник.'}
