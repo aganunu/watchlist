@@ -15,17 +15,17 @@ def stamp_bundle(folder, canonical, source_ref):
         raise ValueError('Invalid source ref.')
     path = folder / 'index.html'
     html = path.read_text(encoding='utf-8')
-    required = ('name="watchlist-build" content="beta105-staging-playback-1"',
+    required = ('name="watchlist-build" content="beta106-staging-providers-1"',
                 f'name="watchlist-source-ref" content="{source_ref}"',
                 "const SUPABASE_URL='https://wrzzovcutvugibduwwjm.supabase.co'",
-                "'watchlist_staging_b39_source_memory_v1'", "'watchlist_staging_v3'", 'Watchlist Beta 105 · Complete Playback')
+                "'watchlist_staging_b39_source_memory_v1'", "'watchlist_staging_v3'", 'Watchlist Beta 106 · Provider Catalogs')
     if not all(x in html for x in required) or 'owiqnzkavzjqbckstegc' in html or "'watchlist_b39_source_memory_v1'" in html:
         raise ValueError('Wrong or insufficiently isolated Beta 100 staging bundle.')
     if "navigator.serviceWorker.register('./sw.js?v=" in html:
         raise ValueError('Native shell must not register the web service worker.')
     if html.count('</head>') != 1 or 'watchlist-native-source-sha256' in html:
         raise ValueError('Unexpected native metadata.')
-    html = html.replace('</head>', f'<meta name="watchlist-native-release" content="105">\n<meta name="watchlist-native-source-sha256" content="{source_digest}">\n</head>')
+    html = html.replace('</head>', f'<meta name="watchlist-native-release" content="106">\n<meta name="watchlist-native-source-sha256" content="{source_digest}">\n</head>')
     path.write_bytes(html.encode('utf-8'))
     return {name: sha256((folder / name).read_bytes()).hexdigest() for name in ASSETS}
 
