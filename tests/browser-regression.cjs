@@ -4024,7 +4024,9 @@ async function main() {
         await page.goto(pwaOrigin+'/?fixture=rc#home-send/'+'A'.repeat(43));
         await page.locator('#homeInvitePhoneApprove').waitFor();
         assert.equal(new URL(page.url()).hash,'#home');
-        await page.waitForFunction(marker=>navigator.serviceWorker.controller?.scriptURL.includes(marker),BUILD_MARKER);
+        // An automatic update may fetch the new worker at the old registration URL.
+        await page.waitForFunction(async marker=>navigator.serviceWorker.controller&&
+          (await caches.keys()).includes('watchlist-'+marker),BUILD_MARKER);
         await page.evaluate(async()=>{
           for(let probe=0;probe<50;probe++){
             if((await caches.keys()).filter(key=>key.startsWith('watchlist-')).length===1)return;
