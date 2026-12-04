@@ -24,3 +24,11 @@ Loopback is suitable for the PC laboratory only. For TV, use an explicitly selec
 ## Staging provenance
 
 The web archive and native bundle use the same source commit and marker `beta109-staging-cinema-platform-2`. They preserve the staging storage namespace and the package ID. Web includes the staging worker. Android packages the same application source and strips worker registration. The publicly hosted staging generation is separate. Publish from a dedicated staging checkout only after the hosted Auth and playback gates. Keep production and the main application branch unchanged.
+
+## Physical and upgrade evidence
+
+Xiaomi updated from 108201 to 109001 for acceptance and then to 109002 after correcting the selection for a Continue Watching entry without a library item. The final package kept the installed signer, package ID and original installation time. ADB screenshots verified Home focus, the preview action, My List, Search, Profile, the provider centre and the transfer controls. Provider settings and playback progress on that device were not written by this acceptance.
+
+The public Beta 80 staging HTML, worker and fixed asset set were loaded in a disposable Chromium origin. Upgrading to the prepared Beta 109 assets replaced the old staging cache, retained the fixture library and left the simulated production keys and cache separate. An offline reload opened the Beta 109 shell. The public deployment was not changed by this test.
+
+The downloadable web and APK artifacts have matching source metadata at `6b56344300dab3b0ff385ed389b9a900207ccc72`. The final APK SHA-256 is `f91fdf8c62adde5447662109934e3987ebac6c939bd2544e9d044e25b2005cda`.
