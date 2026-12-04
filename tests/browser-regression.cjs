@@ -1026,9 +1026,9 @@ async function main() {
     await run('Torrent connection file requires explicit activation, probes and disconnects without touching TorrServer',async()=>{
       const app=await playerApp(),{page}=app;
       try{
-        const endpoint='https://catalog.example.test/torznab/v1/catalog.json';
+        const endpoint='https://catalog.example.org/torznab/v1/catalog.json';
         let checks=0;
-        await page.route('https://catalog.example.test/**',async route=>{
+        await page.route('https://catalog.example.org/**',async route=>{
           checks++;
           assert.equal(new URL(route.request().url()).pathname,'/torznab/v1/health.json');
           await route.fulfill({json:{version:1,entries:[],diagnostics:[{id:'open',status:'ready',movie:true}]}});
