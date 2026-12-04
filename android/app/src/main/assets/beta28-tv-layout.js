@@ -73,7 +73,7 @@ html[data-watchlist-native-tv="true"].wl28-tv{--wl28-head:48px}
 html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .wl28-tv body:not(.player-active) .app{width:100%;max-width:100%;box-sizing:border-box;padding:calc(var(--wl28-head) + 10px) 14px 20px!important}
 .wl28-tv body:not(.player-active)>.desktop-side{padding:10px 6px;gap:6px}
-.wl28-tv .desktop-side button{font-size:16px;min-height:40px;padding:7px 5px}
+.wl28-tv .desktop-side button{font-size:16px;min-height:40px;padding:7px 5px;background:transparent;color:var(--text)}
 .wl28-tv .top-tools button{min-width:36px;min-height:36px}
 .wl28-tv #view-home.active{display:flex;flex-direction:column;gap:10px}
 .wl28-tv #view-home>.hero{order:0;margin:0;padding:4px 0;min-height:0;gap:8px}
@@ -126,7 +126,8 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .wl28-tv #continueCarousel .continue-card>.poster{height:auto;min-height:0;aspect-ratio:5/6;max-height:34vh;background-position:center 25%}
 .wl28-tv #continueCarousel .card-info{padding:0;min-width:0;overflow-wrap:anywhere}
 .wl28-tv #continueCarousel .continue-open:not(.poster),.wl28-tv #continueCarousel .continue-menu,.wl28-tv #continueCarousel .continue-quick{min-height:34px;margin:0;padding:4px 6px;white-space:normal}
-.wl28-tv #continueCarousel .continue-open:not(.poster){text-align:left;overflow-wrap:anywhere}
+.wl28-tv #continueCarousel .continue-open:not(.poster){text-align:left;overflow-wrap:anywhere;background:transparent;color:var(--text);border:0;width:100%}
+.wl28-tv #continueCarousel .poster-title{display:none}
 .wl28-tv #continueCarousel .continue-reset,.wl28-tv #continueCarousel .continue-quick,.wl28-tv #continueCarousel .continue-time{display:none}
 .wl28-tv #continueCarousel .continue-menu{justify-self:end;min-width:40px}
 .wl28-tv #view-home>.hero .hero-count,.wl28-tv #view-home #heroCount,.wl28-tv #view-home>#homeStats{display:none}
