@@ -1,5 +1,16 @@
 # Agent handoff
 
+## Beta 105 continuation
+
+Branch `codex/beta105-complete-playback` starts at Beta 104
+`43c09a2a56fe323739c11717865d92b1d049880c`. Read
+[the playback acceptance matrix](BETA105-COMPLETE-PLAYBACK.md) before repeating
+a device run. The old TorrServer fixture seeded only the first reader;
+the new fixture redials after it disconnects and verifies two distinct files.
+The remaining provider integrations require real isolated servers, trusted
+TLS and licensed fixtures. Keep them separate from hosted staging artwork
+and physical Xiaomi TV acceptance.
+
 ## Beta 104 continuation
 
 The cumulative candidate is on `codex/beta103-cinema-providers` in the permanent
