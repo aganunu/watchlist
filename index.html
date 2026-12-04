@@ -1870,8 +1870,11 @@ function closeModal(options={}){
     if(history.state?.watchlistRoute===appRouteHash('profile',{section:profileSection})&&history.state?.parentRoute==='#profile')history.back();
     else{showView('profile',{restore:true,scrollTop:false,route:false});writeAppRoute('#profile',{replace:true})}
   }
+  const focusAtClose=document.activeElement;
   requestAnimationFrame(()=>{
     if(revision!==modalRevision||!returnFocus||!$('#modalBg').classList.contains('hidden'))return;
+    const active=document.activeElement;
+    if(active!==focusAtClose&&isTvFocusable(active))return;
     const {trigger,root,descriptor}=returnFocus;
     if(focusTvElement(trigger)||!root?.isConnected)return;
     const replacement=findTvFocusDescriptor(root,descriptor);

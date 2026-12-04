@@ -654,9 +654,15 @@ async function main() {
         assert.match(await shelf.locator('p').innerText(),/Фильмы · 1/);
         await page.locator('#b35HomeSources').press('Enter');
         await page.getByRole('button',{name:/Домашний каталог · 2 действующих ссылок из 3/}).waitFor();
-        await page.locator('#modalBack').press('Enter');
+        assert.equal(await page.evaluate(async()=>{
+          $('#modalBack').click();
+          const poster=$('#b35CatalogueShelf .detail-poster');
+          poster.focus();
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          return document.activeElement===poster;
+        }),true);
         assert.equal(await page.locator('#modalBg').isVisible(),false);
-        await shelf.locator('.detail-poster').first().press('Enter');
+        await page.keyboard.press('Enter');
         await page.locator('#b35DetailCatalogue').waitFor();
         assert.equal(await page.locator('#detailPlay').evaluate(button=>!!(button.compareDocumentPosition(document.querySelector('.detail-page-overview'))&Node.DOCUMENT_POSITION_FOLLOWING)),true);
         await page.locator('#detailBack').press('Enter');
