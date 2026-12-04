@@ -22,17 +22,22 @@ from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path)
 parser.add_argument("clip", type=Path)
+parser.add_argument("--second-clip", type=Path, help="Register a two-episode synthetic torrent")
 parser.add_argument("--ready-file", type=Path)
 parser.add_argument("--hold-seconds", type=int, default=0, choices=range(301), metavar="0..300")
 args = parser.parse_args()
 binary = args.binary.resolve(strict=True)
 clip = args.clip.resolve(strict=True)
-if not clip.is_file() or clip.stat().st_size > 32 * 1024 * 1024:
-    parser.error("Use a synthetic MP4 up to 32 MiB")
+clips=[clip]+([args.second_clip.resolve(strict=True)] if args.second_clip else [])
+if not all(file.is_file() and file.stat().st_size>=12288 for file in clips):
+    parser.error("Use synthetic MP4 files of at least 12288 bytes")
+if sum(file.stat().st_size for file in clips)>32*1024*1024:
+    parser.error("Synthetic clips must total at most 32 MiB")
 if args.ready_file and args.ready_file.exists():
     parser.error("Use a fresh ready-file path")
 piece_length=16384
-media=clip.read_bytes()
+files=[file.read_bytes() for file in clips]
+media=b"".join(files)
 chunks=[media[i:i+piece_length] for i in range(0,len(media),piece_length)]
 observed={'announces':0,'handshakes':0,'blocks':0}
 peer_id=b'-WL0001-'+os.urandom(12)
@@ -41,7 +46,13 @@ def enc(x):
     if isinstance(x,bytes):return str(len(x)).encode()+b':'+x
     if isinstance(x,list):return b'l'+b''.join(map(enc,x))+b'e'
     return b'd'+b''.join(enc(k)+enc(x[k]) for k in sorted(x))+b'e'
-info={b'name':b'synthetic.mp4',b'piece length':piece_length,b'pieces':b''.join(hashlib.sha1(x).digest() for x in chunks),b'length':len(media),b'private':1}
+names=['Synthetic.S01E01.mp4','Synthetic.S01E02.mp4'] if args.second_clip else ['synthetic.mp4']
+info={b'name':b'synthetic-series' if args.second_clip else b'synthetic.mp4',
+      b'piece length':piece_length,b'pieces':b''.join(hashlib.sha1(x).digest() for x in chunks),b'private':1}
+if args.second_clip:
+    info[b'files']=[{b'length':len(payload),b'path':[name.encode()]} for name,payload in zip(names,files)]
+else:
+    info[b'length']=len(media)
 hash_bytes=hashlib.sha1(enc(info)).digest()
 digest=hash_bytes.hex()
 def recv(s,n):
@@ -95,13 +106,17 @@ def smoke_seed(host,port):
         assert piece[:9]==struct.pack('!BII',7,0,0) and piece[9:]==media[:4096]
     print('PASS independent BitTorrent peer received exact 4096 synthetic bytes',flush=True)
 
-def dial_torr(port):
-    try:
-        with socket.create_connection(('127.0.0.1',port),3,source_address=('127.0.0.2',0)) as conn:
-            observed['dial_connected']=True
-            seed(conn,True)
-    except OSError as err:
-        observed['dial_error']=type(err).__name__
+def dial_torr(port,stop):
+    # MatriX can close the peer when the last HTTP reader leaves. The same
+    # fixture must seed the next reader as well, including seeks and Back.
+    while not stop.is_set():
+        try:
+            with socket.create_connection(('127.0.0.1',port),3,source_address=('127.0.0.2',0)) as conn:
+                observed['dial_connected']=True
+                seed(conn,True)
+        except OSError as err:
+            observed['dial_error']=type(err).__name__
+        stop.wait(0.5)
 
 class PeerServer(socketserver.ThreadingTCPServer):
     daemon_threads=True
@@ -161,6 +176,7 @@ with tempfile.TemporaryDirectory(prefix='watchlist35-torrserver-') as tmp:
         return urllib.request.urlopen(req,timeout=timeout)
     with (root/'server.log').open('wb') as log:
         proc=subprocess.Popen([str(binary),'--ip','127.0.0.1','--port',str(port),'--torrentaddr',f'127.0.0.1:{peer_port}','--path',str(db)],env=proxy,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        stop=threading.Event()
         try:
             for i in range(30):
                 try:
@@ -177,19 +193,41 @@ with tempfile.TemporaryDirectory(prefix='watchlist35-torrserver-') as tmp:
                 if item:break
                 time.sleep(.5)
             if not item:raise RuntimeError('No real file metadata '+str(observed))
-            fid=item['file_stats'][0]['id'];print('PASS controlled torrent file',fid,'peers',observed,flush=True)
-            url=f'/stream/synthetic.mp4?link={digest}&index={fid}&play'
-            threading.Thread(target=dial_torr,args=(peer_port,),daemon=True).start()
+            indices={Path(row['path']).name:row['id'] for row in item['file_stats']}
+            assert set(indices)==set(names),tuple(indices)
+            fid=indices[names[0]]
+            first=files[0]
+            print('PASS controlled torrent file',fid,'peers',observed,flush=True)
+            url=f'/stream/{names[0]}?link={digest}&index={fid}&play'
+            threading.Thread(target=dial_torr,args=(peer_port,stop),daemon=True).start()
             with call(url,timeout=18,headers={'Range':'bytes=8192-12287'}) as r:
                 body=r.read()
-                assert r.status==206 and body==media[8192:12288],(r.status,len(body))
+                assert r.status==206 and body==first[8192:12288],(r.status,len(body))
                 print('PASS genuine TorrServer HTTP 206 matched 4096 bytes',observed,flush=True)
+            for begin,end in ((0,127),(len(first)-1,len(first)-1)):
+                with call(url,timeout=18,headers={'Range':f'bytes={begin}-{end}'}) as r:
+                    assert r.status==206 and r.read()==first[begin:end+1]
+            print('PASS new readers received the first and last byte ranges',flush=True)
+            for start in (len(first),len(first)+1):
+                try:
+                    with call(url,headers={'Range':f'bytes={start}-'}) as response:
+                        raise AssertionError(f'Unexpected HTTP {response.status} at offset {start}')
+                except urllib.error.HTTPError as error:
+                    with error:
+                        assert error.code==416 and error.headers.get('Content-Range')==f'bytes */{len(first)}'
+            print('PASS TorrServer 416 at EOF and beyond, with the advertised resource size',flush=True)
+            if args.second_clip:
+                second_url=f'/stream/{names[1]}?link={digest}&index={indices[names[1]]}&play'
+                with call(second_url,timeout=18,headers={'Range':'bytes=8192-12287'}) as r:
+                    assert r.status==206 and r.read()==files[1][8192:12288]
+                print('PASS exact second episode index returns its distinct bytes',flush=True)
             if args.ready_file:
                 with args.ready_file.open("x", encoding="utf-8") as ready:
-                    json.dump({"port":port,"hash":digest,"fileId":fid,"sizeBytes":len(media)},ready)
+                    json.dump({"port":port,"hash":digest,"fileId":fid,"sizeBytes":len(first),"files":indices},ready)
             if args.hold_seconds:
                 time.sleep(args.hold_seconds)
         finally:
+            stop.set()
             proc.terminate();proc.wait(timeout=10)
             print('Observed',observed,flush=True)
             lines=(root/'server.log').read_text(encoding='utf-8',errors='replace').splitlines()
