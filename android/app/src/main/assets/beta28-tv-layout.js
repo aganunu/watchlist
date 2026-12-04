@@ -7,7 +7,7 @@
   const rail=document.querySelector('.desktop-side'), header=document.querySelector('.top'), tools=document.querySelector('.top-tools');
   if (!rail || !header || !tools || typeof tvDirectionalCandidate!=='function' || typeof tvCarouselNeighbor!=='function' || typeof isTvEditable!=='function') return 'unsupported TV layout';
   const root=document.documentElement;
-  root.classList.add('wl28-tv');const versionLabel=document.querySelector('.top .brand .title');if(versionLabel)versionLabel.textContent='Watchlist 108 · STAGING';
+  root.classList.add('wl28-tv');const versionLabel=document.querySelector('.top .brand .title');if(versionLabel)versionLabel.textContent='Watchlist 108.2 · STAGING';
   const style=document.createElement('style'); style.id='watchlist28-style';
   style.textContent=`
   html.wl28-tv{--wl28-rail:clamp(120px,13vw,190px);--wl28-head:58px;scroll-padding-top:calc(var(--wl28-head) + 10px);scroll-padding-bottom:16px;scroll-behavior:auto!important}
@@ -192,6 +192,20 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .wl28-tv #modal.tv-source-screen{scroll-padding-block:12px!important}
 .wl28-tv #modal.tv-source-screen .b18-source-tabs{position:static!important;z-index:auto!important}
 .wl28-tv #modal.tv-source-screen .b18-source-pane,.wl28-tv #modal.tv-source-screen .b18-source-pane button{scroll-margin-top:12px}
+`;
+  style.textContent+=`
+/* Readable shelf metadata and compact configuration on a remote-controlled screen. */
+.wl28-tv #b16Shelves .carousel{grid-auto-columns:clamp(128px,13.4vw,202px);gap:12px}
+.wl28-tv #b16Shelves .media-card>.poster{max-height:43vh}
+.wl28-tv #b16Shelves .media-card.continue-card>.poster{aspect-ratio:4/5;max-height:34vh}
+.wl28-tv #b16Shelves .media-card>.poster:not([style*="background-image"]){background:linear-gradient(145deg,#293747,#182028 60%,#12191f)}
+.wl28-tv #b16Shelves .media-card:focus-within{outline:3px solid #ffdb66;outline-offset:-3px}
+.wl28-tv #b16Shelves .card-info :is(b,.detail-title){font-size:clamp(14px,1.35vw,19px)}
+.wl28-tv #modal.tv-source-screen .b18-source-card{min-height:44px;text-align:left;overflow-wrap:anywhere}
+.wl28-tv #modal .b24-center-rows{gap:6px;margin-block:6px}
+.wl28-tv #modal .b24-center-row{gap:6px;margin-block:2px;padding:8px}
+.wl28-tv #modal .b24-center-row button{min-height:40px}
+@media (max-height:540px){.wl28-tv #b16Shelves .carousel{grid-auto-columns:clamp(106px,12.6vw,146px)}}
 `;
   document.head.append(style);
   const heading=document.querySelector('#view-home>.hero h1');if(heading)heading.textContent='Главная';
