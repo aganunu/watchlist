@@ -1173,6 +1173,12 @@ async function main() {
           {id:1,path:'Show/S01E02.mp4',length:1300000},{id:2,path:'Show/S01E01.mp4',length:1400000}
         ]}];
         const calls=await b25Mock(page,rows);
+        await page.route('http://127.0.0.1:8090/stream/**',route=>{
+          const request=new URL(route.request().url());
+          assert.equal(request.searchParams.get('index'),'2');
+          assert.ok(request.searchParams.has('preload'));
+          return route.fulfill({headers:{'access-control-allow-origin':'*'},contentType:'text/plain',body:'ok'});
+        });
         await page.evaluate(()=>{
           document.documentElement.dataset.watchlistNativeTv='true';
           b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
@@ -1183,7 +1189,7 @@ async function main() {
         await opener.focus();await page.keyboard.press('Enter');
         await page.locator('#b104TorrentFiles button').first().waitFor();
         await page.keyboard.press('Escape');
-        await page.waitForFunction(()=>document.activeElement.textContent.includes('Synthetic episodes'));
+        await page.waitForFunction(()=>document.activeElement.matches('.b25-rows button')&&document.activeElement.textContent.includes('Synthetic episodes'));
         assert.equal(await opener.evaluate(el=>el===document.activeElement),true);
         await page.keyboard.press('Enter');
         const file=page.locator('#b104TorrentFiles button').filter({hasText:'S01E01.mp4'});

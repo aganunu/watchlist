@@ -7113,7 +7113,18 @@ function b25Ref(target,server,rows,torrent,file,gst,audio=null){
   b25Refs.set(ref,{source,server,owner:b25Owner(),key,rows,torrent,file,gst,audio});return ref;
 }
 function b25Resolve(ref,target){const v=b25Refs.get(ref);if(!v||v.key!==playbackProgressKey(target)||v.server!==b25Server()||v.owner!==b25Owner())throw new PlaybackSourceUnavailable('Подключение TorrServer изменилось. Выберите источник заново.');return playbackSourceResolvers.get('user-url')(v.source)}
-function b25Watch(root,alive,stop){const modal=root.closest('#modalBg');let inactive=false;const o=new MutationObserver(()=>{if(!root.isConnected||modal?.classList.contains('hidden')){o.disconnect();stop();return}if(!alive()){if(!inactive){inactive=true;stop()}}else inactive=false});o.observe(document.body,{childList:true,subtree:true});if(modal)o.observe(modal,{attributes:true,attributeFilter:['class']});return o}
+function b25Watch(root,alive,stop,{suspend}={}){
+  const modal=root.closest('#modalBg');let inactive=false;
+  const observer=new MutationObserver(()=>{
+    const stacked=suspend&&!root.isConnected&&modalFrames.some(frame=>frame.nodes.contains(root));
+    if(stacked){if(!inactive){inactive=true;suspend()}return}
+    if(!root.isConnected||modal?.classList.contains('hidden')){observer.disconnect();stop();return}
+    if(!alive()){if(!inactive){inactive=true;stop()}}else inactive=false;
+  });
+  observer.observe(document.body,{childList:true,subtree:true});
+  if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
+  return observer;
+}
 'use strict';
 // Deadline policy: no fabricated percentages; monotonic clock, bounded wait.
 const B251Cinema=(()=>{
@@ -7267,7 +7278,7 @@ function openTorrentFileChoice(target,torrent,files,{server,gst,backFn}){
 function b25MountTorrent(target,pane,backFn){
   pane.innerHTML=`<legend>Торренты</legend><p class="b16-muted">Выберите разрешённую раздачу и видеофайл для текущей позиции. Watchlist не ищет и не загружает раздачи без вашего действия.</p><div class="b25-actions"><button type="button" class="small-btn b25-refresh">Обновить список</button><button type="button" class="small-btn b25-settings">Настройки TorrServer</button></div><p class="b25-status" role="status"></p><label>Фильтр локальных раздач<input type="search" class="b25-filter" autocomplete="off" placeholder="Название раздачи или файла"></label><div class="b25-rows"></div><details class="b25-add-panel"><summary>Добавить свою раздачу</summary><label>Magnet-ссылка<input type="text" class="b25-magnet" autocomplete="off" spellcheck="false" placeholder="magnet:?xt=urn:btih:…"></label><button type="button" class="small-btn b25-add">Добавить в TorrServer</button></details><button type="button" class="small-btn b25-open-add" hidden>Добавить открытый Big Buck Bunny</button>`;
   const q=s=>pane.querySelector(s),status=q('.b25-status'),root=q('.b25-rows'),refresh=q('.b25-refresh'),filter=q('.b25-filter'),magnet=q('.b25-magnet'),add=q('.b25-add'),openAdd=q('.b25-open-add');const owner=b25Owner();let ctl=null,rows=[],diag=null,server='',catalog=null,pollCtl=null;
-  const alive=()=>pane.isConnected&&!pane.hidden&&!pane.closest('#modalBg')?.classList.contains('hidden')&&b25Owner()===owner;const stop=()=>{catalog?.stop();pollCtl?.abort();pollCtl=null;ctl?.abort();ctl=null;rows=[];diag=null;server='';root.replaceChildren();magnet.value='';refresh.disabled=add.disabled=openAdd.disabled=false};b25Watch(pane,alive,stop);
+  const alive=()=>pane.isConnected&&!pane.hidden&&!pane.closest('#modalBg')?.classList.contains('hidden')&&b25Owner()===owner;const suspend=()=>{catalog?.stop();pollCtl?.abort();pollCtl=null;ctl?.abort();ctl=null;refresh.disabled=add.disabled=openAdd.disabled=false};const stop=()=>{suspend();rows=[];diag=null;server='';root.replaceChildren();magnet.value=''};b25Watch(pane,alive,stop,{suspend});
   const current=req=>alive()&&ctl===req&&!req.signal.aborted&&server===b25Server();
   function draw(){root.replaceChildren();if(!alive()||!diag||server!==b25Server())return;const query=filter.value.trim().toLowerCase();const found=rows.filter(t=>!query||[t.title,...t.files.map(f=>f.name)].some(v=>v.toLowerCase().includes(query)));const ordered=[...found].sort((a,b)=>Number(b.files.some(f=>B25Torr.exactOpen(target,b,f)))-Number(a.files.some(f=>B25Torr.exactOpen(target,a,f))));let count=0;
     for(const t of ordered){
