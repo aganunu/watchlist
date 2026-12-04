@@ -3687,6 +3687,11 @@ window.watchlistNativeJournalOwner=nativePlaybackOwner;
 window.watchlistNativeApplyCheckpoints=rows=>{
   const owner=nativePlaybackOwner(),acks=[];
   if(!owner||!Array.isArray(rows))return acks;
+  const detail=currentView==='detail'&&!tvfixModalOpen()?activeDetailDescriptor:null;
+  const visibleLibrary=detail?.kind==='library'?byId(detail.id):null;
+  const visibleRef=visibleLibrary?tmdbReferenceFor(visibleLibrary):null;
+  const detailTmdb=visibleRef?`tmdb:${visibleRef.type}:${visibleRef.id}`:detail?.kind==='tmdb'?`tmdb:${detail.mediaType}:${detail.tmdbId}`:null;
+  let refreshDetail=false;
   for(const row of rows.slice(0,48)){
     if(row?.owner!==owner||owner!==nativePlaybackOwner()||!/^[0-9a-f]{32}$/.test(row.session)||!Number.isSafeInteger(row.revision)||row.revision<1)continue;
     const {recordedAt,positionMs,durationMs}=row;
@@ -3711,11 +3716,15 @@ window.watchlistNativeApplyCheckpoints=rows=>{
       const tmdb=target.tmdbId&&addDetailsCache.get(tmdbDetailsCacheKey(target.mediaType,target.tmdbId));
       Object.assign(target,{title:item?.title||previous?.title||tmdb?.title||tmdb?.name||(target.kind==='episode'?'Сериал':'Фильм'),
         poster:item?posterOf(item):previous?.poster||'',year:item?.year||previous?.year||'',episodeTitle:previous?.episodeTitle||''});
-      try{storePlaybackCheckpoint({key,target},{currentTime,duration},{ended:row.ended===true,
-        recordedAt,allowSmall:row.deliberate===true})}catch(_){state=previousState;continue}
+      try{
+        const saved=storePlaybackCheckpoint({key,target},{currentTime,duration},{ended:row.ended===true,
+          recordedAt,allowSmall:row.deliberate===true});
+        if(saved&&detail&&(detail.kind==='library'&&target.libraryId===detail.id||id===detailTmdb))refreshDetail=true;
+      }catch(_){state=previousState;continue}
     }
     acks.push({session:row.session,revision:row.revision});
   }
+  if(refreshDetail&&currentView==='detail'&&activeDetailDescriptor===detail&&!tvfixModalOpen())renderActiveDetail({preserveInteraction:true});
   return acks;
 };
 async function offerNativePlayback(source,target,attempt,options){

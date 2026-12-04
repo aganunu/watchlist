@@ -1479,6 +1479,23 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('a native journal update refreshes the returned detail resume time and keeps focus',async()=>{
+      const app=await playerApp();
+      try{
+        await app.page.evaluate(async()=>{
+          await openDetailPage({kind:'tmdb',mediaType:'movie',tmdbId:'10378',b65Local:true});
+        });
+        await app.page.locator('#detailBack').focus();
+        await app.page.evaluate(()=>{
+          const target={...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:10378};
+          watchlistNativeApplyCheckpoints([{owner:'local',session:'b'.repeat(32),revision:1,target,
+            recordedAt:Date.now(),positionMs:43000,durationMs:120000}]);
+        });
+        assert.match(await app.page.locator('#detailPlay').innerText(),/Продолжить.*0:43/);
+        await app.page.waitForFunction(()=>document.activeElement.id==='detailBack');
+      }finally{await app.close()}
+    });
+
     await run('native handoff uses the same resume, completed event and owner-safe progress state',async()=>{
       const app=await playerApp();
       try{
