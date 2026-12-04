@@ -1,5 +1,7 @@
 # Agent handoff
 
+Beta 106 Provider Catalogues and TV is the current local staging candidate. See [the acceptance matrix](BETA106-PROVIDER-CATALOGS.md) for the Xiaomi results, test evidence and next gates.
+
 ## Beta 105 continuation
 
 Branch `codex/beta105-complete-playback` starts at Beta 104

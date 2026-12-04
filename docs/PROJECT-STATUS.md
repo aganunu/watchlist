@@ -2,7 +2,9 @@
 
 ## Current local integration
 
-Beta 105 Complete Playback is the current local candidate. See [the playback acceptance notes](BETA105-COMPLETE-PLAYBACK.md) and [the handoff](AGENT-HANDOFF.md). Published staging remains the separately verified Beta 80 build.
+Beta 106 Provider Catalogues and TV is the current local staging candidate. See [the acceptance matrix](BETA106-PROVIDER-CATALOGS.md) for the Xiaomi results, test evidence and next gates.
+
+Beta 105 Complete Playback is the previous local candidate. See [the playback acceptance notes](BETA105-COMPLETE-PLAYBACK.md) and [the handoff](AGENT-HANDOFF.md). Published staging remains the separately verified Beta 80 build.
 
 Beta 31 is stacked on Beta 30 (#44). It adds an Android staging updater, format-aware Media3 settings, episode navigation through the existing queue/source workflow and local journal reset protection.
 
