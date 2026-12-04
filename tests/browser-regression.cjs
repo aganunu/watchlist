@@ -1312,9 +1312,9 @@ async function main() {
       const app=await playerApp(),{page}=app;
       try{
         await page.evaluate(()=>{localStorage.removeItem(TOKEN_KEY);b16Save(B34_PROVIDER_PREF,{auto:true});showView('search',{explicit:true})});
-        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),7);
+        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),8);
         await page.locator('#b106FreeRights').selectOption('domain');
-        assert.equal(await page.locator('[data-b65-film]').count(),2);
+        assert.equal(await page.locator('[data-b65-film]').count(),3);
         await page.locator('#b106FreeQuery').fill('Voyage 1902');
         assert.equal(await page.locator('[data-b65-film]').count(),1);
         assert.equal(await page.locator('[data-b65-film]').getAttribute('data-b65-film'),'775');

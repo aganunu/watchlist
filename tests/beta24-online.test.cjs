@@ -147,3 +147,11 @@ test('seek previews only accept bounded PNG atlases on the selected media origin
     {...preview,columns:21},{...preview,width:501,columns:5},{...preview,count:5},{...preview,interval:0}])
     assert.equal(B.row({...src,seekPreview:bad},'fixture').seekPreview,undefined);
 });
+
+test('verified CC0 version of Nosferatu advertises its real 240p VP9 and Opus',()=>{
+  const [film]=B.openFilms({kind:'movie',mediaType:'movie',tmdbId:653});
+  assert.equal(film.quality,'240p');
+  assert.equal(film.technical.width,322);
+  assert.equal(film.technical.audioCodec,'Opus');
+  assert.match(film.attribution,/CC0.*Wikimedia Commons/);
+});

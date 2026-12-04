@@ -1423,7 +1423,8 @@ function b65OpenFilmList(){
     {id:593048,title:'Spring',original_title:'Spring',year:2019,aliases:['весна'],description:'Открытый короткометражный фильм Blender Foundation.',license:'CC BY 4.0'},
     {id:358332,title:'Cosmos Laundromat',original_title:'Cosmos Laundromat',year:2015,aliases:['космическая прачечная'],description:'Открытый анимационный фильм Blender Foundation.',license:'CC BY-SA 3.0'},
     {id:775,title:'Путешествие на Луну',original_title:'Le Voyage dans la Lune',year:1902,aliases:['A Trip to the Moon'],description:'Немая фантастика Жоржа Мельеса о путешествии группы астрономов на Луну.',license:'Общественное достояние'},
-    {id:234,title:'Кабинет доктора Калигари',original_title:'Das Cabinet des Dr. Caligari',year:1920,aliases:['The Cabinet of Dr. Caligari'],description:'Немой фильм Роберта Вине с немецкими интертитрами.',license:'Общественное достояние'}
+    {id:234,title:'Кабинет доктора Калигари',original_title:'Das Cabinet des Dr. Caligari',year:1920,aliases:['The Cabinet of Dr. Caligari'],description:'Немой фильм Роберта Вине с немецкими интертитрами.',license:'Общественное достояние'},
+    {id:653,title:'Носферату. Симфония ужаса',original_title:'Nosferatu, eine Symphonie des Grauens',year:1922,aliases:['Nosferatu','Мурнау'],description:'Немой фильм Фридриха Вильгельма Мурнау. Доступна версия с французскими интертитрами.',license:'CC0 1.0'}
   ];
 }
 function b65OpenFilmDetails(media,id){
@@ -1473,7 +1474,7 @@ function b65OpenFilmPicker(origin='b65OpenFilmPicker',back=closeModal){
   function filter(){
     const words=b65Fold(query.value).split(' ').filter(Boolean);
     const rows=b65OpenFilmList().filter(film=>{
-      const domain=film.license==='Общественное достояние';
+      const domain=film.license==='Общественное достояние'||film.license==='CC0 1.0';
       return (!rights.value||domain===(rights.value==='domain'))&&words.every(word=>
         [film.title,film.original_title,film.year,...film.aliases].some(value=>b65Fold(value).includes(word)));
     });
@@ -6424,15 +6425,17 @@ function b100OpenRows(id){
     };
     const publicFilms={
       775:['6/6d/Le_Voyage_dans_la_Lune_%281902%29.webm','Путешествие на Луну','Жорж Мельес','Le_Voyage_dans_la_Lune_(1902).webm'],
-      234:['8/88/The_Cabinet_of_Dr._Caligari_%281920%29.webm','Кабинет доктора Калигари','Роберт Вине','The_Cabinet_of_Dr._Caligari_(1920).webm']
+      234:['8/88/The_Cabinet_of_Dr._Caligari_%281920%29.webm','Кабинет доктора Калигари','Роберт Вине','The_Cabinet_of_Dr._Caligari_(1920).webm'],
+      653:['9/9c/Nosferatu_le_vampire-Film_Murnau_1922.webm','Носферату. Симфония ужаса','Фридрих Вильгельм Мурнау',
+        'Nosferatu_le_vampire-Film_Murnau_1922.webm',240,322,'CC0 1.0',{audioCodec:'Opus',audioChannels:2}]
     };
     const publicFilm=publicFilms[id.tmdbId];
     if(publicFilm){
-      const [path,title,author,page]=publicFilm,file=path.split('/').pop();
-      const url='https://upload.wikimedia.org/wikipedia/commons/transcoded/'+path+'/'+file+'.480p.vp9.webm';
-      return [row({url,format:'webm',quality:'480p',audio:'Немое кино',label:title,
-        technical:{width:640,height:480,videoCodec:'VP9'},
-        attribution:`Общественное достояние · ${author} · Wikimedia Commons https://commons.wikimedia.org/wiki/File:${page}`},'Wikimedia Commons')];
+      const [path,title,author,page,height=480,width=640,rights='Общественное достояние',audioTechnical={}]=publicFilm,file=path.split('/').pop();
+      const url=`https://upload.wikimedia.org/wikipedia/commons/transcoded/${path}/${file}.${height}p.vp9.webm`;
+      return [row({url,format:'webm',quality:`${height}p`,audio:'Немое кино',label:title,
+        technical:{width,height,videoCodec:'VP9',...audioTechnical},
+        attribution:`${rights} · ${author} · Wikimedia Commons https://commons.wikimedia.org/wiki/File:${page}`},'Wikimedia Commons')];
     }
     const film=films[id.tmdbId];if(!film)return b100OpenRows(id.tmdbId).map(raw=>row(raw,'Blender Open Movie')).filter(Boolean);
     const [path,title,year,audio]=film,file=path.split('/').pop();
