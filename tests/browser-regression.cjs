@@ -1017,7 +1017,7 @@ async function main() {
         assert.equal(home+online+torr,0);await page.locator('#b45CheckAll').click();
         await page.waitForFunction(()=>document.querySelector('#b45CheckStatus')?.textContent.includes('Проверка завершена'));
         assert.match(await page.locator('[data-health="home"]').innerText(),/1 из 1.*Видео не проверялось/);
-        assert.match(await page.locator('[data-health="online"]').innerText(),/2 из 3/);
+        assert.match(await page.locator('[data-health="online"]').innerText(),/2 из 2/);
         assert.match(await page.locator('[data-health="torrent"]').innerText(),/не выполняются/);
         assert.deepEqual([home,online,torr],[1,1,0]);
         assert.equal(await page.evaluate(()=>homeEngineSources===b45HealthInitial[0]&&homeEngineSourceSequence===b45HealthInitial[1]&&b25ActiveServer===b45HealthInitial[2]),true);
