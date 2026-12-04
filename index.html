@@ -1465,9 +1465,23 @@ function b65ShowLocalFilm(id,origin){
   openDetailPage({kind:'tmdb',mediaType:'movie',tmdbId:String(id),b65Local:true},{itemKey:'control:'+origin,triggerRole:'details'});
 }
 function b65OpenFilmPicker(origin='b65OpenFilmPicker',back=closeModal){
-  const rows=b65OpenFilmList();
-  openSubModal('Открытые фильмы',`<p class="b16-muted">Встроенные карточки фильмов под открытыми лицензиями и из общественного достояния. Для выбора карточки аккаунт и TMDB не нужны. Для сетевого видео нужен доступ к источнику.</p><div class="b24-center-rows">${rows.map(f=>`<button type="button" class="small-btn" data-b65-film="${f.id}">${esc(f.title)} · ${f.year}</button>`).join('')}</div>`,back);
-  for(const button of $$('#modal [data-b65-film]'))button.onclick=()=>b65ShowLocalFilm(Number(button.dataset.b65Film),origin);
+  openSubModal('Бесплатно смотреть',`<p class="b16-muted">Фильмы под открытыми лицензиями и из общественного достояния. Для воспроизведения нужен доступ к источнику.</p>
+    <label>Найти фильм<input id="b106FreeQuery" type="search" data-rc7-search="true" autocomplete="off"></label>
+    <label>Лицензия<select id="b106FreeRights"><option value="">Все</option><option value="open">Открытая лицензия</option><option value="domain">Общественное достояние</option></select></label>
+    <div id="b106FreeRows" class="b24-center-rows"></div>`,back);
+  const query=$('#b106FreeQuery'),rights=$('#b106FreeRights'),host=$('#b106FreeRows');
+  function filter(){
+    const words=b65Fold(query.value).split(' ').filter(Boolean);
+    const rows=b65OpenFilmList().filter(film=>{
+      const domain=film.license==='Общественное достояние';
+      return (!rights.value||domain===(rights.value==='domain'))&&words.every(word=>
+        [film.title,film.original_title,film.year,...film.aliases].some(value=>b65Fold(value).includes(word)));
+    });
+    host.innerHTML=rows.map(f=>`<button type="button" class="small-btn" data-b65-film="${f.id}">${esc(f.title)} · ${f.year} · ${esc(f.license||'CC BY 3.0')}</button>`).join('')||
+      '<p role="status">Фильмы не найдены.</p>';
+    for(const button of host.querySelectorAll('[data-b65-film]'))button.onclick=()=>b65ShowLocalFilm(Number(button.dataset.b65Film),origin);
+  }
+  query.oninput=rights.onchange=filter;filter();
 }
 function b65RenderSearchHelp(){
   const host=$('#b65SearchHelp'),open=$('#b65OpenFilmPicker');if(!host||!open)return;
@@ -2439,7 +2453,7 @@ function preparePlayerEpisodeNavigation(target,attempt){
     promise.then(episode=>{
       if(!episode||playerAttempt!==attempt||attempt.request!==playerRequestToken)return;
       attempt[direction+'Available']=true;
-      button.onclick=()=>openPlaybackSourceSetup(episode);button.classList.remove('hidden');controls.classList.remove('hidden');
+      button.onclick=()=>openAdjacentEpisodeSource(episode);button.classList.remove('hidden');controls.classList.remove('hidden');
     });
   }
 }
@@ -2470,7 +2484,7 @@ async function offerPlayerCompletion(target,request){
   prompt.innerHTML=`<b>${episode?'Серия завершена':'Просмотр завершён'}</b>${episode?`<span>${next?'Следующая: '+esc(playbackTargetLabel(next)):next===null?'Последняя серия завершена.':'Следующая серия пока недоступна.'}</span>`:''}${!episode||next?`<button type="button" class="small-btn gold" id="playerCompletionPrimary">${episode?'Следующая серия':'Смотреть сначала'}</button>`:''}<button type="button" class="small-btn" id="playerCompletionClose">${episode?'Закрыть':'Вернуться к фильму'}</button>`;
   $('#playerStage').append(prompt);
   const primary=prompt.querySelector('#playerCompletionPrimary');
-  if(primary)primary.onclick=()=>next?openPlaybackSourceSetup(next):startPlayer(target,activePlaybackSourceRef,{mode:'restart',autoplay:true});
+  if(primary)primary.onclick=()=>next?openAdjacentEpisodeSource(next):startPlayer(target,activePlaybackSourceRef,{mode:'restart',autoplay:true});
   prompt.querySelector('#playerCompletionClose').onclick=()=>{if(!episode){backFromPlayer();return}prompt.remove();activePlayerElement()?.focus({preventScroll:true})};
   if($('#modalBg').classList.contains('hidden'))(primary||prompt.querySelector('button')).focus({preventScroll:true});
   b23ScheduleNext(prompt,next,attempt,request);
@@ -3769,7 +3783,7 @@ async function offerNativePlayback(source,target,attempt,options){
           await offerNativeEpisodeCompletion(target,attempt,owner);
         }else{
           renderPlayerState('Выбор серии',playbackTargetLabel(next),'<button type="button" class="small-btn gold" id="playerAdjacentSource">Выбрать источник</button>');
-          const showSource=()=>openPlaybackSourceSetup(next);
+          const showSource=()=>openAdjacentEpisodeSource(next,sourceRef);
           $('#playerAdjacentSource').onclick=showSource;
           showSource();
         }
@@ -6410,7 +6424,10 @@ function b100OpenRows(id){
         throw Error('В статическом каталоге есть некорректная позиция.');
       const key=JSON.stringify(canonical);
       if(result.has(key))throw Error('Повтор идентификатора фильма или эпизода в статическом каталоге.');
-      result.set(key,{target:canonical,title:clean(entry.title,120),sources:entry.sources.map(value=>row(value,provider,0)).filter(Boolean)});
+      result.set(key,{target:canonical,title:clean(entry.title,120),originalTitle:clean(entry.originalTitle,120),
+        year:Number.isSafeInteger(entry.year)&&entry.year>=1870&&entry.year<=2200?entry.year:null,
+        imdbId:typeof entry.imdbId==='string'&&/^tt[0-9]{5,12}$/.test(entry.imdbId)?entry.imdbId:'',
+        sources:entry.sources.map(value=>row(value,provider,0)).filter(Boolean)});
     }
     return result;
   }
@@ -6578,7 +6595,10 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
     let limit=20;
     function drawResults(){
       const query=b65Fold(search.value);
-      const matches=entries.filter(entry=>b65Fold(entry.title||String(entry.target.tmdbId)).includes(query));
+      const matches=entries.filter(entry=>{
+        const values=[entry.title,entry.originalTitle,entry.year,entry.imdbId,String(entry.target.tmdbId)];
+        return query.split(' ').every(word=>values.some(value=>value&&b65Fold(value).includes(word)));
+      });
       rows.replaceChildren();
       for(const {target,title} of matches.slice(0,limit)){
         const button=document.createElement('button');button.type='button';button.className='small-btn';
@@ -7489,17 +7509,36 @@ function b25OpenSettings(backFn=()=>openTechPanel()){
   disconnect.onclick=()=>{stop();if(alive()){if(b25SaveProfiles({...b25Profiles(),[slot.value]:''})){showSlot();status.textContent='Сервер удалён.'}else status.textContent='Не удалось сохранить настройку.'}};
   connect.onclick=async()=>{if(!alive()||ctl)return;let server;const k=slot.value;try{server=B25Torr.base(input.value);if(B25Profiles.slot(server)!==k)throw Error('Адрес не соответствует выбранному типу сервера.');if(k!=='local'&&!consent.checked)throw Error('Подтвердите доверенный сервер.')}catch(e){status.textContent=e.message;return}const request=new AbortController();ctl=request;connect.disabled=true;status.textContent='Проверяю API…';try{const d=await B25Torr.diagnose(server,{signal:request.signal});if(!alive()||ctl!==request||request.signal.aborted)return;await B25Torr.list(server,{signal:request.signal});if(!alive()||ctl!==request||request.signal.aborted)return;if(!b25SaveProfiles({...b25Profiles(),[k]:server}))throw Error('Не удалось сохранить адрес.');status.textContent=`Подключён: ${d.version}. GStreamer: ${d.gst?d.gstVersion||'доступен':'не подтверждён'}.`;}catch(e){if(alive()&&ctl===request&&!request.signal.aborted)status.textContent='Не удалось подключиться. Проверьте TorrServer, доступ к сети и HTTPS.'}finally{if(ctl===request){ctl=null;connect.disabled=false}}};
 }
+function torrentFileMatchesEpisode(file,target){
+  if(target?.kind!=='episode')return false;
+  const matches=[...file.name.matchAll(/(?:^|[^a-z0-9])S([0-9]{1,2})E([0-9]{1,3})(?![0-9]|[ ._-]*E[0-9])/gi)];
+  return matches.length===1&&Number(matches[0][1])===target.seasonNumber&&Number(matches[0][2])===target.episodeNumber;
+}
+function openAdjacentEpisodeSource(target,ref=activePlaybackSourceRef){
+  const current=ref?.kind==='torrserver'?b25Refs.get(ref):null;
+  if(!current||current.owner!==b25Owner()||current.server!==b25Server()){
+    openPlaybackSourceSetup(target);return;
+  }
+  openPlaybackSourceSetup(target,{initialMode:'torrent',permitAuto:false});
+  const {torrent,file,server,gst}=current;
+  if(!torrent||torrent.files.length<2||!tvfixModalOpen())return;
+  const compatible=torrent.files.filter(candidate=>candidate.id!==file.id&&(candidate.ext!=='mkv'||gst));
+  const exact=B25Catalog.candidates(target,b25CatalogEntries(),[torrent],{gst}).filter(row=>row.ready&&row.fileId!==file.id);
+  const hinted=compatible.filter(candidate=>torrentFileMatchesEpisode(candidate,target));
+  if(exact.length===1||!exact.length&&hinted.length===1){
+    const files=torrent.files.slice(0,100);
+    const chosen=exact[0]?.fileId??hinted[0].id;
+    if(!files.some(candidate=>candidate.id===chosen))files.unshift(torrent.files.find(candidate=>candidate.id===chosen));
+    openTorrentFileChoice(target,torrent,files,{server,gst,backFn:closeModal});
+  }
+}
 function openTorrentFileChoice(target,torrent,files,{server,gst,backFn}){
   const owner=b25Owner();
   openSubModal('Файлы раздачи',`<p class="watch-query">${esc(torrent.title)}</p><div id="b104TorrentFiles" class="b25-rows"></div><p id="b104TorrentFileStatus" role="status"></p>`,closeModal,{stack:true});
   const host=$('#b104TorrentFiles'),status=$('#b104TorrentFileStatus'),signal=modalWork.signal;
   const alive=()=>!signal.aborted&&tvfixModalOpen()&&host.isConnected&&owner===b25Owner()&&server===b25Server();
   const exactFiles=new Set(B25Catalog.candidates(target,b25CatalogEntries(),[torrent],{gst}).filter(row=>row.ready).map(row=>row.fileId));
-  const suggested=files.filter(file=>{
-    if(target.kind!=='episode')return false;
-    const matches=[...file.name.matchAll(/(?:^|[^a-z0-9])S([0-9]{1,2})E([0-9]{1,3})(?![0-9]|[ ._-]*E[0-9])/gi)];
-    return matches.length===1&&Number(matches[0][1])===target.seasonNumber&&Number(matches[0][2])===target.episodeNumber;
-  });
+  const suggested=files.filter(file=>torrentFileMatchesEpisode(file,target));
   const rank=file=>exactFiles.has(file.id)?2:suggested.length===1&&suggested[0]===file?1:0;
   const ordered=[...files].sort((a,b)=>rank(b)-rank(a));
   let checking=false;

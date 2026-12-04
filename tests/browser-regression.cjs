@@ -1280,7 +1280,15 @@ async function main() {
       const app=await playerApp(),{page}=app;
       try{
         await page.evaluate(()=>{localStorage.removeItem(TOKEN_KEY);b16Save(B34_PROVIDER_PREF,{auto:true});showView('search',{explicit:true})});
-        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),7);await page.locator('[data-b65-film="45745"]').click();
+        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),7);
+        await page.locator('#b106FreeRights').selectOption('domain');
+        assert.equal(await page.locator('[data-b65-film]').count(),2);
+        await page.locator('#b106FreeQuery').fill('Voyage 1902');
+        assert.equal(await page.locator('[data-b65-film]').count(),1);
+        assert.equal(await page.locator('[data-b65-film]').getAttribute('data-b65-film'),'775');
+        await page.locator('#b106FreeQuery').clear();
+        await page.locator('#b106FreeRights').selectOption('open');
+        await page.locator('[data-b65-film="45745"]').click();
         await page.locator('#b65DetailOnline').click();await page.locator('#b24OnlinePane:visible').waitFor();
         await page.waitForFunction(()=>document.querySelector('.b24-online-results')?.textContent.includes('Sintel'));
         assert.equal(await page.evaluate(()=>currentView),'detail');assert.equal(await page.locator('.b18-source-tabs [data-mode="online"]').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#b25TorrentPane').isVisible(),false);
@@ -1474,6 +1482,39 @@ async function main() {
         assert.equal(attrs.next,true);
         assert.equal(attrs.previous,false);
         assert.match(attrs.label,/S01E03/);
+      }finally{await app.close()}
+    });
+
+    await run('native Next prefers the uniquely matched file in the same multi-episode torrent',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+      const rows=[{hash:b25FixtureHash,title:'Fixture release',file_stats:[
+        {id:1,path:'Show/S01E01.mp4',length:1300000},{id:2,path:'Show/S01E03.mp4',length:1400000}
+      ]}];
+      try{
+        const calls=await b25Mock(page,rows);
+        await page.evaluate(async raw=>{
+          const server='http://127.0.0.1:8090';
+          b25SaveProfiles({mode:'local',local:server});
+          const normalized=B25Torr.normalize(raw),torrent=normalized[0];
+          window.b106Offers=[];
+          let complete;
+          window.watchlistNativeOffer=(payload,callback)=>{window.b106Offers.push(payload);complete=callback;return true};
+          await startPlayer(fixtureEpisode,b25Ref(fixtureEpisode,server,normalized,torrent,torrent.files[0],false),{mode:'resume',position:34});
+          await complete({episodeAction:'next',ready:true,positionMs:43000,durationMs:120000});
+        },rows);
+        const first=page.locator('#b104TorrentFiles button').first();
+        assert.match(await first.innerText(),/S01E03\.mp4.*Совпадает номер серии/s);
+        assert.equal(await page.evaluate(()=>b106Offers.length),1);
+        await page.route('http://127.0.0.1:8090/stream/**',route=>route.fulfill({
+          headers:{'access-control-allow-origin':'*'},contentType:'text/plain',body:'ok'
+        }));
+        page.once('dialog',dialog=>dialog.accept());
+        await first.focus();await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>b106Offers.length===2);
+        const next=await page.evaluate(()=>({episode:b106Offers[1].target.episodeNumber,
+          index:new URL(b106Offers[1].url).searchParams.get('index')}));
+        assert.deepEqual(next,{episode:3,index:'2'});
+        assert.ok(calls.filter(call=>call.path==='/torrents').length>=1);
       }finally{await app.close()}
     });
 
