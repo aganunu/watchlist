@@ -852,7 +852,7 @@ async function main() {
         assert.match(await page.locator('.b24-online-results button').last().innerText(),/B38 WebM/);
         await page.locator('.b38-format').selectOption('mp4');
         assert.equal(await page.locator('.b24-online-results button').count(),1);
-        assert.match(await page.locator('.b38-summary').innerText(),/1 из 2/);
+        assert.match(await page.locator('.b38-summary').innerText(),/1 из 3/);
         await page.evaluate(()=>{closeModal();openPlaybackSourceSetup(fixtureEpisode)});
         await page.getByText('B38 MP4',{exact:true}).waitFor();
         assert.equal(await page.locator('.b38-format').inputValue(),'mp4');
