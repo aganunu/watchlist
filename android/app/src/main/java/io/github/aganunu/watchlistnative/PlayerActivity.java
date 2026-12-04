@@ -148,11 +148,17 @@ public final class PlayerActivity extends Activity {
             showOptions||showEpisode&&(hasNext||hasPrevious)?View.VISIBLE:View.GONE);
         if(focused!=null&&!focused.isShown())view.requestFocus();
     }
+    private void trace(String stage){
+        if((getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)==0)return;
+        long duration=player==null?-1:player.getDuration();
+        long current=player==null?-1:player.getCurrentPosition();
+        android.util.Log.d("WatchlistPlayback",stage+" posMs="+current+" durationMs="+duration);
+    }
     private void initialize(){
         if(player!=null || stream==null)return;
         failed=false;attemptReady=false;bufferMonitor.reset();retry.setVisibility(View.GONE);webFallback.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText(builtIn?"Media3 · встроенный MP4":StreamPolicy.validate(stream)!=null?"Media3 · локальный TorrServer":"Media3 · HTTPS");updateOverlay();
         androidx.media3.datasource.DataSource.Factory data = builtIn ?
-            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(stream);
+            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(stream,message->handler.post(()->trace(message)));
         player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(5000).setSeekForwardIncrementMs(5000)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
             .setAudioAttributes(AudioAttributes.DEFAULT,true).setHandleAudioBecomingNoisy(true).build();
@@ -165,20 +171,29 @@ public final class PlayerActivity extends Activity {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,"off".equals(subtitles)).build());
         player.setPlaybackSpeed(playbackSettings().getFloat("speed",1f));
         view.setPlayer(player);
+        trace("source="+(builtIn?"bundled":StreamPolicy.validate(stream)!=null?"torrserver":"https")
+            +" target="+(journalTarget==null?"none":"verified")+" format="+
+            ("hls".equals(format)||"mp4".equals(format)||"webm".equals(format)?format:"auto"));
         player.addListener(new Player.Listener(){
+            @Override public void onRenderedFirstFrame(){trace("first-frame");}
             @Override public void onPlaybackStateChanged(int state){
                 if(failed)return;
+                trace("state="+state);
                 if(state==Player.STATE_READY){ready=true;attemptReady=true;bufferMonitor.reset();checkpoint(false);if(deliberate)writeJournal(true);status.setVisibility(View.INVISIBLE);retry.setVisibility(View.GONE);}
                 else if(state==Player.STATE_BUFFERING){bufferMonitor.reset();retry.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText("Media3 · подготовка видео…");}
                 else if(state==Player.STATE_ENDED){bufferMonitor.reset();retry.setVisibility(View.GONE);ended=true;checkpoint(false);writeJournal(true);status.setVisibility(View.VISIBLE);status.setText("Просмотр завершён");if(hasNext&&autoNext)finishPlayback(false,"continue");}
                 updateOverlay();
             }
-            @Override public void onTracksChanged(Tracks tracks){view.setShowSubtitleButton(tracks.isTypeSupported(C.TRACK_TYPE_TEXT));}
+            @Override public void onTracksChanged(Tracks tracks){
+                trace("tracks video="+tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)+" audio="+tracks.isTypeSelected(C.TRACK_TYPE_AUDIO));
+                view.setShowSubtitleButton(tracks.isTypeSupported(C.TRACK_TYPE_TEXT));
+            }
             @Override public void onIsPlayingChanged(boolean playing){if(!playing){checkpoint(false);writeJournal(true);}}
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition,int reason){
-                if(reason==Player.DISCONTINUITY_REASON_SEEK){ended=false;deliberate=true;checkpoint(true);writeJournal(true);}
+                if(reason==Player.DISCONTINUITY_REASON_SEEK){trace("seek");ended=false;deliberate=true;checkpoint(true);writeJournal(true);}
             }
             @Override public void onPlayerError(PlaybackException error){
+                trace("error="+error.errorCode);
                 checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Источник: "+(builtIn?"встроенное видео":StreamPolicy.validate(stream)!=null?"TorrServer":String.valueOf(android.net.Uri.parse(stream).getHost()))+"\nОшибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")\n"+playbackErrorAdvice(error));retry.setVisibility(View.VISIBLE);if(getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
             }
         });
@@ -492,6 +507,7 @@ public final class PlayerActivity extends Activity {
         long clock=android.os.SystemClock.elapsedRealtime();
         if(!ready||journalTarget==null||lastDuration<=0||(!force&&clock-lastJournalWrite<5000))return;
         journaled=playbackJournal.record(journalSession,journalTarget,position,lastDuration,ended,deliberate);
+        if(force)trace("checkpoint written="+journaled+" posMs="+position);
         if(journaled)lastJournalWrite=clock;
     }
     private void finishWithProgress(){finishPlayback(false);}
@@ -503,6 +519,7 @@ public final class PlayerActivity extends Activity {
         writeJournal(true);
         Intent result=new Intent().putExtra("positionMs",position).putExtra("durationMs",lastDuration)
             .putExtra("receiptSeq",terminalSequence).putExtra("ready",ready).putExtra("ended",ended).putExtra("journaled",journaled).putExtra("fallback",fallback).putExtra("episodeAction",episodeAction);
+        trace("return ready="+ready+" ended="+ended+" journaled="+journaled);
         setResult(RESULT_OK,result);
         finish();
     }

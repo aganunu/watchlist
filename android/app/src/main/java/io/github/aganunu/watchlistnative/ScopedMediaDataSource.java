@@ -27,15 +27,17 @@ final class ScopedMediaDataSource extends BaseDataSource {
         }
     }
     private final String source;
+    private final java.util.function.Consumer<String> trace;
     private HttpURLConnection connection;
     private InputStream stream;
     private Uri uri;
     private boolean started;
     private long remaining;
 
-    ScopedMediaDataSource(String source) {
+    ScopedMediaDataSource(String source,java.util.function.Consumer<String> trace) {
         super(true);
         this.source = source;
+        this.trace = trace;
     }
 
     @Override public long open(DataSpec spec) throws IOException {
@@ -55,6 +57,8 @@ final class ScopedMediaDataSource extends BaseDataSource {
                 connection.setRequestProperty("Range","bytes="+spec.position+"-"+end);
             }
             int response = connection.getResponseCode();
+            trace.accept("http="+response+" rangeStart="+spec.position+" requestedLength="+spec.length+
+                " contentLength="+connection.getContentLengthLong());
             if(response==416&&NativePlaybackPolicy.rangeAtEnd(connection.getHeaderField("Content-Range"),spec.position)){
                 // A verified read exactly at EOF is a successful empty read. An
                 // out-of-bounds offset or an unverified 416 remains an error.
@@ -99,7 +103,7 @@ final class ScopedMediaDataSource extends BaseDataSource {
             // Don't propagate provider exceptions containing signed URLs.
             if (failure instanceof EOFException) throw new EOFException("Unexpected end of media");
             if(failure instanceof Failure)throw (Failure)failure;
-            if(failure instanceof java.net.SocketTimeoutException)throw new Failure("timeout",0);
+            if(failure instanceof java.net.SocketTimeoutException){trace.accept("open-timeout");throw new Failure("timeout",0);}
             throw new Failure("network",0);
         }
     }
