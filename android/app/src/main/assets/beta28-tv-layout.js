@@ -281,6 +281,7 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
   const oldBack=window.__watchlist27Back;
   window.__watchlist27Back=function(){
     if(oldBack&&oldBack())return true;
+    if(currentView==='detail'&&typeof backFromDetailPage==='function'){backFromDetailPage();return true;}
     if(['home','list','search','profile'].includes(currentView)&&!isChrome(document.activeElement)&&!isTvEditable(document.activeElement)&&selectedMenu())return focusTvElement(selectedMenu());
     return false;
   };

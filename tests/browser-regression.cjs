@@ -298,7 +298,10 @@ async function main() {
           await capture('player');
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
           await press('Escape','detailPlay');
-          await press('Escape','b103-free-10378');
+          if(viewport.width===961){
+            assert.equal(await page.evaluate(()=>window.__watchlist27Back()),true);
+            await page.waitForFunction(()=>document.activeElement?.id==='b103-free-10378');
+          }else await press('Escape','b103-free-10378');
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
         }finally{await app.close()}
       });
