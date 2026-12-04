@@ -325,7 +325,7 @@ async function main() {
         assert.match(await cards.first().innerText(),/3840×2160 · HDR10 · HEVC · 200.0 МиБ/);
         const context=page.locator('.b103-source-context');
         assert.equal(await context.isVisible(),true);
-        assert.equal(await context.locator('h3').innerText(),fixtureTarget.title);
+        assert.equal(await context.locator('h3').innerText(),await page.evaluate(()=>fixtureTarget.title));
         assert.equal(await page.locator('#modal').evaluate(node=>node.scrollWidth<=node.clientWidth),true);
         await page.setViewportSize({width:390,height:844});
         assert.equal(await context.isVisible(),false);
