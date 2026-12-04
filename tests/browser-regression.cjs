@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta107-tv-experience-7';
+const BUILD_MARKER = 'beta108-media-integration-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -193,6 +193,12 @@ async function main() {
       }
       if (url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('/vidstack@1.15.6/')) {
         const css = url.pathname.endsWith('.css');await route.fulfill({status: 200, contentType: css ? 'text/css' : 'text/javascript', body: ''});return;
+      }
+      if (url.hostname==='query.wikidata.org'&&url.pathname==='/sparql'){
+        await route.fulfill({contentType:'application/sparql-results+json',json:{results:{bindings:[]}}});return;
+      }
+      if (url.hostname==='www.wikidata.org'&&url.pathname==='/w/api.php'){
+        await route.fulfill({json:{query:{search:[]}}});return;
       }
       if (url.hostname === SUPABASE_HOST) {
         const request = route.request(), method = request.method(), pathname = url.pathname;
@@ -583,9 +589,10 @@ async function main() {
         assert.equal(await posters.count(),6);
         const first=await posters.nth(0).boundingBox(),second=await posters.nth(1).boundingBox();
         assert.equal(first.y,second.y);assert.ok(second.x>first.x);
+        assert.equal(await page.locator('#searchResults article:first-child .tmdb-result-title').evaluate(node=>isTvFocusable(node)),false);
         await posters.nth(0).focus();
         await page.keyboard.press('ArrowDown');
-        assert.equal(await page.evaluate(()=>document.activeElement.matches('#searchResults article:first-child .tmdb-result-title')),true);
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('#searchResults article:first-child .tmdb-add')),true);
         await page.keyboard.press('ArrowUp');
         await page.keyboard.press('ArrowRight');
         assert.equal(await page.evaluate(()=>document.activeElement.matches('#searchResults article:nth-child(2) .tmdb-result-poster')),true);
@@ -1403,7 +1410,7 @@ async function main() {
       try{
         await page.evaluate(()=>{
           document.documentElement.dataset.watchlistNativeTv='true';
-          openPlaybackSourceSetup(fixtureTarget);
+          openPlaybackSourceSetup({...fixtureTarget,tmdbId:undefined,identityKey:'library:fixture'});
         });
         await page.locator('#b108SourceOverview').waitFor();
         assert.equal(await page.locator('#playbackUrl').isVisible(),false);
@@ -4023,7 +4030,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta107-tv-experience-7']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta108-media-integration-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

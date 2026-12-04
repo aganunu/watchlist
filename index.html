@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta107-tv-experience-7">
-<title>Watchlist Beta 107.7</title>
+<meta name="watchlist-build" content="beta108-media-integration-1">
+<title>Watchlist Beta 108</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -5276,7 +5276,7 @@ function openSourceCenter(backFn=openTechPanel){
 }
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
-  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 107.7 · Cinema & Providers</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
+  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 108 · Cinema & Providers</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
 }
 
 function addedItemFromTmdb(x){
@@ -6663,7 +6663,11 @@ function b100OpenRows(id){
     const timer=setTimeout(abort,timeout);
     try{
       const response=await fetcher(url,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal,headers:{Accept:sparql?'application/sparql-results+json':'application/json'}});
-      if(!response.ok)throw Object.assign(Error('Каталог недоступен.'),{catalogCode:'http_'+response.status});
+      if(!response.ok){
+        const retryAfter=response.headers.get('retry-after');
+        await response.body?.cancel().catch(()=>{});
+        throw Object.assign(Error('Каталог недоступен.'),{catalogCode:'http_'+response.status,retryAfter});
+      }
       if(!response.body||!(sparql?/^application\/(?:sparql-results\+json|json)(?:;|$)/i:/^application\/json(?:;|$)/i).test(response.headers.get('content-type')||''))throw Object.assign(Error('Каталог недоступен.'),{catalogCode:'mime_or_body'});
       const size=Number(response.headers.get('content-length'));if(size>limit){await response.body.cancel().catch(()=>{});throw Object.assign(Error('Ответ каталога слишком большой.'),{catalogCode:'payload_limit'});}
       const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let total=0,body='';
@@ -6677,8 +6681,20 @@ function b100OpenRows(id){
   function wikidataApi(params){const url=new URL('https://www.wikidata.org/w/api.php');for(const [k,v] of Object.entries({format:'json',origin:'*',...params}))url.searchParams.set(k,v);return url.href;}
   const commonsErrorCode=e=>typeof e?.catalogCode==='string'&&/^(?:http_[1-5]\d{2}|mime_or_body|payload_limit|invalid_json|timeout|api_error|schema)$/.test(e.catalogCode)?e.catalogCode:'network_or_api_error';
   const commonsSchemaError=()=>Object.assign(Error('Неверный ответ Wikimedia.'),{catalogCode:'schema'});
+  let commonsSearchUntil=0;
   async function commonsPayload(url,fetcher,signal,options={}){
-    const data=await fetchPayload(url,fetcher,signal,{limit:512*1024,timeout:4000,...options});
+    if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
+    const limited=()=>Object.assign(Error('Wikimedia временно ограничивает запросы.'),{catalogCode:'http_429'});
+    if(Date.now()<commonsSearchUntil)throw limited();
+    let data;
+    try{data=await fetchPayload(url,fetcher,signal,{limit:512*1024,timeout:4000,...options})}
+    catch(error){
+      if(error.catalogCode!=='http_429')throw error;
+      const header=error.retryAfter||'',now=Date.now();
+      const until=/^\d+$/.test(header)?now+Number(header)*1000:Date.parse(header);
+      commonsSearchUntil=Math.max(commonsSearchUntil,now+60000,Number.isFinite(until)?until:0);
+      throw limited();
+    }
     if(data?.error)throw Object.assign(Error('Ошибка API Wikimedia.'),{catalogCode:'api_error'});
     return data;
   }
@@ -6749,7 +6765,7 @@ function b100OpenRows(id){
           const title=commonsTitle(decodeURIComponent(u.pathname.slice(prefix.length)));if(title)titles.add(title);
         }catch(_){}}
               emit('sparql',titles.size?'found':'empty',titles.size);
-      }catch(error){if(ctl.signal.aborted)throw error;emit('sparql',commonsErrorCode(error));}
+      }catch(error){if(ctl.signal.aborted)throw error;emit('sparql',commonsErrorCode(error));if(error.catalogCode==='http_429')throw error;}
       // A successful HTTP 200 with no exact full-film claims is not conclusive:
       // the search index and the SPARQL index may lag independently.
       if(!titles.size){
@@ -6807,6 +6823,7 @@ function b100OpenRows(id){
       if(!alive()||result.kind==='cancelled')return {kind:'cancelled',attempts};
       attempts.push({source,result});
       if(result.kind==='verified')return {kind:'verified',source,result,attempts};
+      if(result.kind==='http'&&result.status===429)break;
     }
     return {kind:attempts.length?'unavailable':'empty',attempts};
   }
@@ -6815,7 +6832,7 @@ function b100OpenRows(id){
     if(!Number.isSafeInteger(page)||page<0||page>9)throw Error('Недопустимая страница.');
     const url=new URL('https://query.wikidata.org/sparql');url.searchParams.set('format','json');
     url.searchParams.set('query',`SELECT ?id ?filmLabel WHERE { { SELECT DISTINCT ?film ?id WHERE { ?statement pq:P3831 wd:Q89347362; ps:P10 ?video. ?film p:P10 ?statement; wdt:P4947 ?id. FILTER NOT EXISTS { ?statement pq:P3831 wd:Q622550 } FILTER NOT EXISTS { ?statement wikibase:rank wikibase:DeprecatedRank } } ORDER BY ?id ?film LIMIT 24 OFFSET ${page*24} } SERVICE wikibase:label { bd:serviceParam wikibase:language "ru,en". } }`);
-    const data=await fetchPayload(url.href,fetcher,signal,{sparql:true});const bindings=data?.results?.bindings;
+    const data=await commonsPayload(url.href,fetcher,signal,{sparql:true});const bindings=data?.results?.bindings;
     if(!Array.isArray(bindings)||bindings.length>24)throw Error('Некорректный список фильмов.');
     const out=new Map();for(const r of bindings){const id=r?.id?.value,title=clean(r?.filmLabel?.value,120);if(typeof id==='string'&&/^[1-9]\d{0,7}$/.test(id)&&title&&!/^Q\d+$/.test(title)&&!/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/u.test(title))out.set(id,{id:Number(id),title});}
     return [...out.values()];
@@ -9167,7 +9184,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta107-tv-experience-7',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta108-media-integration-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

@@ -11,9 +11,14 @@ import org.json.JSONObject;
 /** Run against a disposable emulator with the staging APK copied to cache/updater_fixture.apk. */
 public final class UpdateVerifierFixture extends Instrumentation {
     private boolean remoteFixture;
+    private String torrentFixture;
     @Override public void onCreate(Bundle options){
         super.onCreate(options);
-        remoteFixture=options!=null&&"dpad".equals(options.getString("fixture"));
+        final String mode=options==null?"":options.getString("fixture","");
+        remoteFixture="dpad".equals(mode)||"torrent-dpad".equals(mode);
+        if("torrent-dpad".equals(mode)){
+            torrentFixture=options.getString("torrent","");
+        }
         start();
     }
 
@@ -21,7 +26,7 @@ public final class UpdateVerifierFixture extends Instrumentation {
         Bundle report=new Bundle();
         try{
             if(remoteFixture){
-                NativeDpadFixture.run(this);
+                NativeDpadFixture.run(this,torrentFixture);
                 report.putString("stream","\nPASS: native center, right and left keys, playback position and Back\n");
                 finish(android.app.Activity.RESULT_OK,report);
                 return;

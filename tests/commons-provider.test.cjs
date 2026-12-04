@@ -109,3 +109,17 @@ test('quality probe stops on stale view or cancellation before a second request'
  const result=await B.commonsProbeVariants(rows,async()=>{calls++;valid=false;return bytes() },undefined,{valid:()=>valid});assert.equal(result.kind,'cancelled');assert.equal(calls,1);assert.equal(result.source,undefined);
  const ctl=new AbortController();ctl.abort();assert.equal((await B.commonsProbeVariants(rows,()=>{throw Error('must not fetch')},ctl.signal)).kind,'cancelled');
 });
+
+test('Wikimedia rate limit stops discovery fallback and throttles a second title',async()=>{
+ const calls=[];const fetcher=async url=>{calls.push(url);return new Response('',{status:429,headers:{'Retry-After':'120'}})};
+ const observer=[];
+ await assert.rejects(B.commonsLookup(movie,fetcher,undefined,{onStage:s=>observer.push(s)}),{catalogCode:'http_429'});
+ assert.deepEqual(observer.map(s=>s.status),['http_429']);
+ await assert.rejects(B.commonsLookup({...movie,tmdbId:123457},fetcher),{catalogCode:'http_429'});
+ assert.equal(calls.length,1);
+});
+test('quality probes respect HTTP 429 rather than probing another quality on the same host',async()=>{
+ const variants=B.openFilms({...movie,tmdbId:891761});let calls=0;
+ const result=await B.commonsProbeVariants(variants,async()=>{calls++;return new Response('',{status:429})});
+ assert.equal(result.kind,'unavailable');assert.equal(calls,1);
+});
