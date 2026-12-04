@@ -129,6 +129,17 @@ class Television:
         path.write_bytes(raw[start:end + 12])
         return path.name
 
+    def install_fixture(self, apk, tools):
+        if self.shell("pm","path",TEST_PACKAGE).strip():
+            raise ValueError("The test runner already exists. Omit --test-apk to reuse it.")
+        aapt=tools/("aapt.exe" if os.name=="nt" else "aapt")
+        badging=decode(run([aapt,"dump","badging",apk]))
+        package=re.search(r"^package: name='([^']+)'",badging,re.M)
+        if not package or package[1]!=TEST_PACKAGE:
+            raise ValueError("The fixture APK must be the Watchlist instrumentation package.")
+        if "Success" not in decode(self.execute("install",apk,timeout=120)):
+            raise ValueError("ADB did not install the verified instrumentation package.")
+
     def playback(self, mode, torrent):
         args = ["am", "instrument", "-w", "-e", "fixture", mode]
         if mode == "torrent-dpad":
@@ -162,14 +173,18 @@ def main():
     parser.add_argument("--apk", type=Path, help="Optional verified in-place STAGING update.")
     parser.add_argument("--build-tools", type=Path, default=sdk / "build-tools" / "35.0.0")
     parser.add_argument("--steps", nargs="+", choices=KEYS, default=[])
+    parser.add_argument("--test-apk", type=Path, help="Optional Watchlist instrumentation APK installed for this run only.")
     parser.add_argument("--playback", choices=["dpad", "open-mp4-dpad", "spring-dpad", "cosmos-dpad", "tears-dpad", "xiph-dpad", "sintel-dpad", "torrent-dpad"])
     parser.add_argument("--torrent", type=torrent_url)
     options = parser.parse_args()
     if (options.playback == "torrent-dpad") != bool(options.torrent):
         parser.error("--torrent is required only with --playback torrent-dpad")
+    if options.test_apk and not options.playback:
+        parser.error("--test-apk requires a playback mode")
     options.output.mkdir(parents=True, exist_ok=False)
     report = {"startedAt": datetime.now(timezone.utc).isoformat(), "screenshots": []}
     tv = since = None
+    fixture_installed=False
     try:
         tv = Television(options.adb, options.serial, options.output)
         report["serial"] = tv.serial
@@ -191,6 +206,9 @@ def main():
             tv.confirm_foreground()
             report["screenshots"].append(tv.screenshot(f"{index:02d}-{key}"))
         if options.playback:
+            if options.test_apk:
+                tv.install_fixture(options.test_apk,options.build_tools)
+                fixture_installed=True
             report["playback"] = tv.playback(options.playback, options.torrent)
         report["result"] = "PASS"
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -206,6 +224,12 @@ def main():
                         report.update(result="FAIL", reason="Missing Media3 first-frame, seek or reopen evidence.")
             except (OSError, subprocess.SubprocessError):
                 report.update(result="FAIL", reason="Could not collect Media3 events.")
+        if fixture_installed:
+            try:
+                if "Success" not in decode(tv.execute("uninstall",TEST_PACKAGE)):
+                    raise ValueError("ADB did not confirm removal of this run's test package.")
+            except (OSError,ValueError,subprocess.SubprocessError):
+                report.update(result="FAIL", reason="Could not remove this run's test package.")
         (options.output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(report["result"] + " " + str(options.output / "report.json"))
     return int(report["result"] != "PASS")
