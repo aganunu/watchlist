@@ -196,8 +196,11 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
     const ok=oldFocus(e);
     if(ok&&!tvfixModalOpen()&&currentView!=='player'&&validContent(e)){
       remembered.set(currentView,e);
-      const r=e.getBoundingClientRect(),top=header.getBoundingClientRect().bottom+10;
-      if(r.top<top)scrollBy(0,r.top-top);else if(r.bottom>innerHeight-10)scrollBy(0,Math.min(r.bottom-innerHeight+10,r.top-top));
+      const top=header.getBoundingClientRect().bottom+10,bottom=innerHeight-10;
+      const card=e.closest('.row,.media-card,.tmdb-result'),bounds=card?.getBoundingClientRect();
+      const r=bounds&&bounds.height<=bottom-top?bounds:e.getBoundingClientRect();
+      if(r.top<top)scrollBy(0,r.top-top);
+      else if(r.bottom>bottom)scrollBy(0,Math.min(r.bottom-bottom,r.top-top));
     }
     return ok;
   };

@@ -278,7 +278,7 @@ async function main() {
           const source=page.locator('#modal.tv-source-screen');
           await source.waitFor({timeout:5000}).catch(async error=>{throw new Error(JSON.stringify(await page.evaluate(()=>({view:currentView,mode:document.activeElement?.outerHTML?.slice(0,200),title:$('#detailTitle')?.textContent,modal:$('#modal').innerText.slice(0,300)})))+'\n'+error.message)});
           assert.ok(Math.abs((await source.boundingBox()).width-viewport.width)<=1);
-          assert.equal(await page.evaluate(()=>!!document.activeElement.closest('#modal')),true);
+          await page.waitForFunction(()=>!!document.activeElement.closest('#modal'));
           const variant=page.locator('.b24-online-results .b18-source-card').first();
           await variant.waitFor({timeout:5000}).catch(async error=>{throw new Error((await source.innerText())+'\n'+error.message)});
           for(let hop=0;hop<18&&!(await variant.evaluate(node=>document.activeElement===node));hop++)await page.keyboard.press('ArrowDown');
@@ -1288,6 +1288,42 @@ async function main() {
       });
       return calls;
     }
+    for(const viewport of [{width:960,height:540},{width:961,height:541},{width:1280,height:720},{width:1920,height:1080}]){
+      await run(`TV connected sources reach the exact TorrServer result at ${viewport.width}×${viewport.height}`,async()=>{
+        const app=await playerApp({viewport}),{page}=app;
+        try{
+          await b25Mock(page);
+          await page.route('http://127.0.0.1:8090/stream/**',route=>route.fulfill({headers:{'access-control-allow-origin':'*'},contentType:'video/mp4',body:'fixture'}));
+          await page.evaluate(()=>{
+            document.documentElement.dataset.watchlistNativeTv='true';
+            window.__watchlist27Installed=true;
+            b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
+          });
+          const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
+          assert.equal(await page.evaluate(patch),'installed');
+          await page.evaluate(()=>openPlaybackSourceSetup({...fixtureTarget,identityKey:'tmdb:movie:10378',tmdbId:'10378',title:'Big Buck Bunny'}));
+          const combined=page.locator('.b18-source-tabs [data-mode=all]'),quick=page.locator('.b25-quick');
+          await quick.waitFor();
+          await page.waitForFunction(()=>document.activeElement?.dataset.mode==='all');
+          assert.equal(await quick.isEnabled(),true);
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await quick.evaluate(node=>document.activeElement===node),true);
+          assert.equal(await quick.evaluate(node=>{const box=node.getBoundingClientRect(),surface=node.closest('#modal').getBoundingClientRect();return box.top>=surface.top&&box.bottom<=surface.bottom}),true);
+          await page.keyboard.press('ArrowUp');
+          assert.equal(await combined.evaluate(node=>document.activeElement===node),true);
+          await page.keyboard.press('ArrowRight');
+          assert.equal(await page.evaluate(()=>document.activeElement?.dataset.mode),'torrent');
+          await page.keyboard.press('Enter');
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await quick.evaluate(node=>document.activeElement===node),true);
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('/stream/'));
+          await page.evaluate(()=>fixtureSignal('can-play'));
+          assert.equal(await page.evaluate(()=>currentView),'player');
+        }finally{await app.close()}
+      });
+    }
+
     await run('TorrServer multi-file picker restores exact opener and rechecks file identity before playing',async()=>{
       const app=await playerApp({viewport:{width:960,height:540}}),{page}=app;
       try{

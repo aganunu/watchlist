@@ -1888,6 +1888,9 @@ const TV_FOCUSABLE='button:not([disabled]),a[href],summary,input:not([disabled])
 function isTvEditable(element){if(rc7Managed(element))return false;return !!element?.matches?.('input,textarea,select,[contenteditable="true"]')||!!element?.isContentEditable}
 function isTvFocusable(element){
   if(!element?.matches?.(TV_FOCUSABLE)||element.closest('[aria-hidden="true"],[hidden],[inert],.hidden')||element.disabled)return false;
+  for(let container=element.closest('details:not([open])');container;container=container.parentElement?.closest('details:not([open])')){
+    if(!container.querySelector(':scope > summary')?.contains(element))return false;
+  }
   const style=getComputedStyle(element),rect=element.getBoundingClientRect();return style.display!=='none'&&style.visibility!=='hidden'&&rect.width>0&&rect.height>0;
 }
 function tvFocusableElements(root=document){return [...root.querySelectorAll(TV_FOCUSABLE)].filter(isTvFocusable)}
@@ -1941,12 +1944,18 @@ function tvSourceDirection(active,direction){
     return buttons[buttons.indexOf(active)+step]||active;
   }
   const currentTab=screen.querySelector('.b18-source-tabs [aria-pressed=true]');
-  const choices=[...screen.querySelectorAll('.b24-online-results button,#b18SourceCards button,.b25-catalog [data-b25-candidate],.b25-rows .b18-source-card')].filter(isTvFocusable);
+  const choices=[...screen.querySelectorAll('[data-tv-source-choice]')].filter(isTvFocusable);
   if(direction==='down'&&tabs&&choices.length)return choices[0];
+  const choiceIndex=choices.indexOf(active);
   const filter=screen.querySelector('.tv-source-filters summary');
-  if(direction==='up'&&choices[0]===active)return [filter,currentTab].find(isTvFocusable);
+  if(direction==='down'&&choiceIndex>=0&&choiceIndex+1<choices.length)return choices[choiceIndex+1];
+  if(direction==='up'&&choiceIndex>0)return choices[choiceIndex-1];
+  if(direction==='up'&&active===choices[0]){
+    const pane=active.closest('.b18-source-pane'),paneFilter=pane?.querySelector('[data-tv-source-filters] > summary');
+    return [paneFilter,currentTab].find(isTvFocusable);
+  }
   if(active===filter&&direction==='up'&&isTvFocusable(currentTab))return currentTab;
-  if(active===filter&&direction==='down'&&!filter.parentElement.open)return choices[0];
+  if(active===filter&&direction==='down'&&!filter.parentElement.open)return choices.find(choice=>choice.closest('.b18-source-pane')===filter.closest('.b18-source-pane'));
   return null;
 }
 function handleTvDirection(event){
@@ -7106,7 +7115,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
   const fmt=q('.b38-format'),summary=q('.b38-summary'),clear=q('.b38-clear'),forget=q('.b39-forget'),providerFilter=q('.b45-provider');
   let tvFilters=null;
   if(document.documentElement.dataset.watchlistNativeTv==='true'){
-    tvFilters=document.createElement('details');tvFilters.className='tv-source-filters';tvFilters.hidden=true;
+    tvFilters=document.createElement('details');tvFilters.className='tv-source-filters';tvFilters.dataset.tvSourceFilters='';tvFilters.hidden=true;
     const label=document.createElement('summary');label.textContent='Фильтры и сортировка';
     filters.before(tvFilters);tvFilters.append(label,filters);
   }
@@ -7153,7 +7162,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     results.replaceChildren();
     for(const r of sorted){
       const button=document.createElement('button');button.type='button';button.className='b18-source-card';
-      keys.set(button,{exact:variantKey(r),variant:b34OnlineVariant(r)});
+      button.dataset.tvSourceChoice='';keys.set(button,{exact:variantKey(r),variant:b34OnlineVariant(r)});
       const title=document.createElement('b'),meta=document.createElement('small');title.textContent=r.label;
       const info=r.technical;
       const specs=info?[info.width&&`${info.width}×${info.height}`,info.hdr,info.videoCodec,info.audioCodec,
@@ -7728,7 +7737,7 @@ function b25MountTorrent(target,pane,backFn){
       if(!files.length)continue;
       count+=files.length;
       const button=document.createElement('button');button.type='button';button.className='b18-source-card';
-      const title=document.createElement('b'),meta=document.createElement('small');button.append(title,meta);root.append(button);
+      const title=document.createElement('b'),meta=document.createElement('small');button.dataset.tvSourceChoice='';button.append(title,meta);root.append(button);
       if(t.files.length>1){
         const exact=files.find(file=>B25Torr.exactOpen(target,t,file));
         title.textContent=t.title||'Раздача';
@@ -7751,10 +7760,10 @@ function b25MountTorrent(target,pane,backFn){
     }
     if(!root.childElementCount){const p=document.createElement('p');p.textContent='Подходящие видеофайлы не найдены.';root.append(p)}catalog?.draw()
   }
-  async function run(link=null,expectedHash=null){if(!alive()||ctl)return;server=b25Server();if(!server){status.textContent='В режиме «Только онлайн» используйте вкладку «Онлайн»; иначе подключите TorrServer в настройках.';return}pollCtl?.abort();pollCtl=null;const req=new AbortController();ctl=req;refresh.disabled=add.disabled=openAdd.disabled=true;root.replaceChildren();status.textContent=link?'Добавляю раздачу. Это может занять до минуты…':'Проверяю сервер и список раздач…';try{if(!link){const p=b25Profiles(),fingerprint=JSON.stringify(p),found=await B25Profiles.find(p,{signal:req.signal,valid:()=>alive()&&ctl===req&&JSON.stringify(b25Profiles())===fingerprint});if(!alive()||ctl!==req||req.signal.aborted||JSON.stringify(b25Profiles())!==fingerprint)return;if(!found){diag=null;rows=[];status.textContent='Сохранённые серверы недоступны. Выберите вкладку «Онлайн» или проверьте настройки.';return}server=found.server;b25ActiveServer=server;diag=found.diag;rows=found.rows;}else{diag=await B25Torr.diagnose(server,{signal:req.signal});if(!current(req))return;}if(link){const actual=await B25Torr.add(server,link,{signal:req.signal});if(!current(req))return;if(expectedHash&&actual!==expectedHash)throw Error('Сервер вернул другой хеш.');magnet.value='';rows=await B25Torr.list(server,{signal:req.signal})}if(!current(req))return;status.textContent=`${diag.version} · Раздач: ${rows.length}. GStreamer: ${diag.gst?'доступен':'не подтверждён'}.`;draw()}catch(e){if(current(req)){diag=null;rows=[];status.textContent=link?'Не удалось подтвердить добавление. Обновите список перед повтором.':'Не удалось получить список. Проверьте TorrServer и разрешение локальной сети.';root.replaceChildren()}}finally{if(ctl===req){ctl=null;refresh.disabled=add.disabled=openAdd.disabled=false;catalog?.draw()}}}
+  async function run(link=null,expectedHash=null){if(!alive()||ctl)return;server=b25Server();if(!server){status.textContent='В режиме «Только онлайн» используйте вкладку «Онлайн»; иначе подключите TorrServer в настройках.';return}pollCtl?.abort();pollCtl=null;const req=new AbortController();ctl=req;refresh.disabled=add.disabled=openAdd.disabled=true;root.replaceChildren();catalog.draw();status.textContent=link?'Добавляю раздачу. Это может занять до минуты…':'Проверяю сервер и список раздач…';try{if(!link){const p=b25Profiles(),fingerprint=JSON.stringify(p),found=await B25Profiles.find(p,{signal:req.signal,valid:()=>alive()&&ctl===req&&JSON.stringify(b25Profiles())===fingerprint});if(!alive()||ctl!==req||req.signal.aborted||JSON.stringify(b25Profiles())!==fingerprint)return;if(!found){diag=null;rows=[];status.textContent='Сохранённые серверы недоступны. Выберите вкладку «Онлайн» или проверьте настройки.';return}server=found.server;b25ActiveServer=server;diag=found.diag;rows=found.rows;}else{diag=await B25Torr.diagnose(server,{signal:req.signal});if(!current(req))return;}if(link){const actual=await B25Torr.add(server,link,{signal:req.signal});if(!current(req))return;if(expectedHash&&actual!==expectedHash)throw Error('Сервер вернул другой хеш.');magnet.value='';rows=await B25Torr.list(server,{signal:req.signal})}if(!current(req))return;status.textContent=`${diag.version} · Раздач: ${rows.length}. GStreamer: ${diag.gst?'доступен':'не подтверждён'}.`;draw()}catch(e){if(current(req)){diag=null;rows=[];status.textContent=link?'Не удалось подтвердить добавление. Обновите список перед повтором.':'Не удалось получить список. Проверьте TorrServer и разрешение локальной сети.';root.replaceChildren()}}finally{if(ctl===req){ctl=null;refresh.disabled=add.disabled=openAdd.disabled=false;catalog?.draw()}}}
   refresh.onclick=()=>run();filter.oninput=draw;q('.b25-settings').onclick=()=>{if(alive())b25OpenSettings(()=>openPlaybackSourceSetup(target,{backFn}))};add.onclick=()=>{if(!alive()||ctl)return;let link;try{link=B25Torr.magnet(magnet.value)}catch(e){status.textContent=e.message;return}if(confirm('Добавить раздачу в TorrServer? Используйте только контент, на который у вас есть права. Торрент-клиент может обмениваться данными с другими участниками.'))run(link)};openAdd.hidden=!B25Torr.isOpenFilm(target);openAdd.onclick=()=>{if(alive()&&!ctl&&confirm('Добавить открытый фильм Blender Foundation в TorrServer?'))run(B25Torr.OPEN_LINK)};
   catalog=b25MountCatalog(target,pane,{snapshot:()=>({rows,diag,busy:!!ctl}),select:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:diag.gst}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(!match)return;try{choosePlaybackPosition(target,b25Ref(target,server,rows,match.torrent,match.file,diag.gst),backFn)}catch(e){status.textContent=e.message}},add:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:diag.gst}).find(v=>!v.torrent&&v.compatible&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)run(B25Torr.isOpenFilm(target)&&match.hash==='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c'?B25Torr.OPEN_LINK:B25Catalog.magnet(match),match.hash)},preload:async c=>{if(!alive()||ctl||!diag||server!==b25Server()||resumablePlaybackProgress(target))return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:diag.gst}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(!match)return;pollCtl?.abort();pollCtl=null;const req=new AbortController();ctl=req;refresh.disabled=add.disabled=openAdd.disabled=true;status.textContent='Подготавливаю начало видео…';catalog.draw();try{await B25Torr.preload(server,rows,match.hash,match.fileId,{signal:req.signal});if(current(req)){status.textContent='Запрос предварительной буферизации завершён. Можно открыть видео.';rows=await B25Torr.list(server,{signal:req.signal});if(current(req))draw()}}catch(e){if(current(req))status.textContent='Буферизация не подтверждена. Можно попробовать открыть видео напрямую.'}finally{if(ctl===req){ctl=null;refresh.disabled=add.disabled=openAdd.disabled=false;catalog.draw()}}},cancelPoll:()=>{pollCtl?.abort();pollCtl=null},refresh:async()=>{if(!alive()||ctl||pollCtl||!diag||server!==b25Server())return;const c=new AbortController();pollCtl=c;try{const updated=await B25Torr.list(server,{signal:c.signal});if(alive()&&pollCtl===c&&!c.signal.aborted&&server===b25Server()&&!ctl)catalog.drawStats(updated)}catch(_){if(alive()&&pollCtl===c&&!c.signal.aborted)status.textContent='Не удалось обновить статистику.'}finally{if(pollCtl===c)pollCtl=null}}});
-  return {show:()=>{if(alive()&&!ctl){catalog.draw();run();catalog.auto()}},hide:stop};
+  return {show:()=>{if(alive()&&!ctl){catalog.draw();if(!diag||server!==b25Server())run();catalog.auto()}},hide:stop};
 }
 
 // Beta25 catalog & status UI; all links/results live only in this tab/account.
@@ -7788,8 +7797,8 @@ function b25MountCatalog(target,pane,{snapshot,select,add,refresh,preload,cancel
     const rows=b65TorrentFilter(base,{audio:audio.value,size:size.value,ready:ready.checked});
     q('.b65-torrent-count').textContent=b65TorrentSummary(total,rows);
     const active=document.activeElement,focusedCard=root.contains(active)?active.closest('[data-b65-torrent-key]'):null,focusKey=focusedCard?.dataset.b65TorrentKey,focusLabel=focusedCard?active.textContent:'';
-    root.replaceChildren();const one=B25Catalog.uniqueReady(rows);quick.hidden=!one;quick.disabled=!!snap.busy;quick.onclick=()=>{if(alive()&&one)select(one)};
-    for(const c of rows.slice(0,40)){const card=document.createElement('section');card.className='b25-match';card.dataset.b65TorrentKey=b65TorrentKey(c);const title=document.createElement('b'),info=document.createElement('small');title.textContent=c.title;info.textContent=[c.fileName,c.quality?c.quality+'p (каталог)':'',c.audio,c.length?(c.length/1048576).toFixed(0)+' МиБ':'',c.seeds===null?'':'Сиды: '+c.seeds,c.rights,c.conflict?'Файл не совпадает':c.ready?'Готов к запуску':!c.compatible?'Нужен GStreamer':c.torrent?'Ожидаются метаданные':'Не добавлен'].filter(Boolean).join(' · ');card.append(title,info);if(c.ready){card.append(button('Смотреть',()=>select(c),!!snap.busy));if(!resumablePlaybackProgress(target))card.append(button('Подготовить начало',()=>{if(alive()&&confirm('Начать предварительную буферизацию? Сервер может обмениваться данными с другими участниками.'))preload(c)},!!snap.busy))}else if(!c.torrent&&snap.diag&&c.compatible)card.append(button('Добавить раздачу',()=>{if(alive()&&confirm('Добавить указанную раздачу? Проверьте права на контент. TorrServer может обмениваться данными с другими участниками.'))add(c)},!!snap.busy));root.append(card)}
+    root.replaceChildren();const one=B25Catalog.uniqueReady(rows);quick.hidden=!one;quick.disabled=!!snap.busy;quick.dataset.tvSourceChoice='';quick.onclick=()=>{if(alive()&&one)select(one)};
+    for(const c of rows.slice(0,40)){const card=document.createElement('section');card.className='b25-match';card.dataset.b65TorrentKey=b65TorrentKey(c);const title=document.createElement('b'),info=document.createElement('small');title.textContent=c.title;info.textContent=[c.fileName,c.quality?c.quality+'p (каталог)':'',c.audio,c.length?(c.length/1048576).toFixed(0)+' МиБ':'',c.seeds===null?'':'Сиды: '+c.seeds,c.rights,c.conflict?'Файл не совпадает':c.ready?'Готов к запуску':!c.compatible?'Нужен GStreamer':c.torrent?'Ожидаются метаданные':'Не добавлен'].filter(Boolean).join(' · ');card.append(title,info);if(c.ready){const play=button('Смотреть',()=>select(c),!!snap.busy);if(c!==one)play.dataset.tvSourceChoice='';card.append(play);if(!resumablePlaybackProgress(target))card.append(button('Подготовить начало',()=>{if(alive()&&confirm('Начать предварительную буферизацию? Сервер может обмениваться данными с другими участниками.'))preload(c)},!!snap.busy))}else if(!c.torrent&&snap.diag&&c.compatible)card.append(button('Добавить раздачу',()=>{if(alive()&&confirm('Добавить указанную раздачу? Проверьте права на контент. TorrServer может обмениваться данными с другими участниками.'))add(c)},!!snap.busy));root.append(card)}
     if(!rows.length)root.textContent=total.length?'Нет вариантов с выбранными фильтрами. Измените фильтры.':'Точных совпадений в подключённом каталоге нет. Можно выбрать локальный файл раздачи ниже.';
     if(focusKey){const card=[...root.querySelectorAll('[data-b65-torrent-key]')].find(x=>x.dataset.b65TorrentKey===focusKey);const control=card?[...card.querySelectorAll('button')].find(x=>x.textContent===focusLabel):null;if(control&&!control.disabled)control.focus({preventScroll:true});else settingsSummary.focus({preventScroll:true});}
     drawStats(snap.rows)
@@ -7891,7 +7900,7 @@ function b18RenderCatalogue({select,open,status,entries,selectedUrl,onSelect,all
   const active=document.activeElement,wasCard=cards.contains(active),wasOpen=active===open,focusedUrl=b37CatalogueCardUrls.get(active);
   select.replaceChildren();select.hidden=true;cards.replaceChildren();cards.hidden=!rows.length;
   for(const row of rows){const option=new Option(`Источник ${row.index} · ${row.label}`,String(row.id));option.disabled=!!row.reason;select.add(option);
-    const b=document.createElement('button');b.type='button';b.className='b18-source-card';b.dataset.sourceId=String(row.id);b37CatalogueCardUrls.set(b,row.source.url);b.disabled=!!row.reason;b.setAttribute('aria-pressed','false');
+    const b=document.createElement('button');b.type='button';b.className='b18-source-card';b.dataset.sourceId=String(row.id);b.dataset.tvSourceChoice='';b37CatalogueCardUrls.set(b,row.source.url);b.disabled=!!row.reason;b.setAttribute('aria-pressed','false');
     const title=document.createElement('b');title.textContent=`Источник ${row.index} · ${row.label}`;
     const meta=document.createElement('small');meta.textContent=row.reason||('Доступен по данным каталога'+(row.source.expiresAt!=null?' · до '+new Date(row.source.expiresAt).toLocaleString('ru-RU'):''));b.append(title,meta);cards.append(b);
     b.onclick=()=>{const reason=homeEngineSources.get(row.id)!==row.source?'Каталог изменился. Выберите источник заново.':homeEngineAvailability(row.source);if(reason){b.disabled=true;meta.textContent=reason;if(select.value===String(row.id))open.disabled=true;status.textContent=reason;return}select.value=String(row.id);onSelect(row.source.url);open.disabled=false;for(const x of cards.querySelectorAll('button'))x.setAttribute('aria-pressed',String(x===b));status.textContent=`Выбран источник ${row.index} · ${row.label}. Нажмите «Открыть источник».`};
