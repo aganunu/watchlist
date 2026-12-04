@@ -250,28 +250,51 @@ async function main() {
     // Beta 24 integrated regression cases. All external traffic uses synthetic fixtures.
 
 
-    await run('free cinema shelf opens a public film and selects its version without a URL at TV width',async()=>{
-      const app=await playerApp({viewport:{width:960,height:540}}),{page}=app;
-      try{
-        await page.evaluate(()=>{document.documentElement.dataset.watchlistNativeTv='true';window.__watchlist27Installed=true;});
-        const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
-        assert.equal(await page.evaluate(patch),'installed');
-        const film=page.locator('#b103-free-10378');
-        assert.ok(await page.locator('#b102-free [data-open-film]').count()>=5);
-        await page.locator('#randomBtn').focus();
-        await page.keyboard.press('ArrowDown');
-        assert.equal(await page.evaluate(()=>document.activeElement.id),await film.getAttribute('id'));
-        await page.keyboard.press('Enter');
-        await page.locator('#detailPlay').focus();
-        await page.keyboard.press('Enter');
-        await page.locator('.b103-source-layout .b103-source-context').waitFor();
-        await page.locator('.b24-online-results .b18-source-card').first().focus();
-        await page.keyboard.press('Enter');
-        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('Big_Buck_Bunny_4K.webm.480p.vp9.webm'));
-        await page.evaluate(()=>fixtureSignal('can-play'));
-        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-      }finally{await app.close()}
-    });
+    for(const viewport of [{width:960,height:540},{width:961,height:541},{width:1280,height:720},{width:1920,height:1080}]){
+      await run(`TV rail, shelf, detail, source and player round-trip at ${viewport.width}×${viewport.height}`,async()=>{
+        const app=await playerApp({viewport}),{page}=app;
+        try{
+          const capture=async name=>{
+            const directory=process.env.WATCHLIST_TV_SCREENSHOTS;
+            if(directory){fs.mkdirSync(directory,{recursive:true});await page.screenshot({path:path.join(directory,`${viewport.width}x${viewport.height}-${name}.png`)});}
+          };
+          const press=async(key,id)=>{await page.keyboard.press(key);await page.waitForFunction(value=>document.activeElement?.id===value,id)};
+          await page.evaluate(()=>{document.documentElement.dataset.watchlistNativeTv='true';window.__watchlist27Installed=true;});
+          const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
+          assert.equal(await page.evaluate(patch),'installed');
+          assert.equal(await page.locator('#b102-free').isVisible(),false);
+          await page.evaluate(()=>{b16ShelfPrefs=b16NormalizeShelves({order:['free'],freeOnTv:true});renderCarousels();document.querySelector('.desktop-side [data-view="home"]').focus()});
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await page.evaluate(()=>document.activeElement.matches('.desktop-side [data-view="list"]')),true);
+          await page.keyboard.press('ArrowUp');
+          assert.equal(await page.evaluate(()=>document.activeElement.matches('.desktop-side [data-view="home"]')),true);
+          await press('Enter','randomBtn');
+          await press('ArrowDown','b103-free-10378');
+          await capture('home');
+          await press('Enter','detailPlay');
+          assert.equal(await page.locator('#detailTitle').textContent(),'Big Buck Bunny');
+          await capture('detail');
+          await page.keyboard.press('Enter');
+          const source=page.locator('#modal.tv-source-screen');
+          await source.waitFor({timeout:5000}).catch(async error=>{throw new Error(JSON.stringify(await page.evaluate(()=>({view:currentView,mode:document.activeElement?.outerHTML?.slice(0,200),title:$('#detailTitle')?.textContent,modal:$('#modal').innerText.slice(0,300)})))+'\n'+error.message)});
+          assert.ok(Math.abs((await source.boundingBox()).width-viewport.width)<=1);
+          assert.equal(await page.evaluate(()=>!!document.activeElement.closest('#modal')),true);
+          const variant=page.locator('.b24-online-results .b18-source-card').first();
+          await variant.waitFor({timeout:5000}).catch(async error=>{throw new Error((await source.innerText())+'\n'+error.message)});
+          for(let hop=0;hop<18&&!(await variant.evaluate(node=>document.activeElement===node));hop++)await page.keyboard.press('ArrowDown');
+          assert.equal(await variant.evaluate(node=>document.activeElement===node),true);
+          await capture('sources');
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('Big_Buck_Bunny_4K.webm.480p.vp9.webm'));
+          await page.evaluate(()=>fixtureSignal('can-play'));
+          await capture('player');
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+          await press('Escape','detailPlay');
+          await press('Escape','b103-free-10378');
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        }finally{await app.close()}
+      });
+    }
 
     await run('online variants expose independent results and filter quality and language locally',async()=>{
       const app=await playerApp({viewport:{width:390,height:844}}),{page}=app;
@@ -352,10 +375,12 @@ async function main() {
           await page.keyboard.press('ArrowDown');
           assert.equal(await page.evaluate(()=>document.activeElement.matches('#continueCarousel .detail-title')),true);
           await page.keyboard.press('ArrowDown');
-          assert.equal(await page.evaluate(()=>document.activeElement.matches('.continue-quick')),true);
-          await page.keyboard.press('ArrowDown');
-          assert.equal(await page.evaluate(()=>document.activeElement.matches('.continue-reset')),true);
-          await page.keyboard.press('ArrowUp');
+          assert.equal(await page.evaluate(()=>document.activeElement.matches('.continue-menu')),true);
+          await page.keyboard.press('Enter');
+          await page.locator('#tvContinueReset').waitFor();
+          await page.locator('#tvContinueQuick').waitFor();
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(()=>document.activeElement.matches('.continue-menu'));
           await page.keyboard.press('ArrowUp');
           const card=page.locator('#continueCarousel .continue-card');
           assert.ok(await card.evaluate(node=>node.getBoundingClientRect().height<innerHeight*0.52));

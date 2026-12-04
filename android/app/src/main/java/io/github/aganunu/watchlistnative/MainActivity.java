@@ -153,7 +153,7 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(!StreamPolicy.trustedPage(url)||!StreamPolicy.trustedPage(view.getUrl())||patch==null)return;
-                view.evaluateJavascript("document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
+                view.evaluateJavascript("document.documentElement.dataset.watchlistNativeApp='true';document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
                     patchStatus="\"installed\"".equals(result)||"\"already installed\"".equals(result)?"активны":"не активны: "+result;
                     if(tv&&"активны".equals(patchStatus)){top.setVisibility(View.GONE);web.requestFocus();}
                     deliverNativeJournal();

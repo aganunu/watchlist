@@ -121,11 +121,25 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .wl28-tv #view-home [hidden],.wl28-tv #view-home .hidden{display:none!important}
 /* TV shelves and search cards use the room available beside the navigation rail. */
 .wl28-tv .desktop-side .wl28-nav-label{white-space:nowrap;overflow-wrap:normal}
-.wl28-tv #continueCarousel{grid-auto-columns:min(340px,88%)}
-.wl28-tv #continueCarousel .continue-card{display:grid;grid-template-columns:clamp(72px,9vw,100px) minmax(0,1fr);align-items:start;gap:10px;padding:8px;min-width:0}
-.wl28-tv #continueCarousel .continue-card>.poster{height:auto;min-height:0;aspect-ratio:2/3}
+.wl28-tv #continueCarousel{grid-auto-columns:clamp(110px,12vw,180px);gap:10px}
+.wl28-tv #continueCarousel .continue-card{display:grid;align-content:start;gap:5px;padding:4px;min-width:0}
+.wl28-tv #continueCarousel .continue-card>.poster{height:auto;min-height:0;aspect-ratio:5/6;max-height:34vh;background-position:center 25%}
 .wl28-tv #continueCarousel .card-info{padding:0;min-width:0;overflow-wrap:anywhere}
-.wl28-tv #continueCarousel .continue-open:not(.poster),.wl28-tv #continueCarousel .continue-reset,.wl28-tv #continueCarousel .continue-quick{min-height:36px;margin:0;padding:4px 8px;white-space:normal}
+.wl28-tv #continueCarousel .continue-open:not(.poster),.wl28-tv #continueCarousel .continue-menu,.wl28-tv #continueCarousel .continue-quick{min-height:34px;margin:0;padding:4px 6px;white-space:normal}
+.wl28-tv #continueCarousel .continue-open:not(.poster){text-align:left;overflow-wrap:anywhere}
+.wl28-tv #continueCarousel .continue-reset,.wl28-tv #continueCarousel .continue-quick,.wl28-tv #continueCarousel .continue-time{display:none}
+.wl28-tv #continueCarousel .continue-menu{justify-self:end;min-width:40px}
+.wl28-tv #view-home>.hero .hero-count,.wl28-tv #view-home #heroCount,.wl28-tv #view-home>#homeStats{display:none}
+.wl28-tv .detail-page-shell>.detail-page-backdrop{display:block;max-height:360px;opacity:.34}
+.wl28-tv .detail-page-main,.wl28-tv .detail-page-poster{position:relative}
+.wl28-tv .tv-detail-more summary{cursor:pointer;min-height:36px;padding:6px 9px;width:fit-content}
+.wl28-tv #modalBg:has(>#modal.tv-source-screen):not(.rc6-editing){padding:0!important}
+.wl28-tv #modalBg:not(.rc6-editing)>#modal.tv-source-screen{max-width:none!important;width:100vw!important;height:100dvh;max-height:100dvh!important;border-radius:0;padding:12px clamp(14px,2.4vw,36px)!important}
+.wl28-tv #modal.tv-source-screen .b103-source-layout{grid-template-columns:minmax(116px,19%) minmax(0,1fr);gap:14px}
+.wl28-tv #modal.tv-source-screen #b38SourceHint,.wl28-tv #modal.tv-source-screen .b24-provider-config{display:none}
+.wl28-tv #modal.tv-source-screen #b45SourceCenter{justify-self:start;margin:0}
+.wl28-tv #modal.tv-source-screen .b24-variant-filters{margin-block:4px}
+
 .wl28-tv #b16Shelves .section:has(.carousel.favorites-empty){display:none}
 .wl28-tv #b23FocusPreview{grid-template-columns:minmax(0,1fr);padding:10px 12px;margin:0;gap:0}
 .wl28-tv #b23FocusPreview small,.wl28-tv #b23PreviewArt{display:none}
@@ -246,7 +260,8 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
       if(neighbor)return go(event,neighbor);
       if(direction==='left'){
         const peers=alignedLeft(active,list);
-        return go(event,neighbor===false||!peers.length?selectedMenu():tvDirectionalCandidate(active,direction,peers)||selectedMenu());
+        const fallback=currentView==='detail'?active:selectedMenu();
+        return go(event,neighbor===false||!peers.length?fallback:tvDirectionalCandidate(active,direction,peers)||fallback);
       }
       if(neighbor===false)return go(event,active);
       return go(event,tvDirectionalCandidate(active,direction,list)||active);
@@ -265,6 +280,8 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
     if(['home','list','search','profile'].includes(currentView)&&!isChrome(document.activeElement)&&!isTvEditable(document.activeElement)&&selectedMenu())return focusTvElement(selectedMenu());
     return false;
   };
+  if(typeof b16ApplyShelves==='function')b16ApplyShelves();
+  document.querySelectorAll('#continueCarousel .continue-menu').forEach(button=>{button.hidden=false;});
   window.__watchlist28Installed=true;
   return 'installed';
 })();
