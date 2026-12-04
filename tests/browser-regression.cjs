@@ -1197,6 +1197,38 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('declared seek preview decodes a bounded PNG and revokes its temporary URL on Back',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        let atlasRequests=0;
+        await page.route('https://media.example.test/atlas.png',route=>{
+          ++atlasRequests;assert.equal(route.request().headers().cookie,undefined);
+          return route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(__dirname,'..','icon-180.png'))});
+        });
+        await page.evaluate(async()=>{
+          window.revokedPreview=[];const revoke=URL.revokeObjectURL;
+          URL.revokeObjectURL=url=>{revokedPreview.push(url);revoke.call(URL,url)};
+          const target=fixtureTarget,ref={kind:'online-provider',targetKey:playbackProgressKey(target),
+            url:'https://media.example.test/film.mp4',format:'mp4',provider:'Fixture',
+            seekPreview:{url:'https://media.example.test/atlas.png',interval:10,width:90,height:90,columns:2,rows:2,count:4}};
+          await startPlayer(target,ref);
+          fixtureSignal('can-play');
+        });
+        await page.waitForFunction(()=>document.querySelector('media-video-layout')?.thumbnails?.length===4);
+        const info=await page.evaluate(async()=>{
+          const thumbnails=document.querySelector('media-video-layout').thumbnails;
+          const image=new Image();image.src=thumbnails[2].url;await image.decode();
+          return {url:thumbnails[2].url,size:image.naturalWidth,at:thumbnails[2].startTime,coords:thumbnails[2].coords};
+        });
+        assert.match(info.url,/^blob:/);
+        assert.equal(atlasRequests,1);
+        assert.deepEqual({size:info.size,at:info.at,coords:info.coords},{size:180,at:20,coords:{x:0,y:90}});
+        await page.evaluate(()=>backFromPlayer());
+        assert.ok(await page.evaluate(url=>revokedPreview.includes(url),info.url));
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/atlas\.png|blob:/);
+      }finally{await app.close()}
+    });
+
     // Beta 25: synthetic API only, no connection to real TorrServer.
     const b25FixtureHash='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c';
     const b25FixtureRows=[{hash:b25FixtureHash,title:'Big Buck Bunny',connected_seeders:2,active_peers:5,file_stats:[{id:2,path:'Big Buck Bunny/Big Buck Bunny.mp4',length:276134947},{id:1,path:'Big Buck Bunny.en.srt'}]}];

@@ -3380,7 +3380,8 @@ const playbackSourceResolvers=new Map([
   ['online-provider',async(ref,target)=>{
     if(ref.targetKey!==playbackProgressKey(target))throw new PlaybackSourceUnavailable('Источник относится к другой позиции.');
     const safe=B24Online.row(ref,ref.provider);if(!safe)throw new PlaybackSourceUnavailable('Ссылка недоступна или срок действия истёк. Обновите онлайн-источники.');
-    return playbackSourceResolvers.get('user-url')(safe);
+    const resolved=await playbackSourceResolvers.get('user-url')(safe);
+    return safe.seekPreview?{...resolved,seekPreview:safe.seekPreview}:resolved;
   }],
   ['home-engine',async(ref,target)=>{
     const entry=homeEngineSources.get(ref.sourceId);
@@ -3398,8 +3399,34 @@ function waitForVidstack(){
   if(customElements.get('media-player'))return Promise.resolve();
   return Promise.race([customElements.whenDefined('media-player'),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Компоненты плеера не загрузились. Проверьте соединение и повторите.')),9000))]);
 }
+// The provider supplies one PNG atlas. Fetch it once per source with no
+// credentials or redirects, then hand only a temporary object URL to Vidstack.
+async function loadSeekPreview(preview,signal){
+  const maxBytes=1024*1024;
+  const response=await fetch(preview.url,{signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'});
+  if(!response.ok||!response.body||response.headers.get('content-type')?.split(';')[0].trim()!=='image/png'||
+     Number(response.headers.get('content-length'))>maxBytes)throw new Error('Миниатюры недоступны.');
+  const reader=response.body.getReader(),chunks=[];
+  let size=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      size+=value.byteLength;
+      if(size>maxBytes)throw new Error('Миниатюры недоступны.');
+      chunks.push(value);
+    }
+  }catch(error){await reader.cancel().catch(()=>{});throw error}
+  finally{reader.releaseLock()}
+  const blob=new Blob(chunks,{type:'image/png'}),header=new Uint8Array(await blob.slice(0,24).arrayBuffer());
+  if(header.length!==24||![137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82].every((v,i)=>header[i]===v))
+    throw new Error('Миниатюры недоступны.');
+  const view=new DataView(header.buffer),width=view.getUint32(16),height=view.getUint32(20);
+  if(width!==preview.width*preview.columns||height!==preview.height*preview.rows)throw new Error('Миниатюры недоступны.');
+  return blob;
+}
 class VidstackMediaBackend{
-  constructor(){this.host=null;this.player=null;this.source=null;this.listeners=[];this.lifecycle=0;this.loadTimer=0;this.onError=null;this.layoutObserver=null}
+  constructor(){this.host=null;this.player=null;this.source=null;this.listeners=[];this.lifecycle=0;this.loadTimer=0;this.onError=null;this.layoutObserver=null;this.previewRequest=null;this.previewBlobUrl=null}
   listen(target,type,handler,options){target.addEventListener(type,handler,options);this.listeners.push(()=>target.removeEventListener(type,handler,options))}
   nativeMedia(){const provider=this.player?.querySelector('media-provider');return provider?.querySelector('video')||this.player?.querySelector('video')||provider?.provider?.media||this.player?.provider?.media||null}
   async create(host,target,{onError}={}){
@@ -3416,9 +3443,33 @@ class VidstackMediaBackend{
     this.listen(player,'can-play',ready);this.listen(player,'loaded-metadata',ready);this.listen(player,'playing',ready);
     host.replaceChildren(player);this.player=player;return true;
   }
-  attach(source,{torrent=false}={}){if(!this.player)throw new Error('Плеер не готов.');this.source=source;clearTimeout(this.loadTimer);this.loadTimer=torrent?0:setTimeout(()=>this.onError?.(new Error('Источник не ответил вовремя. Проверьте URL и CORS.')),15000);this.player.src=source.type?{src:source.src,type:source.type}:source.src}
+  clearPreview(){
+    this.previewRequest?.abort();this.previewRequest=null;
+    const layout=this.player?.querySelector('media-video-layout');
+    if(layout)layout.thumbnails=null;
+    if(this.previewBlobUrl)URL.revokeObjectURL(this.previewBlobUrl);
+    this.previewBlobUrl=null;
+  }
+  async preparePreview(source){
+    this.clearPreview();
+    if(!source.seekPreview||!this.player)return;
+    const preview=source.seekPreview,request=new AbortController(),player=this.player;
+    this.previewRequest=request;
+    const timer=setTimeout(()=>request.abort(),5000);
+    try{
+      const blob=await loadSeekPreview(preview,request.signal);
+      if(request.signal.aborted||request!==this.previewRequest||player!==this.player||source!==this.source)return;
+      const layout=player.querySelector('media-video-layout');
+      if(!layout)return;
+      const url=URL.createObjectURL(blob);this.previewBlobUrl=url;
+      layout.thumbnails=Array.from({length:preview.count},(_,i)=>({url,startTime:i*preview.interval,endTime:(i+1)*preview.interval,
+        width:preview.width,height:preview.height,coords:{x:(i%preview.columns)*preview.width,y:Math.floor(i/preview.columns)*preview.height}}));
+    }catch(_){request.abort()}
+    finally{clearTimeout(timer);if(this.previewRequest===request)this.previewRequest=null}
+  }
+  attach(source,{torrent=false}={}){if(!this.player)throw new Error('Плеер не готов.');this.source=source;this.preparePreview(source);clearTimeout(this.loadTimer);this.loadTimer=torrent?0:setTimeout(()=>this.onError?.(new Error('Источник не ответил вовремя. Проверьте URL и CORS.')),15000);this.player.src=source.type?{src:source.src,type:source.type}:source.src}
   destroy(){
-    this.lifecycle++;clearTimeout(this.loadTimer);this.loadTimer=0;this.layoutObserver?.disconnect();this.layoutObserver=null;const player=this.player;this.player=null;this.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){}});
+    this.lifecycle++;this.clearPreview();clearTimeout(this.loadTimer);this.loadTimer=0;this.layoutObserver?.disconnect();this.layoutObserver=null;const player=this.player;this.player=null;this.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){}});
     if(player){try{player.pause?.()}catch(_){}try{player.src=null}catch(_){}player.remove()}
     if(this.source?.cleanup)try{this.source.cleanup()}catch(_){}this.source=null;if(this.host)this.host.replaceChildren();this.host=null;this.onError=null;
   }
@@ -6327,13 +6378,22 @@ function b100OpenRows(id){
     }
     return Object.keys(result).length?result:null;
   }
+  function seekPreview(value,mediaUrl){
+    if(!value||typeof value!=='object'||Array.isArray(value))return null;
+    const {interval,width,height,columns,rows,count}=value;
+    if(![interval,width,height,columns,rows,count].every(safeInt)||interval>180||width>512||height>512||
+       columns>20||rows>20||width*columns>2048||height*rows>2048||count>columns*rows)return null;
+    let url;try{url=https(value.url);if(url.origin!==new URL(mediaUrl).origin||!url.pathname.toLowerCase().endsWith('.png'))return null}catch(_){return null}
+    return {url:url.href,interval,width,height,columns,rows,count};
+  }
   function row(raw, provider, now=Date.now()) {
     if(!raw||!formats.includes(raw.format))return null;
     let url;try{url=https(raw.url).href}catch(_){return null}
     const expiresAt=raw.expiresAt==null?null:raw.expiresAt;
     if(expiresAt!==null&&(!Number.isSafeInteger(expiresAt)||expiresAt<=0||expiresAt<=now))return null;
-    const info=technical(raw.technical);
-    return {url,format:raw.format,quality:clean(raw.quality,40),audio:clean(raw.audio,60),label:clean(raw.label)||'Видео',provider,expiresAt,attribution:clean(raw.attribution,250),...(info?{technical:info}:{})};
+    const info=technical(raw.technical),preview=seekPreview(raw.seekPreview,url);
+    return {url,format:raw.format,quality:clean(raw.quality,40),audio:clean(raw.audio,60),label:clean(raw.label)||'Видео',provider,expiresAt,attribution:clean(raw.attribution,250),
+      ...(info?{technical:info}:{}),...(preview?{seekPreview:preview}:{})};
   }
   function normalize(payload,target,provider,now=Date.now()){
     if(!payload||payload.version!==1||!same(payload.target,target)||!Array.isArray(payload.sources)||payload.sources.length>maxRows)throw Error('Каталог вернул неподходящий ответ.');

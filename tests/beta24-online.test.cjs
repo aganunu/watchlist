@@ -139,3 +139,11 @@ test('unverified HDR and UHD remain manual choices',()=>{
   assert.equal(B.safeAutomaticVersion({technical:{width:3840,height:1600}}),false);
   assert.equal(B.safeAutomaticVersion({quality:'1080p',technical:{hdr:'SDR'}}),true);
 });
+
+test('seek previews only accept bounded PNG atlases on the selected media origin',()=>{
+  const preview={url:'https://video.example/sprite.png?grant=preview',interval:5,width:90,height:90,columns:2,rows:2,count:4};
+  assert.deepEqual(json(B.row({...src,seekPreview:preview},'fixture').seekPreview),preview);
+  for(const bad of [{...preview,url:'https://other.example/sprite.png'},{...preview,url:'https://video.example/sprite.svg'},
+    {...preview,columns:21},{...preview,width:501,columns:5},{...preview,count:5},{...preview,interval:0}])
+    assert.equal(B.row({...src,seekPreview:bad},'fixture').seekPreview,undefined);
+});
