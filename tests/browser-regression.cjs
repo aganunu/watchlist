@@ -414,11 +414,12 @@ async function main() {
         const app=await openApp({viewport,autoSync:false}),{page}=app;
         try{
           const requests=[];
+          await page.route('https://image.tmdb.org/t/p/w1280/film-backdrop.jpg',route=>route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(ROOT,'icon-180.png'))}));
           await page.route('**/functions/v1/tmdb',async route=>{
             const body=route.request().postDataJSON();requests.push(body);
             assert.equal(body.operation,'catalog/list');assert.equal(body.page,1);
             const id=body.media==='movie'?80201:80202;
-            await route.fulfill({json:{total_pages:1,results:[{id,title:'Fixture Movie',name:'Fixture Series'},{id,title:'Duplicate',name:'Duplicate'}]}});
+            await route.fulfill({json:{total_pages:1,results:[{id,title:'Fixture Movie',name:'Fixture Series',overview:'Описание фильма',release_date:'2026-03-01',vote_average:8.1,backdrop_path:'/film-backdrop.jpg'},{id,title:'Duplicate',name:'Duplicate'}]}});
           });
           await page.evaluate(value=>{
             document.documentElement.dataset.watchlistNativeTv='true';window.__watchlist27Installed=true;
@@ -434,6 +435,15 @@ async function main() {
           await page.locator('#b102-open-popularShows-80202').waitFor();
           assert.equal(await page.locator('#b102-popularFilms .media-card').count(),1);
           await page.locator('#randomBtn').focus();
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await page.evaluate(()=>document.activeElement.id),'b102-open-popularFilms-80201');
+          assert.equal(await page.locator('#b23PreviewTitle').textContent(),'Fixture Movie');
+          assert.match(await page.locator('#b23PreviewFacts').textContent(),/2026.*8.1/);
+          assert.equal(await page.locator('#b23PreviewDesc').textContent(),'Описание фильма');
+          assert.match(await page.locator('#b23FocusPreview').evaluate(e=>e.style.getPropertyValue('--cinema-preview-backdrop')),/film-backdrop.jpg/);
+          assert.equal(await page.locator('#b23PreviewActions').isVisible(),false);
+          await page.keyboard.press('ArrowUp');
+          assert.equal(await page.evaluate(()=>document.activeElement.id),'b23PreviewOpen');
           await page.keyboard.press('ArrowDown');
           assert.equal(await page.evaluate(()=>document.activeElement.id),'b102-open-popularFilms-80201');
           await page.keyboard.press('Enter');
@@ -1411,8 +1421,15 @@ async function main() {
             {url:'https://media.example.test/unique.mp4',format:'mp4',label:'Проверенный вариант',expiresAt:Date.now()+60000}
           ]}});
         });
+        await page.evaluate(()=>b24OpenProviderCenter());
+        await page.getByText('Перенос каталогов между устройствами',{exact:true}).click();
+        const config={version:1,id:'verified-library',name:'Тестовый каталог',adapter:'lookup',endpoint:'https://configured.example.test/lookup'};
+        await page.locator('#b108ProviderFile').setInputFiles({name:'lookup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(config))});
+        await page.waitForFunction(()=>document.querySelector('#b106ProviderText')?.value.includes('verified-library'));
+        assert.equal(calls,0);
+        await page.locator('#b106ImportProvider').click();
         await page.evaluate(async()=>{
-          b106SaveLegacyEndpoints(['https://configured.example.test/lookup']);
+          closeModal();
           addDetailsCache.set(tmdbDetailsCacheKey('movie',157336),{id:157336,title:'Интерстеллар',media_type:'movie'});
           await openTmdbDetail('movie',157336);
         });
