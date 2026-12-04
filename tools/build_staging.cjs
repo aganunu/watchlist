@@ -7,7 +7,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const URL = 'https://wrzzovcutvugibduwwjm.supabase.co';
 const APP_URL = 'https://aganunu.github.io/watchlist-staging/';
-const MARKER = 'beta106-staging-providers-1';
+const MARKER = 'beta107-staging-tv-experience-1';
 const FILES = ['icon-180.png','icon-512.png','qrcode-generator-1.4.4.js','v6-beta15.html'];
 const read = file => fs.readFileSync(path.join(ROOT,file),'utf8');
 
@@ -45,7 +45,7 @@ function buildStaging(output, key, sourceRef = '', {native = false} = {}) {
     .replaceAll("sw.js?v="+marker,"sw.js?v="+MARKER)
     .replace('<head>','<head>\n<meta name="watchlist-source-sha256" content="'+crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,'index.html'))).digest('hex')+'">\n<meta name="robots" content="noindex, nofollow">'+
       (sourceRef?`\n<meta name="watchlist-source-ref" content="${sourceRef}">`:''))
-    .replace('<body>',native?'<body>':'<body>\n<aside style="padding:8px 12px;background:#78350f;color:white">Watchlist Beta 106 · STAGING · только тестовые данные</aside>')
+    .replace('<body>',native?'<body>':'<body>\n<aside style="padding:8px 12px;background:#78350f;color:white">Watchlist Beta 107 · STAGING · только тестовые данные</aside>')
     .replace('<script>','<script>\nif(location.href.startsWith("https://aganunu.github.io/")&&!location.pathname.startsWith("/watchlist-staging/"))throw new Error("Staging page served outside its assigned path");');
   if (native) {
     const registration = html.split('\n').find(line => line.includes('navigator.serviceWorker.register(\'./sw.js?v='));

@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta106-provider-catalogs-1';
+const BUILD_MARKER = 'beta107-tv-experience-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -1323,6 +1323,109 @@ async function main() {
         }finally{await app.close()}
       });
     }
+
+    await run('TV library reveals the full focused card rather than only its title',async()=>{
+      const app=await openApp({viewport:{width:961,height:541},autoSync:false}),{page}=app;
+      try{
+        await page.evaluate(()=>{
+          document.documentElement.dataset.watchlistNativeTv='true';window.__watchlist27Installed=true;
+          state.addedItems=Array.from({length:12},(_,i)=>({type:'M',year:2026,title:'Фильм '+i,desc:'Длинное описание фильма. '.repeat(20)}));
+          rebuild();showView('list');
+        });
+        const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
+        assert.equal(await page.evaluate(patch),'installed');
+        await page.locator('#list .row .detail-title').first().focus();
+        const seen=new Set();
+        for(let i=0;i<5;i++){
+          await page.keyboard.press('ArrowDown');
+          const result=await page.evaluate(()=>{
+            const row=document.activeElement?.closest('#list .row'),rect=row?.getBoundingClientRect();
+            const top=document.querySelector('.top').getBoundingClientRect().bottom;
+            return {id:row?.dataset.id,y:scrollY,visible:rect&&rect.top>=top&&rect.bottom<=innerHeight};
+          });
+          assert.ok(result.id);
+          assert.equal(seen.has(result.id),false);
+          assert.equal(result.visible,true);
+          seen.add(result.id);
+        }
+        assert.ok(await page.evaluate(()=>scrollY>0));
+      }finally{await app.close()}
+    });
+
+    await run('TV live search ranks partial Russian matches and skips stale input',async()=>{
+      const app=await openApp({viewport:{width:961,height:541},autoSync:false}),{page}=app;
+      try{
+        const calls=[];
+        let releaseOlder;
+        const older=new Promise(resolve=>{releaseOlder=resolve});
+        await page.route('https://api.themoviedb.org/3/search/multi?**',async route=>{
+          const query=new URL(route.request().url()).searchParams.get('query');calls.push(query);
+          if(query==='Инте')await older;
+          await route.fulfill({json:{results:query==='Инте'?[
+            {id:123,media_type:'movie',title:'Устаревший ответ'}
+          ]:[
+            {id:456,media_type:'tv',name:'Космическое путешествие'},
+            {id:157336,media_type:'movie',title:'Интерстеллар',original_title:'Interstellar',release_date:'2014-11-05'}
+          ]}}).catch(()=>{});
+        });
+        await page.evaluate(()=>{
+          localStorage.setItem(TOKEN_KEY,'fixture-local-tmdb');
+          document.documentElement.dataset.watchlistNativeTv='true';
+          showView('search',{restore:true});
+        });
+        const input=page.locator('#search');
+        await input.fill('И');
+        await page.waitForTimeout(500);
+        assert.equal(calls.length,0);
+        await input.fill('Инте');
+        await page.waitForFunction(()=>document.querySelector('#searchCount').textContent.includes('Поиск'));
+        await page.waitForTimeout(500);
+        assert.deepEqual(calls,['Инте']);
+        await input.fill('Интер');
+        await page.locator('#searchResults [data-id="157336"]').waitFor();
+        releaseOlder();
+        assert.equal(await page.locator('#searchResults .tmdb-result').first().getAttribute('data-id'),'157336');
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await page.evaluate(()=>document.activeElement?.closest('.tmdb-result')?.dataset.id),'157336');
+        assert.equal(await page.getByText('Устаревший ответ').count(),0);
+      }finally{await app.close()}
+    });
+
+    await run('built-in TV keyboard previews partial results and opens a suggestion with D-pad',async()=>{
+      const app=await openApp({viewport:{width:961,height:541},autoSync:false}),{page}=app;
+      try{
+        const calls=[];
+        await page.route('https://api.themoviedb.org/3/search/multi?**',async route=>{
+          calls.push(new URL(route.request().url()).searchParams.get('query'));
+          await route.fulfill({json:{results:[{id:157336,media_type:'movie',title:'Интерстеллар',original_title:'Interstellar',release_date:'2014-11-05'}]}});
+        });
+        await page.evaluate(()=>{
+          localStorage.setItem(TOKEN_KEY,'fixture-local-tmdb');
+          localStorage.setItem(RC7_KEYBOARD_KEY,'builtin');
+          addDetailsCache.set(tmdbDetailsCacheKey('movie',157336),{id:157336,title:'Интерстеллар',media_type:'movie'});
+          showView('search',{restore:true});rc5InstallKeyboardButtons();$('#search').focus();
+        });
+        await page.keyboard.press('Enter');
+        const keyboard=page.locator('.rc5-keyboard');
+        for(const letter of ['и','н','т','е','р']){
+          await keyboard.getByRole('button',{name:letter,exact:true}).focus();
+          await page.keyboard.press('Enter');
+        }
+        const suggestion=keyboard.locator('.rc5-search-suggestions button').first();
+        await suggestion.waitFor();
+        assert.match(await suggestion.innerText(),/Интерстеллар.*Interstellar.*2014/);
+        await keyboard.getByRole('button',{name:'Готово',exact:true}).focus();
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await suggestion.evaluate(node=>document.activeElement===node),true);
+        await page.keyboard.press('Enter');
+        await page.locator('#detailTitle').waitFor();
+        assert.equal(await page.locator('#detailTitle').innerText(),'Интерстеллар');
+        await page.keyboard.press('Escape');
+        await page.locator('#view-search.active').waitFor();
+        assert.equal(await page.locator('#search').inputValue(),'интер');
+        assert.deepEqual(calls,['интер']);
+      }finally{await app.close()}
+    });
 
     await run('TorrServer multi-file picker restores exact opener and rechecks file identity before playing',async()=>{
       const app=await playerApp({viewport:{width:960,height:540}}),{page}=app;
@@ -3812,7 +3915,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta106-provider-catalogs-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta107-tv-experience-1']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

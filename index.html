@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta106-provider-catalogs-1">
-<title>Watchlist Beta 106</title>
+<meta name="watchlist-build" content="beta107-tv-experience-1">
+<title>Watchlist Beta 107</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -84,6 +84,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-v
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.72);backdrop-filter:blur(7px);z-index:50;display:flex;align-items:flex-end;justify-content:center;padding:12px}.modal{width:min(650px,100%);max-height:88vh;overflow:auto;background:#10151a;border:1px solid var(--line);border-radius:24px;padding:20px}.modal h2{margin:0 0 14px}.modal input,.modal select{width:100%;background:#0b0f13;color:var(--text);border:1px solid var(--line);border-radius:13px;padding:13px;margin-bottom:9px}.result{display:grid;grid-template-columns:60px 1fr auto;gap:10px;align-items:center;padding:9px;border:1px solid var(--line);border-radius:13px;margin-top:8px}.result-poster{width:60px;aspect-ratio:2/3;background:#222 center/cover;border-radius:8px}.result small{color:var(--muted)}.close{float:right}
 .tmdb-search-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:12px}.tmdb-search-form input{margin:0}.tmdb-search-results{display:grid;gap:10px}.tmdb-result{display:grid;grid-template-columns:82px minmax(0,1fr) auto;gap:12px;align-items:start;padding:10px;border:1px solid var(--line);border-radius:15px;background:var(--panel);min-width:0}.tmdb-result-poster{width:82px;aspect-ratio:2/3;border:0;border-radius:10px;background:#20262c center/cover;color:var(--muted)}.tmdb-result-body{min-width:0}.tmdb-result-title{display:block;max-width:100%;border:0;background:transparent;color:var(--text);font:inherit;font-weight:800;text-align:left;padding:1px 0;border-radius:5px}.tmdb-result-original{color:var(--muted);font-size:12px;line-height:1.35;margin-top:3px}.tmdb-result-meta{color:var(--gold2);font-size:12px;margin-top:5px}.tmdb-result-overview{color:var(--muted);font-size:12px;line-height:1.4;margin-top:7px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.tmdb-result-actions{display:grid;gap:7px;min-width:112px}.tmdb-result-actions button{width:100%}.tmdb-result-poster:focus-visible,.tmdb-result-title:focus-visible{outline:3px solid var(--gold2);outline-offset:3px}.tmdb-preview{display:grid;grid-template-columns:180px minmax(0,1fr);gap:18px;align-items:start}.tmdb-preview-poster{width:180px;aspect-ratio:2/3;border-radius:14px;background:#20262c center/cover}.tmdb-preview-main{min-width:0}.tmdb-preview-main h2{margin-bottom:5px}.tmdb-preview-original{color:var(--muted);font-size:13px;line-height:1.4}.tmdb-preview-meta{color:var(--gold2);margin-top:10px}.tmdb-preview-genres{color:var(--muted);margin-top:8px;line-height:1.45}.tmdb-preview-overview{grid-column:1/-1;line-height:1.55;margin:0;white-space:pre-wrap}.tmdb-preview-actions{grid-column:1/-1;display:flex;gap:9px;justify-content:flex-end}.tmdb-preview-actions button{min-height:42px}.tmdb-preview-loading{color:var(--muted);padding:24px 0;text-align:center}
 .global-search-results{margin-top:14px}.global-search-hint{margin-top:14px}
+.rc5-search-status{padding:3px 8px;color:var(--muted);font-size:.85em}
+.rc5-search-status:empty{display:none}
+.rc5-search-suggestions{display:flex;flex-wrap:wrap;gap:6px}
+.rc5-search-suggestions button{display:flex;align-items:center;text-align:left;gap:6px;max-width:100%;overflow-wrap:anywhere}
+.rc5-search-suggestions img{width:26px;height:38px;object-fit:cover;border-radius:4px}
 .detail-page-header{display:flex;align-items:center;gap:12px;margin:2px 0 20px}.detail-page-back{min-height:44px;white-space:nowrap}.detail-page-status{color:var(--muted);font-size:13px}
 .detail-page-shell{display:grid;grid-template-columns:minmax(210px,300px) minmax(0,1fr);gap:clamp(22px,4vw,54px);align-items:start}.detail-page-poster{width:100%;aspect-ratio:2/3;border:1px solid var(--line);border-radius:22px;background:linear-gradient(145deg,#2e3339,#101317) center/cover;box-shadow:0 24px 60px rgba(0,0,0,.3)}
 .detail-page-main{min-width:0}.detail-page-main h1{font-size:clamp(34px,5vw,58px);line-height:1.04;margin:0 0 8px}.detail-page-original{color:var(--muted);font-size:clamp(14px,2vw,18px);line-height:1.4;margin-bottom:12px}.detail-page-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--gold2);font-weight:750;margin:12px 0}.detail-page-facts{display:grid;gap:7px;color:var(--muted);line-height:1.5;margin:14px 0}.detail-page-overview{font-size:16px;line-height:1.7;white-space:pre-wrap;margin:20px 0;color:var(--text);max-width:900px}.detail-page-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:22px}.detail-page-actions .small-btn,.detail-page-actions a{min-height:44px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}.detail-page-actions button:disabled{cursor:not-allowed;opacity:.52}.detail-page-note{width:100%;color:var(--muted);font-size:12px;line-height:1.45}.detail-page-loading,.detail-page-error{padding:42px 18px;text-align:center;border:1px dashed var(--line);border-radius:18px;color:var(--muted)}.detail-page .season-list{max-width:620px}.detail-page .season-list-body{max-height:320px;overflow:auto}.detail-page .identity-status{margin-left:0}.tonight-selection-note{max-width:620px;margin:12px 0;padding:10px 12px;border:1px solid rgba(243,188,76,.45);border-radius:12px;background:rgba(243,188,76,.08);color:var(--gold2)}
@@ -570,7 +575,8 @@ let cloudSession=null,cloudDeviceId='',cloudSyncBusy=false,cloudUiStatus='Лок
 let cloudSyncTimer=0,cloudPlaybackTimer=0,cloudRetryTimer=0,cloudPollTimer=0,cloudLeaseTimer=0,cloudSyncRequest=0,cloudSyncAbortController=null,cloudTabId='',cloudLastSeenState=null,cloudLocalDivergent=false,cloudConflictContext=null,cloudAutoSyncInitialized=false;
 let cloudAuthRouteBlocked=false,cloudAuthStartupNotice=null,modalDismissible=true,modalBackdropPointerId=null;
 let addSearchState={query:'',results:[],scrollTop:0,searchRequest:0};
-let globalSearchState={results:[],status:'idle',error:'',request:0,timer:0};
+let globalSearchState={results:[],status:'idle',error:'',request:0,timer:0,controller:null};
+const globalSearchCache=new Map();
 let addPreviewRequest=0;
 let detailLoadRequest=0;
 let detailNavState=null,activeDetailDescriptor=null,activeDetailRandom=false,activeDetailDetails=null,activeDetailRevealTonight=false;
@@ -1533,27 +1539,60 @@ function renderSearch(){
     $('#searchCount').textContent='Введите название — поиск выполняется в глобальном каталоге TMDB';
     box.innerHTML='<div class="empty global-search-hint">Локальная библиотека ищется отдельно в разделе «Мой список».</div>';return;
   }
+  if(globalSearchState.status==='short'){
+    $('#searchCount').textContent='Введите ещё один символ';
+    box.replaceChildren();return;
+  }
   $('#searchCount').textContent=`Найдено: ${results.length}`;
   box.innerHTML=results.length?results.map(x=>tmdbResultHTML(x,'global')).join(''):'<div class="empty">Фильмы и сериалы не найдены</div>';
   bindTmdbResultActions(box,'global');
   highlightTmdbSearch(box,globalSearchQuery);
 }
+function globalSearchRank(item,query){
+  const names=[item.title||item.name,item.original_title||item.original_name].map(b16Fold);
+  if(names.includes(query))return 3;
+  if(names.some(name=>name.startsWith(query)))return 2;
+  return names.some(name=>name.includes(query))?1:0;
+}
+async function loadGlobalSearchResults(query,signal){
+  if(navigator.onLine===false)throw new Error('Глобальный поиск недоступен без интернета. Локальная библиотека работает.');
+  const owner=organizerOwner(),key=JSON.stringify([owner,b16Fold(query)]),cached=globalSearchCache.get(key);
+  if(cached?.expires>Date.now()&&b65HasSearchCredentials())return cached.results;
+  const data=await tmdbSearch(query,{signal});
+  if(signal.aborted||organizerOwner()!==owner)throw new DOMException('Поиск отменён','AbortError');
+  const term=b16Fold(query),results=(Array.isArray(data?.results)?data.results:[])
+    .filter(x=>x.media_type==='movie'||x.media_type==='tv')
+    .sort((a,b)=>globalSearchRank(b,term)-globalSearchRank(a,term)).slice(0,30);
+  if(globalSearchCache.size>=24)globalSearchCache.delete(globalSearchCache.keys().next().value);
+  globalSearchCache.set(key,{expires:Date.now()+120000,results});return results;
+}
+function globalSearchError(error){
+  return error.status===429?'Слишком много запросов к TMDB. Подождите и повторите поиск.':error.message||String(error);
+}
+function cancelGlobalSearch(){
+  clearTimeout(globalSearchState.timer);globalSearchState.controller?.abort();
+  globalSearchState.controller=null;return ++globalSearchState.request;
+}
 async function runGlobalSearch(){
-  const query=globalSearchQuery.trim(),request=++globalSearchState.request;
-  clearTimeout(globalSearchState.timer);
-  if(!query){globalSearchState.results=[];globalSearchState.status='idle';globalSearchState.error='';renderSearch();return}
-  if(navigator.onLine===false){globalSearchState.status='error';globalSearchState.error='Глобальный поиск недоступен без интернета. Локальная библиотека работает.';renderSearch();return}
-  globalSearchState.status='loading';globalSearchState.error='';renderSearch();
+  const query=globalSearchQuery.trim(),request=cancelGlobalSearch();
+  globalSearchState.results=[];globalSearchState.error='';
+  if(!query){globalSearchState.status='idle';renderSearch();return}
+  const controller=new AbortController();globalSearchState.controller=controller;
+  globalSearchState.status='loading';renderSearch();
   try{
-    const data=await tmdbSearch(query);if(request!==globalSearchState.request)return;
-    globalSearchState.results=(data.results||[]).filter(x=>x.media_type==='movie'||x.media_type==='tv').slice(0,30);
-    globalSearchState.status='done';renderSearch();
-  }catch(err){if(request!==globalSearchState.request)return;globalSearchState.status='error';globalSearchState.error=err.message||String(err);renderSearch()}
+    const results=await loadGlobalSearchResults(query,controller.signal);
+    if(request!==globalSearchState.request)return;
+    globalSearchState.results=results;globalSearchState.status='done';renderSearch();
+  }catch(err){
+    if(request!==globalSearchState.request||controller.signal.aborted)return;
+    globalSearchState.status='error';globalSearchState.error=globalSearchError(err);renderSearch();
+  }finally{if(globalSearchState.controller===controller)globalSearchState.controller=null}
 }
 function scheduleGlobalSearch(){
-  clearTimeout(globalSearchState.timer);globalSearchState.request++;
-  globalSearchState.status='loading';globalSearchState.error='';renderSearch();
-  globalSearchState.timer=setTimeout(runGlobalSearch,450);
+  cancelGlobalSearch();globalSearchState.results=[];globalSearchState.error='';
+  const ready=Array.from(globalSearchQuery.trim()).length>=2;
+  globalSearchState.status=ready?'loading':'short';renderSearch();
+  if(ready)globalSearchState.timer=setTimeout(runGlobalSearch,450);
 }
 function rowHTML(it){
   const p=posterOf(it),r=ratingOf(it),id=esc(idFor(it)),genres=(it.genres||[]).slice(0,3).filter(Boolean);
@@ -1962,6 +2001,10 @@ function handleTvDirection(event){
   if((currentView==='player'&&!tvfixModalOpen())||event.defaultPrevented||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
   const modalOpen=!$('#modalBg').classList.contains('hidden');
   if(modalOpen&&$('#homeInviteForm')&&['ArrowUp','ArrowDown'].includes(event.key)&&(event.target.id==='modalBack'||event.target.closest?.('#homeInviteForm')))return;
+  if(!modalOpen&&currentView==='search'&&event.target.id==='search'&&event.key==='ArrowDown'&&document.documentElement.dataset.watchlistNativeTv==='true'){
+    const first=$$('#searchResults .tmdb-preview-open').find(isTvFocusable);
+    if(first){event.preventDefault();event.stopPropagation();focusTvElement(first);return}
+  }
   if(isTvEditable(event.target))return;const candidates=tvNavigationCandidates(modalOpen);if(!candidates.length)return;
   const active=candidates.includes(document.activeElement)?document.activeElement:candidates[0],direction=event.key.slice(5).toLowerCase(),navTarget=tvPrimaryNavNeighbor(active,direction),carouselTarget=tvCarouselNeighbor(active,direction),viewCandidates=tvFocusableElements($('#view-'+currentView)),navExit=modalOpen?null:tvContentToPrimaryNav(active,direction,viewCandidates),spatialCandidates=!active.closest('.desktop-side,.nav')&&(direction==='up'||direction==='down')?candidates.filter(candidate=>!candidate.closest('.desktop-side,.nav')):candidates;
   const sourceTarget=modalOpen&&document.documentElement.dataset.watchlistNativeTv==='true'?tvSourceDirection(active,direction):null;
@@ -4452,9 +4495,13 @@ function openSeriesReleaseCalendar(){
 }
 $('#seriesReleaseCalendar').onclick=openSeriesReleaseCalendar;
 
-async function tmdbSearch(q){
-  const cloudResult=await tmdbEdgeRequest({operation:'search/multi',query:q});if(cloudResult!==null)return cloudResult;
-  const token=localStorage.getItem(TOKEN_KEY);if(!token)throw new Error('Сначала сохрани TMDB Token в настройках приложения.');const r=await fetch('https://api.themoviedb.org/3/search/multi?query='+encodeURIComponent(q)+'&language=ru-RU&include_adult=false',{headers:{Authorization:'Bearer '+token,accept:'application/json'}});if(!r.ok)throw new Error('TMDB '+r.status);return r.json()
+async function tmdbSearch(q,{signal=null}={}){
+  const cloudResult=await tmdbEdgeRequest({operation:'search/multi',query:q},{signal});if(cloudResult!==null)return cloudResult;
+  if(signal?.aborted)throw new DOMException('Поиск отменён','AbortError');
+  const token=localStorage.getItem(TOKEN_KEY);if(!token)throw new Error('Сначала сохрани TMDB Token в настройках приложения.');
+  const r=await fetch('https://api.themoviedb.org/3/search/multi?query='+encodeURIComponent(q)+'&language=ru-RU&include_adult=false',{headers:{Authorization:'Bearer '+token,accept:'application/json'},signal});
+  if(!r.ok){const error=new Error('TMDB '+r.status);error.status=r.status;throw error}
+  return r.json();
 }
 async function tmdbDetails(mediaType,id){
   const kind=mediaType==='tv'?'tv':'movie';
@@ -5179,7 +5226,7 @@ function openSourceCenter(backFn=openTechPanel){
 }
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
-  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 106 · Provider Catalogs</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
+  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 107 · TV Experience</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
 }
 
 function addedItemFromTmdb(x){
@@ -5801,14 +5848,19 @@ function rc7PushKeyboard(k){try{k.historyURL=location.href;k.historyId=String(Da
 function rc7FinishClose(k,commit){
   if(!k.input.isConnected)return;
   if(commit){k.input.value=k.value;k.input.dispatchEvent(new Event('input',{bubbles:true}));
-    if(k.input.id==='search'){b16RecordSearch(k.value);runGlobalSearch();}
+    if(k.input.id==='search'){
+      b16RecordSearch(k.value);runGlobalSearch();
+      if(k.suggestion){
+        openTmdbDetail(k.suggestion.media_type,k.suggestion.id,{itemKey:'control:search',triggerRole:'details'});return;
+      }
+    }
     else if(k.input.id==='tmdbQ'){const form=k.input.form;if(form){if(typeof form.requestSubmit==='function')form.requestSubmit();else form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))}}
     else if(k.input.id==='manualQuery')$('#manualSearchBtn')?.click();}
   const target=k.input.id==='homeSearch'&&commit?$('#listSearch'):k.input;
   if(target?.getClientRects().length){const focus=rc7Managed(target)?target:(k.trigger!==k.input&&k.trigger?.isConnected&&k.trigger.getClientRects().length?k.trigger:target);if(focus===target&&!rc7Managed(target)&&k.trigger===k.input){target.blur();return}focus.focus({preventScroll:true})}
 }
 function rc7CloseKeyboard(commit=false,fromHistory=false){
-  const k=rc5Keyboard;if(!k)return;rc5Keyboard=null;k.panel.remove();
+  const k=rc5Keyboard;if(!k)return;rc5Keyboard=null;clearTimeout(k.searchTimer);k.searchRequest?.abort();k.panel.remove();
   if(!fromHistory&&k.historyId&&history.state?.rc7Keyboard===k.historyId&&location.href===k.historyURL){
     rc7Closing={k,commit,timer:0};const pending=rc7Closing;
     pending.timer=setTimeout(()=>{if(rc7Closing!==pending)return;rc7Closing=null;try{if(history.state?.rc7Keyboard===k.historyId){const state={...history.state};delete state.rc7Keyboard;history.replaceState(state,'',location.href)}}catch(_){}rc7FinishClose(k,commit)},750);
@@ -5826,6 +5878,30 @@ function rc7OnPopState(event){
 function rc7BackKey(event){return ['Escape','BrowserBack','GoBack','Backspace','Back','Cancel','XF86Back'].includes(event.key)||[4,166,461,10009].includes(event.keyCode)}
 
 function rc5CloseKeyboard(commit=false){rc7CloseKeyboard(commit)}
+function rc5QueueSearchSuggestions(k,host,status){
+  clearTimeout(k.searchTimer);k.searchRequest?.abort();host.replaceChildren();
+  const query=k.value.trim();
+  if(Array.from(query).length<2){status.textContent='';return}
+  const controller=new AbortController();k.searchRequest=controller;
+  status.textContent='Ищу подсказки…';
+  k.searchTimer=setTimeout(async()=>{
+    try{
+      const data=await loadGlobalSearchResults(query,controller.signal);
+      if(controller.signal.aborted||rc5Keyboard!==k)return;
+      const matches=data.filter(item=>searchType==='all'||item.media_type===(searchType==='M'?'movie':'tv')).slice(0,4);
+      status.textContent=matches.length?'Подсказки':'Совпадений нет';
+      for(const item of matches){
+        const button=document.createElement('button'),title=item.title||item.name||'Без названия';
+        const original=item.original_title||item.original_name,year=(item.release_date||item.first_air_date||'').slice(0,4);
+        const label=document.createElement('span');button.type='button';
+        label.textContent=[title,original&&b16Fold(title)!==b16Fold(original)?original:'',year,item.media_type==='tv'?'Сериал':'Фильм'].filter(Boolean).join(' · ');
+        const poster=b102PosterPath(item.poster_path);
+        if(poster){const image=document.createElement('img');image.src=poster;image.alt='';button.append(image)}
+        button.append(label);button.onclick=()=>{k.suggestion=item;rc5CloseKeyboard(true)};host.append(button);
+      }
+    }catch(error){if(!controller.signal.aborted&&rc5Keyboard===k)status.textContent=globalSearchError(error)}
+  },450);
+}
 function rc5OpenKeyboard(input,trigger){
   if(!input||!RC5_SEARCH_IDS.has(input.id)||input.disabled||(input.readOnly&&!rc7Managed(input)))return;
   if(rc5Keyboard||rc7Closing)return;
@@ -5834,10 +5910,16 @@ function rc5OpenKeyboard(input,trigger){
   const k=rc5Keyboard={panel,input,trigger,value:input.value,caret:input.value.length,lang:'ru',shift:false};
   const preview=document.createElement('div');preview.className='rc5-preview';preview.setAttribute('aria-live','polite');
   const rows=document.createElement('div');panel.append(preview,rows);document.body.append(panel);
+  if(input.id==='search'){
+    const status=document.createElement('div'),suggestions=document.createElement('div');
+    status.className='rc5-search-status';status.setAttribute('role','status');
+    suggestions.className='rc5-keyrow rc5-search-suggestions';panel.append(status,suggestions);
+    k.updateSuggestions=()=>rc5QueueSearchSuggestions(k,suggestions,status);
+  }
   function update(){preview.textContent=k.value.slice(0,k.caret)+'▏'+k.value.slice(k.caret)}
   function draw(focusIndex=0){rows.replaceChildren();const groups=[['RU','EN','123','⇧'],...RC5_KEYS[k.lang].map(r=>Array.from(k.shift?r.toUpperCase():r)),['←','→','Пробел','⌫','Очистить','Готово','Отмена']];
-    for(const group of groups){const row=document.createElement('div');row.className='rc5-keyrow';for(const label of group){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{const index=[...rows.querySelectorAll('button')].indexOf(b);if(['RU','EN','123'].includes(label)){k.lang={RU:'ru',EN:'en','123':'num'}[label];draw(index);return}if(label==='⇧'){k.shift=!k.shift;draw(index);return}if(label==='Готово'){rc5CloseKeyboard(true);return}if(label==='Отмена'){rc5CloseKeyboard();return}if(label==='←'||label==='→'){k.caret=Math.max(0,Math.min(k.value.length,k.caret+(label==='←'?-1:1)))}else{const edit=rc5EditText(k.value,k.caret,k.caret,label==='⌫'?'delete':label==='Очистить'?'clear':label==='Пробел'?' ':label);k.value=edit.value;k.caret=edit.caret}update()};row.append(b)}rows.append(row)}update();const buttons=rows.querySelectorAll('button');buttons[Math.min(focusIndex,buttons.length-1)]?.focus();}
-  rc7PushKeyboard(k);draw();
+    for(const group of groups){const row=document.createElement('div');row.className='rc5-keyrow';for(const label of group){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{const index=[...rows.querySelectorAll('button')].indexOf(b);if(['RU','EN','123'].includes(label)){k.lang={RU:'ru',EN:'en','123':'num'}[label];draw(index);return}if(label==='⇧'){k.shift=!k.shift;draw(index);return}if(label==='Готово'){rc5CloseKeyboard(true);return}if(label==='Отмена'){rc5CloseKeyboard();return}if(label==='←'||label==='→'){k.caret=Math.max(0,Math.min(k.value.length,k.caret+(label==='←'?-1:1)))}else{const edit=rc5EditText(k.value,k.caret,k.caret,label==='⌫'?'delete':label==='Очистить'?'clear':label==='Пробел'?' ':label);k.value=edit.value;k.caret=edit.caret;k.updateSuggestions?.()}update()};row.append(b)}rows.append(row)}update();const buttons=rows.querySelectorAll('button');buttons[Math.min(focusIndex,buttons.length-1)]?.focus();}
+  rc7PushKeyboard(k);draw();k.updateSuggestions?.();
 }
 function rc5KeyboardEvent(event){
   const k=rc5Keyboard;if(!k)return false;
@@ -6147,7 +6229,7 @@ function b16ChooseField(key){const field=b16Fields()[key];if(!field)return;openS
 function b16RenderPicker(focusId){const fields=b16Fields();if(!fields.genre.values.some(([v])=>v===b16Picker.genre))b16Picker.genre='all';const controls=Object.entries(fields).map(([key,f])=>`<button type="button" class="small-btn b16-filter" id="b16-field-${key}" data-b16-field="${key}"><small>${esc(f.label)}</small><b>${esc(f.values.find(([v])=>v===b16Picker[key])?.[1]||'Любой')}</b></button>`).join('');openModal(`<h2>Что посмотреть сегодня?</h2><p class="b16-muted">Подбор из твоей библиотеки. Настроение приблизительно определяется по жанрам; новые данные из сети не запрашиваются. Для сериалов выбери время без ограничения или покажи неизвестную длительность отдельно.</p><div class="b16-filters">${controls}</div><div class="b16-actions"><button type="button" class="small-btn" id="b16Unwatched" aria-pressed="${b16Picker.unwatched}">${b16Picker.unwatched?'✓ ':'○ '}Только непросмотренные</button><button type="button" class="small-btn" id="b16Unknown" aria-pressed="${b16Picker.unknown}">${b16Picker.unknown?'✓ ':'○ '}Отдельно показать неизвестную длительность</button></div><div class="b16-actions"><button type="button" class="small-btn gold" id="b16Find">Подобрать</button><button type="button" class="small-btn" id="b16ResetPicker">Сбросить</button></div><div id="b16PickerResults" aria-live="polite"></div>`);$$('#modal [data-b16-field]').forEach(b=>b.onclick=()=>b16ChooseField(b.dataset.b16Field));$('#b16Unwatched').onclick=()=>{b16Picker.unwatched=!b16Picker.unwatched;b16PickerChanged();b16RenderPicker('b16Unwatched')};$('#b16Unknown').onclick=()=>{b16Picker.unknown=!b16Picker.unknown;b16PickerChanged();b16RenderPicker('b16Unknown')};$('#b16ResetPicker').onclick=()=>{b16Picker={...B16_PICK_DEFAULT};b16PickerChanged();b16RenderPicker('b16ResetPicker')};$('#b16Find').onclick=()=>{b16PickerRan=true;b16Page=0;b16DrawResults()};if(b16PickerRan)b16DrawResults();if(focusId)requestAnimationFrame(()=>document.getElementById(focusId)?.focus())}
 function b16DrawResults(){const host=$('#b16PickerResults');if(!host)return;const {matches,unknown,counts}=b16Pick(b16Models(items),b16Picker),pageSize=5,pages=Math.max(1,Math.ceil(matches.length/pageSize),Math.ceil(unknown.length/pageSize));b16Page%=pages;const part=matches.slice(b16Page*pageSize,(b16Page+1)*pageSize),other=unknown.slice(b16Page*pageSize,(b16Page+1)*pageSize);const all=[...part,...other],row=(m,i)=>`<div class="b16-result"><div><b>${esc(m.title)}</b><small>${esc([m.type==='S'?'Сериал':'Фильм',m.minutes!==null?m.minutes+' мин':'Длительность неизвестна',m.rating!==null?'★ '+m.rating.toFixed(1):'Без рейтинга',m.watched?'Просмотрено':'Не просмотрено',...m.genres.slice(0,3)].join(' · '))}</small></div><button type="button" class="small-btn" data-b16-detail="${i}">Карточка</button><button type="button" class="small-btn gold" data-b16-tonight="${i}">На вечер</button></div>`;host.innerHTML=`<h3>Подходят: ${matches.length}</h3>${part.map(row).join('')||'<p class="b16-muted">Нет подходящих позиций на этой странице. Измени фильтры или включи неизвестную длительность.</p>'}${counts.unknown?`<p class="b16-muted">Без подтверждённой длительности: ${counts.unknown}. Сериалы не считаются фильмами по хронометражу.</p>`:''}${other.length?`<h3>Длительность неизвестна — отдельно</h3>${other.map((m,i)=>row(m,i+part.length)).join('')}`:''}${!matches.length&&!unknown.length?`<p class="b16-muted">Исключено по очереди: тип ${counts.type}, просмотр ${counts.watched}, жанр ${counts.genre}, настроение ${counts.mood}, рейтинг ${counts.rating}, время ${counts.time}. Фильтры не ослаблены автоматически.</p>`:''}${pages>1?`<button type="button" class="small-btn" id="b16More">Другой вариант · ${b16Page+1}/${pages}</button>`:''}`;host.querySelectorAll('[data-b16-detail]').forEach(b=>b.onclick=()=>{const m=all[Number(b.dataset.b16Detail)];if(m&&byId(m.id))openLibraryDetail(m.id,{itemKey:'control:b16PickBtn',triggerRole:'details'})});host.querySelectorAll('[data-b16-tonight]').forEach(b=>b.onclick=()=>{const m=all[Number(b.dataset.b16Tonight)],it=m&&byId(m.id);if(!it)return;if(it.type==='S')openSeriesTonightSelector(it,{backFn:()=>b16RenderPicker()});else{setTonight(m.id);closeModal()}});if($('#b16More'))$('#b16More').onclick=()=>{b16Page=(b16Page+1)%pages;b16DrawResults();$('#b16More')?.focus()}}
 // Independent row-wise navigation: adjacent row only; keep x anchor during vertical movement.
-function b16KeyboardMove(k,active,direction){const rows=[...k.panel.querySelectorAll('.rc5-keyrow')].map(r=>[...r.querySelectorAll('button')].filter(b=>b.getClientRects().length&&!b.disabled));const i=rows.findIndex(r=>r.includes(active));if(i<0){k.b16Anchor=null;return rows.flat()[0]||null}const row=rows[i],j=row.indexOf(active);if(direction==='left'||direction==='right'){k.b16Anchor=null;return row[j+(direction==='left'?-1:1)]||active}const dest=rows[i+(direction==='up'?-1:1)];if(!dest?.length)return active;const rect=active.getBoundingClientRect(),x=k.b16Anchor?.element===active?k.b16Anchor.x:(rect.left+rect.right)/2;let best=null,score=Infinity;for(const b of dest){const r=b.getBoundingClientRect(),distance=Math.max(r.left-x,x-r.right,0),rank=distance*10000+Math.abs((r.left+r.right)/2-x);if(rank<score){score=rank;best=b}}if(best)k.b16Anchor={element:best,x};return best||active}
+function b16KeyboardMove(k,active,direction){const rows=[...k.panel.querySelectorAll('.rc5-keyrow')].map(r=>[...r.querySelectorAll('button')].filter(b=>b.getClientRects().length&&!b.disabled)).filter(row=>row.length);const i=rows.findIndex(r=>r.includes(active));if(i<0){k.b16Anchor=null;return rows.flat()[0]||null}const row=rows[i],j=row.indexOf(active);if(direction==='left'||direction==='right'){k.b16Anchor=null;return row[j+(direction==='left'?-1:1)]||active}const dest=rows[i+(direction==='up'?-1:1)];if(!dest?.length)return active;const rect=active.getBoundingClientRect(),x=k.b16Anchor?.element===active?k.b16Anchor.x:(rect.left+rect.right)/2;let best=null,score=Infinity;for(const b of dest){const r=b.getBoundingClientRect(),distance=Math.max(r.left-x,x-r.right,0),rank=distance*10000+Math.abs((r.left+r.right)/2-x);if(rank<score){score=rank;best=b}}if(best)k.b16Anchor={element:best,x};return best||active}
 $('#b16PickBtn').onclick=()=>{b16PickerRan=false;b16Page=0;b16RenderPicker()};window.b16DiscoveryReady=true;b16ApplyShelves();b16RenderHistory();
 // END B16 local Discovery
 
@@ -7798,7 +7880,7 @@ function b25MountCatalog(target,pane,{snapshot,select,add,refresh,preload,cancel
     q('.b65-torrent-count').textContent=b65TorrentSummary(total,rows);
     const active=document.activeElement,focusedCard=root.contains(active)?active.closest('[data-b65-torrent-key]'):null,focusKey=focusedCard?.dataset.b65TorrentKey,focusLabel=focusedCard?active.textContent:'';
     root.replaceChildren();const one=B25Catalog.uniqueReady(rows);quick.hidden=!one;quick.disabled=!!snap.busy;quick.dataset.tvSourceChoice='';quick.onclick=()=>{if(alive()&&one)select(one)};
-    for(const c of rows.slice(0,40)){const card=document.createElement('section');card.className='b25-match';card.dataset.b65TorrentKey=b65TorrentKey(c);const title=document.createElement('b'),info=document.createElement('small');title.textContent=c.title;info.textContent=[c.fileName,c.quality?c.quality+'p (каталог)':'',c.audio,c.length?(c.length/1048576).toFixed(0)+' МиБ':'',c.seeds===null?'':'Сиды: '+c.seeds,c.rights,c.conflict?'Файл не совпадает':c.ready?'Готов к запуску':!c.compatible?'Нужен GStreamer':c.torrent?'Ожидаются метаданные':'Не добавлен'].filter(Boolean).join(' · ');card.append(title,info);if(c.ready){const play=button('Смотреть',()=>select(c),!!snap.busy);if(c!==one)play.dataset.tvSourceChoice='';card.append(play);if(!resumablePlaybackProgress(target))card.append(button('Подготовить начало',()=>{if(alive()&&confirm('Начать предварительную буферизацию? Сервер может обмениваться данными с другими участниками.'))preload(c)},!!snap.busy))}else if(!c.torrent&&snap.diag&&c.compatible)card.append(button('Добавить раздачу',()=>{if(alive()&&confirm('Добавить указанную раздачу? Проверьте права на контент. TorrServer может обмениваться данными с другими участниками.'))add(c)},!!snap.busy));root.append(card)}
+    for(const c of rows.slice(0,40)){const card=document.createElement('section');card.className='b25-match';card.dataset.b65TorrentKey=b65TorrentKey(c);const title=document.createElement('b'),info=document.createElement('small');title.textContent=c.title;info.textContent=[c.fileName,c.quality?c.quality+'p (каталог)':'',c.audio,c.length?(c.length/1048576).toFixed(0)+' МиБ':'',c.seeds===null?'':'Сиды: '+c.seeds,c.rights,c.conflict?'Файл не совпадает':c.ready?'Готов к запуску':!c.compatible?'Нужен GStreamer':c.torrent?'Ожидаются метаданные':'Не добавлен'].filter(Boolean).join(' · ');card.append(title,info);if(c.ready){const play=button('Смотреть',()=>select(c),!!snap.busy);if(c!==one)play.dataset.tvSourceChoice='';if(c!==one||document.documentElement.dataset.watchlistNativeTv!=='true')card.append(play);if(!resumablePlaybackProgress(target))card.append(button('Подготовить начало',()=>{if(alive()&&confirm('Начать предварительную буферизацию? Сервер может обмениваться данными с другими участниками.'))preload(c)},!!snap.busy))}else if(!c.torrent&&snap.diag&&c.compatible)card.append(button('Добавить раздачу',()=>{if(alive()&&confirm('Добавить указанную раздачу? Проверьте права на контент. TorrServer может обмениваться данными с другими участниками.'))add(c)},!!snap.busy));root.append(card)}
     if(!rows.length)root.textContent=total.length?'Нет вариантов с выбранными фильтрами. Измените фильтры.':'Точных совпадений в подключённом каталоге нет. Можно выбрать локальный файл раздачи ниже.';
     if(focusKey){const card=[...root.querySelectorAll('[data-b65-torrent-key]')].find(x=>x.dataset.b65TorrentKey===focusKey);const control=card?[...card.querySelectorAll('button')].find(x=>x.textContent===focusLabel):null;if(control&&!control.disabled)control.focus({preventScroll:true});else settingsSummary.focus({preventScroll:true});}
     drawStats(snap.rows)
@@ -8516,7 +8598,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta106-provider-catalogs-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta107-tv-experience-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>
