@@ -55,7 +55,9 @@ public final class PlayerActivity extends Activity {
     private String mediaTitle, mediaLabel, playbackId;
     private boolean remoteActive, remoteBusy;
     private int remoteEpoch, remoteSeq, awaitingPlay, terminalSequence;
-    private long playDeadline;
+    private long playDeadline,retryAvailableAt;
+    private long rateLimitWaitUntil;
+    private int mediaGeneration;
     private JSONObject remoteReceipt;
 
     private boolean playWhenReady=true, failed, attemptReady;
@@ -65,7 +67,10 @@ public final class PlayerActivity extends Activity {
         if(player==null)return;
         checkpoint(false);
         writeJournal(false);
-        if(!failed && player.getPlaybackState()==Player.STATE_BUFFERING){
+        long clock=android.os.SystemClock.elapsedRealtime();
+        if(rateLimitWaitUntil>clock&&!failed){
+            status.setText("Источник ограничил запросы · повтор через "+((rateLimitWaitUntil-clock+999)/1000)+" с");
+        }else if(!failed && player.getPlaybackState()==Player.STATE_BUFFERING){
             long at=player.getCurrentPosition(), buffered=player.getBufferedPosition();
             long seconds=bufferMonitor.bufferSeconds(at,buffered);
             boolean stalled=bufferMonitor.observe(android.os.SystemClock.elapsedRealtime(),at,buffered);
@@ -73,6 +78,8 @@ public final class PlayerActivity extends Activity {
             boolean retryFocused=retry.hasFocus();retry.setVisibility(stalled?View.VISIBLE:View.GONE);status.setVisibility(View.VISIBLE);updateOverlay();
             if(retryFocused&&!stalled)view.requestFocus();
         }
+        if(failed)retry.setEnabled(clock>=retryAvailableAt);
+        if(controllerVisible&&ready&&!failed&&player.getPlaybackState()==Player.STATE_READY)updatePlayingSummary();
         pollPlaybackRemote();
         handler.postDelayed(this,1000);
     }};
@@ -108,8 +115,9 @@ public final class PlayerActivity extends Activity {
         root.addView(view,new FrameLayout.LayoutParams(-1,-1));
         top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setBackgroundColor(0xB010151A);
         back=new Button(this);back.setText("Назад");back.setOnClickListener(v->finishWithProgress());top.addView(back);
-        status=new TextView(this);status.setTextColor(Color.WHITE);status.setText("Media3 · подключение");status.setPadding(12,0,12,0);top.addView(status,new LinearLayout.LayoutParams(0,-2,1));
+        status=new TextView(this);status.setTextColor(Color.WHITE);status.setMaxLines(3);status.setEllipsize(android.text.TextUtils.TruncateAt.END);status.setText("Media3 · подключение");status.setPadding(12,0,12,0);top.addView(status,new LinearLayout.LayoutParams(0,-2,1));
         retry=new Button(this);retry.setText("Повторить");retry.setVisibility(View.GONE);retry.setOnClickListener(v->{
+            if(android.os.SystemClock.elapsedRealtime()<retryAvailableAt)return;
             if(getIntent().getBooleanExtra("refreshOnRetry",false)){finishPlayback(false,"refresh");return;}
             release();initialize();
         });top.addView(retry);
@@ -134,11 +142,33 @@ public final class PlayerActivity extends Activity {
     }
     // TV uses the hardware Back key; the extra Back button is error-only.
     // Never let a stale Media3 visibility callback put it on top of normal video.
+    private void updatePlayingSummary(){
+        if(player==null||status==null)return;
+        long at=player.getCurrentPosition(),duration=player.getDuration();
+        String heading=mediaTitle;
+        if(mediaLabel!=null&&!mediaLabel.isEmpty())heading+=" · "+mediaLabel;
+        Format video=player.getVideoFormat();
+        ArrayList<String> info=new ArrayList<>();
+        if(video!=null&&video.width>0&&video.height>0)info.add(video.width+" × "+video.height);
+        if(video!=null&&video.bitrate>0)info.add(Math.round(video.bitrate/1000f)+" кбит/с");
+        info.add("Буфер "+bufferMonitor.bufferSeconds(at,player.getBufferedPosition())+" с");
+        long seconds=NativePlaybackPolicy.remainingWallSeconds(at,duration,player.getPlaybackParameters().speed);
+        if(seconds>0){
+            String finish=android.text.format.DateFormat.getTimeFormat(this).format(
+                new java.util.Date(System.currentTimeMillis()+seconds*1000));
+            info.add("Окончание ≈ "+finish);
+        }
+        status.setText(heading+"\n"+String.join(" · ",info));
+        status.setVisibility(View.VISIBLE);
+    }
     private void updateOverlay(){
         if(top==null)return;
         boolean showBack=PlayerOverlayPolicy.showBack(tv,controllerVisible,failed);
         View focused=top.findFocus();
         back.setVisibility(showBack?View.VISIBLE:View.GONE);
+        if(ready&&!failed&&!ended&&player!=null&&player.getPlaybackState()==Player.STATE_READY){
+            if(controllerVisible)updatePlayingSummary();else status.setVisibility(View.INVISIBLE);
+        }
         boolean showEpisode=controllerVisible||ended;
         boolean showOptions=controllerVisible&&ready&&!failed;
         videoOptions.setVisibility(showOptions?View.VISIBLE:View.GONE);
@@ -157,10 +187,30 @@ public final class PlayerActivity extends Activity {
     private void initialize(){
         if(player!=null || stream==null)return;
         failed=false;attemptReady=false;bufferMonitor.reset();retry.setVisibility(View.GONE);webFallback.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText(builtIn?"Media3 · встроенный MP4":StreamPolicy.validate(stream)!=null?"Media3 · локальный TorrServer":"Media3 · HTTPS");updateOverlay();
+        final int generation=++mediaGeneration;
+        final NativePlaybackPolicy.ResourceLength size="hls".equals(format)?null:new NativePlaybackPolicy.ResourceLength();
         androidx.media3.datasource.DataSource.Factory data = builtIn ?
-            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(stream,message->handler.post(()->trace(message)));
+            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(stream,size,message->handler.post(()->{if(generation==mediaGeneration)trace(message);}));
+        rateLimitWaitUntil=0;retryAvailableAt=0;retry.setEnabled(true);
+        DefaultMediaSourceFactory mediaFactory=new DefaultMediaSourceFactory(data).setLoadErrorHandlingPolicy(
+            new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(){
+                private int attempts;
+                @Override public synchronized long getRetryDelayMsFor(LoadErrorInfo info){
+                    ScopedMediaDataSource.Failure failure=transportFailure(info.exception);
+                    if(failure==null||failure.http!=429)return super.getRetryDelayMsFor(info);
+                    long delay=NativePlaybackPolicy.rateLimitDelayMs(attempts,failure.retryAfterMs);
+                    if(delay<0)return C.TIME_UNSET;
+                    attempts++;
+                    handler.post(()->{
+                        if(generation!=mediaGeneration||player==null||failed||returning)return;
+                        rateLimitWaitUntil=android.os.SystemClock.elapsedRealtime()+delay;
+                        trace("rate-limit retryMs="+delay);
+                    });
+                    return delay;
+                }
+            });
         player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(5000).setSeekForwardIncrementMs(5000)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
+            .setMediaSourceFactory(mediaFactory)
             .setAudioAttributes(AudioAttributes.DEFAULT,true).setHandleAudioBecomingNoisy(true).build();
         String preferred=playbackSettings().getString("audioLanguage",null);
         String subtitles=playbackSettings().getString("subtitleLanguage","");
@@ -179,7 +229,7 @@ public final class PlayerActivity extends Activity {
             @Override public void onPlaybackStateChanged(int state){
                 if(failed)return;
                 trace("state="+state);
-                if(state==Player.STATE_READY){ready=true;attemptReady=true;bufferMonitor.reset();checkpoint(false);if(deliberate)writeJournal(true);status.setVisibility(View.INVISIBLE);retry.setVisibility(View.GONE);}
+                if(state==Player.STATE_READY){rateLimitWaitUntil=0;ready=true;attemptReady=true;bufferMonitor.reset();checkpoint(false);if(deliberate)writeJournal(true);status.setVisibility(View.INVISIBLE);retry.setVisibility(View.GONE);}
                 else if(state==Player.STATE_BUFFERING){bufferMonitor.reset();retry.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText("Media3 · подготовка видео…");}
                 else if(state==Player.STATE_ENDED){bufferMonitor.reset();retry.setVisibility(View.GONE);ended=true;checkpoint(false);writeJournal(true);status.setVisibility(View.VISIBLE);status.setText("Просмотр завершён");if(hasNext&&autoNext)finishPlayback(false,"continue");}
                 updateOverlay();
@@ -194,6 +244,12 @@ public final class PlayerActivity extends Activity {
             }
             @Override public void onPlayerError(PlaybackException error){
                 trace("error="+error.errorCode);
+                ScopedMediaDataSource.Failure failure=transportFailure(error);
+                if(failure!=null&&failure.http==429){
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    retryAvailableAt=now+Math.min(Long.MAX_VALUE-now,Math.max(2000,failure.retryAfterMs));
+                    retry.setEnabled(false);
+                }
                 checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Источник: "+(builtIn?"встроенное видео":StreamPolicy.validate(stream)!=null?"TorrServer":String.valueOf(android.net.Uri.parse(stream).getHost()))+"\nОшибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")\n"+playbackErrorAdvice(error));retry.setVisibility(View.VISIBLE);if(getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
             }
         });
@@ -302,12 +358,16 @@ public final class PlayerActivity extends Activity {
     }
     private String playbackErrorAdvice(PlaybackException error){
         boolean refresh=getIntent().getBooleanExtra("refreshOnRetry",false);
-        Throwable cause=error;
-        for(int i=0;i<8&&cause!=null;i++,cause=cause.getCause())if(cause instanceof ScopedMediaDataSource.Failure){
-            ScopedMediaDataSource.Failure failure=(ScopedMediaDataSource.Failure)cause;
-            return NativePlaybackPolicy.transportAdvice(failure.kind,failure.http,refresh)+(failure.rangeDetails.isEmpty()?"":"\n"+failure.rangeDetails);
-        }
+        ScopedMediaDataSource.Failure failure=transportFailure(error);
+        if(failure!=null)return NativePlaybackPolicy.transportAdvice(failure.kind,failure.http,refresh)+
+            (failure.rangeDetails.isEmpty()?"":"\n"+failure.rangeDetails);
         return NativePlaybackPolicy.errorAdvice(error.getErrorCodeName(),refresh);
+    }
+    private static ScopedMediaDataSource.Failure transportFailure(Throwable cause){
+        for(int i=0;i<8&&cause!=null;i++,cause=cause.getCause()){
+            if(cause instanceof ScopedMediaDataSource.Failure)return (ScopedMediaDataSource.Failure)cause;
+        }
+        return null;
     }
     private boolean validOverride(ExoPlayer media,TrackSelectionOverride override,int type){
         if(player!=media||override==null)return false;
@@ -426,6 +486,7 @@ public final class PlayerActivity extends Activity {
             }).show();
     }
     private void release(){
+        mediaGeneration++;
         handler.removeCallbacks(tick);
         if(player!=null){checkpoint(false);playWhenReady=player.getPlayWhenReady();view.setPlayer(null);player.release();player=null;}
     }

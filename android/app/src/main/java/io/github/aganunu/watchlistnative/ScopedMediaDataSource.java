@@ -19,25 +19,28 @@ import java.util.Map;
 final class ScopedMediaDataSource extends BaseDataSource {
     /** Only allowlisted reason and HTTP code cross the transport boundary; never an address. */
     static final class Failure extends IOException {
-        final String kind;final int http;final String rangeDetails;
+        final String kind;final int http;final String rangeDetails;final long retryAfterMs;
         Failure(String kind,int http){this(kind,http,"");}
-        Failure(String kind,int http,String rangeDetails){
+        Failure(String kind,int http,String rangeDetails){this(kind,http,rangeDetails,-1);}
+        Failure(String kind,int http,String rangeDetails,long retryAfterMs){
             super("Approved media request: "+kind+(http>0?" HTTP "+http:""));
-            this.kind=kind;this.http=http;this.rangeDetails=rangeDetails;
+            this.kind=kind;this.http=http;this.rangeDetails=rangeDetails;this.retryAfterMs=retryAfterMs;
         }
     }
     private final String source;
     private final java.util.function.Consumer<String> trace;
+    private final NativePlaybackPolicy.ResourceLength resourceLength;
     private HttpURLConnection connection;
     private InputStream stream;
     private Uri uri;
     private boolean started;
     private long remaining;
 
-    ScopedMediaDataSource(String source,java.util.function.Consumer<String> trace) {
+    ScopedMediaDataSource(String source,NativePlaybackPolicy.ResourceLength resourceLength,java.util.function.Consumer<String> trace) {
         super(true);
         this.source = source;
         this.trace = trace;
+        this.resourceLength=resourceLength;
     }
 
     @Override public long open(DataSpec spec) throws IOException {
@@ -59,7 +62,11 @@ final class ScopedMediaDataSource extends BaseDataSource {
             int response = connection.getResponseCode();
             trace.accept("http="+response+" rangeStart="+spec.position+" requestedLength="+spec.length+
                 " contentLength="+connection.getContentLengthLong());
-            if(response==416&&NativePlaybackPolicy.rangeAtEnd(connection.getHeaderField("Content-Range"),spec.position)){
+            String contentRange=connection.getHeaderField("Content-Range");
+            long length=connection.getContentLengthLong();
+            boolean sameResource=resourceLength!=null&&source.equals(spec.uri.toString());
+            if(response==416&&NativePlaybackPolicy.rangeAtEnd(contentRange,spec.position)&&
+                (!sameResource||resourceLength.matches(spec.position))){
                 // A verified read exactly at EOF is a successful empty read. An
                 // out-of-bounds offset or an unverified 416 remains an error.
                 uri=spec.uri;
@@ -73,12 +80,16 @@ final class ScopedMediaDataSource extends BaseDataSource {
                 throw new Failure("http",416,NativePlaybackPolicy.rangeFailureDetails(
                     spec.position,spec.length,connection.getContentLengthLong(),size));
             }
+            if(response==429)throw new Failure("http",429,"",NativePlaybackPolicy.retryAfterMs(
+                connection.getHeaderField("Retry-After"),System.currentTimeMillis()));
             if (response != 200 && response != 206) {
                 throw new Failure(response>=300&&response<400?"redirect":"http",response);
             }
-            if (response == 206 && !NativePlaybackPolicy.validRange(connection.getHeaderField("Content-Range"),spec.position)) {
-                throw new Failure("range",0);
-            }
+            if(response==206){
+                NativePlaybackPolicy.PartialRange range=NativePlaybackPolicy.partialRange(contentRange,spec.position,spec.length,length);
+                if(range==null||sameResource&&!resourceLength.matches(range.total))throw new Failure("range",0);
+                length=range.length;
+            }else if(sameResource&&!resourceLength.matches(length))throw new Failure("range",0);
             stream = connection.getInputStream();
             long skip = response == 200 ? spec.position : 0;
             if (skip > 0) {
@@ -91,9 +102,9 @@ final class ScopedMediaDataSource extends BaseDataSource {
                     skip -= n;
                 }
             }
-            long length = connection.getContentLengthLong();
-            remaining = spec.length != C.LENGTH_UNSET ? spec.length :
-                length >= 0 ? Math.max(0,length-(response==200?spec.position:0)) : C.LENGTH_UNSET;
+            long available=length>=0?Math.max(0,length-(response==200?spec.position:0)):C.LENGTH_UNSET;
+            remaining=spec.length==C.LENGTH_UNSET?available:
+                available==C.LENGTH_UNSET?spec.length:Math.min(spec.length,available);
             uri = spec.uri;
             started = true;
             transferStarted(spec);
@@ -114,13 +125,17 @@ final class ScopedMediaDataSource extends BaseDataSource {
         try {
             int count = stream.read(buffer,offset,remaining == C.LENGTH_UNSET ? length : (int)Math.min(length,remaining));
             if (count < 0) {
-                if (remaining > 0) throw new EOFException();
+                if (remaining > 0) throw new Failure("range",0);
                 return C.RESULT_END_OF_INPUT;
             }
             if (remaining != C.LENGTH_UNSET) remaining -= count;
             bytesTransferred(count);
             return count;
-        } catch (IOException failure) { throw new Failure(failure instanceof java.net.SocketTimeoutException?"timeout":"network",0); }
+        } catch (IOException failure) {
+            if(failure instanceof Failure)throw failure;
+            if(failure instanceof EOFException)throw new Failure("range",0);
+            throw new Failure(failure instanceof java.net.SocketTimeoutException?"timeout":"network",0);
+        }
     }
 
     @Override public Uri getUri() { return uri; }

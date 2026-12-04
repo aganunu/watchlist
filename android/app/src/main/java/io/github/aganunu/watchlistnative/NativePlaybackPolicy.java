@@ -17,13 +17,57 @@ public final class NativePlaybackPolicy {
         if(code.startsWith("ERROR_CODE_DECOD")||code.startsWith("ERROR_CODE_PARSING")||code.startsWith("ERROR_CODE_VIDEO_FRAME_PROCESSING"))return "Возможно, устройство не поддерживает кодек или контейнер. Попробуйте другой формат или источник.";
         return refresh?"Повторите для запроса свежей ссылки или выберите другой источник.":"Повторите или выберите другой источник.";
     }
+    /** Delay from HTTP Retry-After, or -1 if the server provided no valid value. */
+    public static long retryAfterMs(String header,long now){
+        if(header==null||header.length()>80)return -1;
+        String value=header.trim();
+        if(value.matches("[0-9]+")){
+            try{return Math.multiplyExact(Long.parseLong(value),1000L);}
+            catch(ArithmeticException|NumberFormatException overflow){return Long.MAX_VALUE;}
+        }
+        java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'",java.util.Locale.US);
+        format.setTimeZone(java.util.TimeZone.getTimeZone("GMT"));
+        format.setLenient(false);
+        java.text.ParsePosition pos=new java.text.ParsePosition(0);
+        java.util.Date date=format.parse(value,pos);
+        return date==null||pos.getIndex()!=value.length()?-1:Math.max(0,date.getTime()-now);
+    }
+    public static long rateLimitDelayMs(int retries,long retryAfterMs){
+        if(retries<0||retries>=2||retryAfterMs>20_000)return -1;
+        return Math.max(2_000L<<retries,retryAfterMs);
+    }
+    /** Wall-clock seconds left at the active speed, or -1 without a finite duration. */
+    public static long remainingWallSeconds(long position,long duration,float speed){
+        if(duration<=0||position<0||!Float.isFinite(speed)||speed<=0)return -1;
+        return (long)Math.ceil(Math.max(0,duration-position)/(1000d*speed));
+    }
     public static boolean validRange(String header,long start){
-        if(header==null||header.length()>128||start<0)return false;
+        return partialRange(header,start,-1,-1)!=null;
+    }
+    public static final class PartialRange {
+        public final long length,total;
+        private PartialRange(long length,long total){this.length=length;this.total=total;}
+    }
+    public static PartialRange partialRange(String header,long start,long requested,long advertised){
+        if(header==null||header.length()>128||start<0)return null;
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("bytes ([0-9]+)-([0-9]+)/(\\*|[0-9]+)").matcher(header);
-        if(!m.matches())return false;
-        try{long first=Long.parseLong(m.group(1)),last=Long.parseLong(m.group(2));
-            return first==start&&last>=first&&(m.group(3).equals("*")||Long.parseLong(m.group(3))>last);
-        }catch(NumberFormatException invalid){return false;}
+        if(!m.matches())return null;
+        try{
+            long first=Long.parseLong(m.group(1)),last=Long.parseLong(m.group(2));
+            if(first!=start||last<first)return null;
+            long length=Math.addExact(last-first,1);
+            long total=m.group(3).equals("*")?-1:Long.parseLong(m.group(3));
+            if(total>=0&&last>=total||requested>=0&&length>requested||advertised>=0&&length!=advertised)return null;
+            return new PartialRange(length,total);
+        }catch(NumberFormatException|ArithmeticException invalid){return null;}
+    }
+    public static final class ResourceLength {
+        private long bytes=-1;
+        public synchronized boolean matches(long observed){
+            if(observed<0)return true;
+            if(bytes<0)bytes=observed;
+            return observed==bytes;
+        }
     }
     public static long unsatisfiedRangeSize(String contentRange){
         if(contentRange==null||!contentRange.matches("bytes \\*/[0-9]{1,19}"))return -1;
@@ -38,6 +82,7 @@ public final class NativePlaybackPolicy {
             " · Content-Length: "+(contentLength>=0?contentLength:"—")+" · размер из Content-Range: "+(resourceSize>=0?resourceSize:"—");
     }
     public static String transportAdvice(String kind,int http,boolean refresh){
+        if(http==429)return "Источник ограничил частоту запросов. Подождите перед повтором или выберите другой источник.";
         switch(kind==null?"":kind){
             case "http":return "Сервер ответил HTTP "+http+". "+(refresh?"Повторите для получения свежей ссылки.":"Проверьте ссылку или выберите другой источник.");
             case "redirect":return "Сервер перенаправляет запрос. Плеер разрешает только утверждённый адрес источника.";
