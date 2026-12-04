@@ -2869,6 +2869,8 @@ async function main() {
       await page.keyboard.press('Escape');await page.locator('.native-local-pseudo-fullscreen').waitFor({state:'detached'});
       await page.evaluate(()=>{performance.now=window.fixturePerformanceNow;delete window.fixturePerformanceNow});
       await page.locator('#playerChangeSource').focus();await page.keyboard.press('Enter');
+      await page.locator('#modal.tv-source-screen').waitFor();
+      await selectSourceTab(page,'url');
       await page.locator('#playbackUrl').waitFor();await page.keyboard.press('Escape');
       await page.locator('#modalBg').waitFor({state:'hidden'});
       await page.keyboard.press('Escape');await page.locator('#view-home.active').waitFor();
