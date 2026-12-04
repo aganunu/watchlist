@@ -102,3 +102,40 @@ test('version technical metadata is allowlisted, bounded and never inferred from
  assert.equal(B.row({...src,label:'HDR 4K',technical:{width:1920,height:20000,hdr:'invented',sizeBytes:'300',videoCodec:'https://invalid'}},'fixture').technical,undefined);
  assert.deepEqual(json(B.row(r,'fixture').technical),info);
 });
+
+test('provider declaration is versioned, bounded and cannot import scripts or auth parameters',()=>{
+  const base={version:1,id:'home-catalogue',name:'Home Catalogue',adapter:'snapshot',endpoint:'https://owner.example/catalog.json'};
+  assert.deepEqual(json(B.declaration(base)),{...base,description:''});
+  for(const payload of [{...base,version:2},{...base,script:'fetch()'},{...base,id:'__proto__'},
+    {...base,endpoint:'https://owner.example/catalog.json?key=private'},{...base,name:'a'.repeat(81)}])
+    assert.throws(()=>B.declaration(payload));
+});
+
+test('static snapshots preserve exact episode identity and reject duplicates and unbounded rows',()=>{
+  const target=B.identity(episode),one={target,title:'One',sources:[src]};
+  const extra={...one,target:{...target,episode:4},title:'Two'};
+  const index=B.parseSnapshot({version:1,items:[one,extra]},'fixture');
+  assert.equal(index.get(JSON.stringify(target)).title,'One');
+  assert.equal(index.get(JSON.stringify({...target,episode:4})).title,'Two');
+  assert.throws(()=>B.parseSnapshot({version:1,items:[one,one]},'fixture'));
+  assert.throws(()=>B.parseSnapshot({version:1,items:Array(301).fill(one)},'fixture'));
+  assert.throws(()=>B.parseSnapshot({version:1,items:[{...one,target:{...target,season:0}}]},'fixture'));
+});
+
+test('static catalogue requests send no identity, cookies or referrer and refuse redirects',async()=>{
+  const endpoint='https://owner.example/catalog.json';
+  await B.snapshot(endpoint,async (url,options)=>{
+    assert.equal(url,endpoint);
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.referrerPolicy,'no-referrer');
+    return response({version:1,items:[]});
+  });
+});
+
+test('unverified HDR and UHD remain manual choices',()=>{
+  assert.equal(B.safeAutomaticVersion({quality:'4K UHD'}),false);
+  assert.equal(B.safeAutomaticVersion({technical:{hdr:'Dolby Vision'}}),false);
+  assert.equal(B.safeAutomaticVersion({technical:{width:3840,height:1600}}),false);
+  assert.equal(B.safeAutomaticVersion({quality:'1080p',technical:{hdr:'SDR'}}),true);
+});

@@ -35,7 +35,8 @@ function quickHarness({remembered='v',rows=[row({providerEndpoint:'https://test.
   const memory=new Map(remembered?[['A|target',remembered]]:[]);
   const document=new EventTarget();document.hidden=false;
   const context=vm.createContext({AbortController,document,navigator:{onLine:true},currentView:'home',modalRevision:1,modalWork:{signal:state.signal.signal},
-    B24Online:{identity:()=>true,row:r=>r.valid===false?null:r,openFilms:()=>[],merge:r=>r,lookupAll:async()=>{state.queries++;if(delayed)await new Promise(r=>state.resolve=r);return {failed,observed:rows}}},
+    B24Online:{identity:()=>true,safeAutomaticVersion:()=>true,row:r=>r.valid===false?null:r,openFilms:()=>[],merge:r=>r},
+    b106LookupAll:async()=>{state.queries++;if(delayed)await new Promise(r=>state.resolve=r);return {failed,observed:rows}},
     b24HasProvider:()=>true,b24Endpoints:()=>state.endpoints,organizerOwner:()=>state.owner,b34OnlineKey:()=>state.owner+'|target',b34OnlineVariant:variant,b34SuccessfulOnline:memory,
     b39WriteChain:Promise.resolve(),b39Prune:r=>r,b16Load:()=>[],B39_MEMORY_KEY:'memory',b39Digest:async()=>null,b39MemoryMatch:async()=>null,
     resumablePlaybackProgress:()=>state.progress,openPlaybackSourceSetup:(...a)=>state.manual.push(a),openSubModal:()=>{},esc:x=>x,playbackTargetLabel:()=>'',closeModal:()=>{},playbackProgressKey:()=> 'movie|test',

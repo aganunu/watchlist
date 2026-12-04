@@ -1152,8 +1152,48 @@ async function main() {
         assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false)])),/catalog\.example\.test/);
         await page.locator('#modalBack').click();await page.locator('#b24ProviderCenter').click();
         assert.equal(await page.locator('#b24CenterRows .b24-center-row').count(),1);
-        await page.getByRole('button',{name:'Отключить',exact:true}).click();
+        await page.getByRole('button',{name:'Удалить',exact:true}).click();
         assert.deepEqual(await page.evaluate(()=>b24Endpoints()),[]);
+      }finally{await app.close()}
+    });
+
+    await run('declarative catalogue imports, plays an exact episode and refreshes signed URLs without persisting them',async()=>{
+      const app=await playerApp({viewport:{width:960,height:540}}),{page}=app;
+      const endpoint='https://catalog.example.test/static.json';
+      let revision=1,requests=0;
+      try{
+        await page.route(endpoint,route=>{
+          assert.equal(new URL(route.request().url()).search,'');
+          requests++;
+          return route.fulfill({json:{version:1,items:[1,2].map(episode=>({
+            target:{media:'tv',tmdbId:8,season:1,episode},title:'Static series',
+            sources:[{url:`https://media.example.test/episode-${episode}.mp4?sig=fixture-indexed-${revision}`,format:'mp4',label:'Version 1080p',quality:'1080p'}]
+          }))}});
+        });
+        await page.evaluate(()=>b24OpenProviderCenter());
+        await page.getByText('Импорт декларации каталога',{exact:true}).click();
+        await page.locator('#b106ProviderText').fill(JSON.stringify({version:1,id:'static-home',name:'Static Home',adapter:'snapshot',endpoint}));
+        await page.locator('#b106ImportProvider').click();
+        assert.equal(requests,0);
+        await page.getByRole('button',{name:'Обновить и открыть каталог'}).click();
+        await page.getByRole('button',{name:'Static series · S01E01'}).click();
+        const version=page.locator('.b24-online-results button').filter({hasText:'Version 1080p'});
+        await version.click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('episode-1.mp4?sig=fixture-indexed-1'));
+        await page.evaluate(()=>{fixtureSignal('can-play');fixtureSignal('playing');fixtureSignal('timeupdate',42);fixtureSignal('error')});
+        revision=2;
+        await page.locator('#playerRetry').click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.includes('episode-1.mp4?sig=fixture-indexed-2'));
+        await page.evaluate(()=>fixtureSignal('can-play'));
+        assert.equal(await page.evaluate(()=>activePlayerElement().currentTime),42);
+        assert.equal(requests,2);
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([cloudPayload(),makeFullBackup(false),{...localStorage}])),/fixture-indexed-/);
+        await page.evaluate(()=>{backFromPlayer();b24OpenProviderCenter()});
+        await page.getByRole('button',{name:'Отключить',exact:true}).focus();
+        await page.keyboard.press('Enter');
+        assert.deepEqual(await page.evaluate(()=>b24Endpoints()),[]);
+        assert.equal(await page.getByRole('button',{name:'Обновить и открыть каталог'}).isDisabled(),true);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       }finally{await app.close()}
     });
 
