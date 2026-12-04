@@ -1437,6 +1437,12 @@ async function main() {
         await page.locator('.desktop-side [data-view="home"]').focus();
         await page.keyboard.press('ArrowRight');
         assert.equal(await page.evaluate(()=>document.activeElement?.id),'continueProgress0');
+        const card=page.locator('#continueProgress0').locator('..');
+        assert.equal(await card.evaluate(node=>getComputedStyle(node).outlineStyle),'solid');
+        assert.equal(await page.locator('#continueProgress0').evaluate(node=>getComputedStyle(node).outlineStyle),'none');
+        const actions=card.locator('.continue-menu');
+        await actions.focus();
+        assert.equal(await actions.evaluate(node=>getComputedStyle(node).outlineStyle),'solid');
       }finally{await app.close()}
     });
 

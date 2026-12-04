@@ -200,6 +200,7 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .wl28-tv #b16Shelves .media-card.continue-card>.poster{aspect-ratio:4/5;max-height:34vh}
 .wl28-tv #b16Shelves .media-card>.poster:not([style*="background-image"]){background:linear-gradient(145deg,#293747,#182028 60%,#12191f)}
 .wl28-tv #b16Shelves .media-card:focus-within{outline:3px solid #ffdb66;outline-offset:-3px}
+.wl28-tv #b16Shelves .media-card:focus-within>.detail-poster:focus{outline:none!important}
 .wl28-tv #b16Shelves .card-info :is(b,.detail-title){font-size:clamp(14px,1.35vw,19px)}
 .wl28-tv #modal.tv-source-screen .b18-source-card{min-height:44px;text-align:left;overflow-wrap:anywhere}
 .wl28-tv #modal .b24-center-rows{gap:6px;margin-block:6px}
