@@ -15,14 +15,15 @@ import java.util.concurrent.atomic.AtomicLong;
 /** Android TV controller events against the actual Media3 player and the bundled synthetic clip. */
 @UnstableApi
 final class NativeDpadFixture {
+    static final String OPEN_MP4 = "https://media.w3.org/2010/05/bunny/movie.mp4";
     private NativeDpadFixture() {}
 
     static void run(Instrumentation test, String torrent) {
-        if(torrent!=null&&StreamPolicy.validate(torrent)==null)throw new IllegalArgumentException("Expected a validated local TorrServer fixture.");
+        if(torrent!=null&&!OPEN_MP4.equals(torrent)&&StreamPolicy.validate(torrent)==null)throw new IllegalArgumentException("Expected a validated local TorrServer or fixed open movie fixture.");
         Intent launch=new Intent(test.getTargetContext(),PlayerActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("builtIn",torrent==null).putExtra("stream",torrent).putExtra("format","mp4").putExtra("tv",true).putExtra("positionMs",5000L)
-            .putExtra("title","Synthetic D-pad fixture");
+            .putExtra("title",OPEN_MP4.equals(torrent)?"Big Buck Bunny (CC BY 3.0)":"Synthetic D-pad fixture");
         PlayerActivity activity=(PlayerActivity)test.startActivitySync(launch);
         try{
             AtomicBoolean playing=new AtomicBoolean(false);

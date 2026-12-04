@@ -15,10 +15,11 @@ public final class UpdateVerifierFixture extends Instrumentation {
     @Override public void onCreate(Bundle options){
         super.onCreate(options);
         final String mode=options==null?"":options.getString("fixture","");
-        remoteFixture="dpad".equals(mode)||"torrent-dpad".equals(mode);
+        remoteFixture="dpad".equals(mode)||"torrent-dpad".equals(mode)||"open-mp4-dpad".equals(mode);
         if("torrent-dpad".equals(mode)){
             torrentFixture=options.getString("torrent","");
         }
+        if("open-mp4-dpad".equals(mode))torrentFixture=NativeDpadFixture.OPEN_MP4;
         start();
     }
 
