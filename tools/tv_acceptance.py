@@ -1,0 +1,195 @@
+"""Run scoped physical Watchlist STAGING acceptance via Android Debug Bridge."""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "android"))
+from verify_update import EXPECTED_PACKAGE, inspect, validate_update
+
+COMPONENT = EXPECTED_PACKAGE + "/io.github.aganunu.watchlistnative.MainActivity"
+TEST_PACKAGE = EXPECTED_PACKAGE + ".test"
+RUNNER = TEST_PACKAGE + "/io.github.aganunu.watchlistnative.UpdateVerifierFixture"
+KEYS = {name.lower(): "KEYCODE_DPAD_" + name for name in ("UP", "DOWN", "LEFT", "RIGHT", "CENTER")}
+KEYS["back"] = "KEYCODE_BACK"
+PNG = bytes.fromhex("89504e470d0a1a0a")
+PLAYBACK = re.compile(
+    r"WatchlistPlayback:\s+(first-frame|seek|state=\d+|error=\d+|return ready=(?:true|false) ended=(?:true|false) journaled=(?:true|false)|"
+    r"source=(?:https|torrserver|bundled)(?: [a-z]+=[A-Za-z0-9._-]+)*?) posMs=(-?\d+) durationMs=(-?\d+)\s*$"
+)
+
+
+def run(argv, timeout=30):
+    return subprocess.check_output([str(arg) for arg in argv], stderr=subprocess.PIPE, timeout=timeout)
+
+
+def decode(payload):
+    return payload.decode("utf-8", errors="replace")
+
+
+def select(adb, serial):
+    devices = [line.split()[0] for line in decode(run([adb, "devices"])).splitlines()
+               if re.fullmatch(r"[^\s]+\s+device", line)]
+    remote = [value for value in devices if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}", value)]
+    if not serial and len(remote) == 1:
+        return remote[0]
+    if serial not in devices or serial not in remote:
+        raise ValueError("Select exactly one connected physical IPv4 ADB device with --serial.")
+    return serial
+
+
+class Television:
+    def __init__(self, adb, serial, output):
+        self.adb = adb
+        self.serial = select(adb, serial)
+        self.output = output
+
+    def execute(self, *args, timeout=30):
+        return run([self.adb, "-s", self.serial, *args], timeout)
+
+    def shell(self, *args, timeout=30):
+        return decode(self.execute("shell", shlex.join(args), timeout=timeout))
+
+    def installed(self):
+        dump = self.shell("dumpsys", "package", EXPECTED_PACKAGE)
+        version = re.search(r"^\s*versionCode=(\d+)\b", dump, re.M)
+        name = re.search(r"^\s*versionName=([^\r\n]+)", dump, re.M)
+        installed = re.search(r"^\s*firstInstallTime=([^\r\n]+)", dump, re.M)
+        if not (version and name and installed):
+            raise ValueError("Watchlist STAGING package is required for in-place acceptance.")
+        return dict(versionCode=int(version[1]), versionName=name[1], firstInstallTime=installed[1])
+
+    def upgrade(self, apk, tools):
+        locations = self.shell("pm", "path", EXPECTED_PACKAGE).splitlines()
+        if len(locations) != 1 or not re.fullmatch(r"package:/[A-Za-z0-9._/+=~-]+/base\.apk", locations[0]):
+            raise ValueError("Could not verify the single installed base APK.")
+        before = self.installed()
+        with tempfile.TemporaryDirectory(prefix="watchlist-installed-") as directory:
+            installed = Path(directory) / "base.apk"
+            self.execute("pull", locations[0].removeprefix("package:"), installed, timeout=120)
+            old, new = inspect(installed, tools), inspect(apk, tools)
+        if old[0] != before["versionCode"]:
+            raise ValueError("The installed version changed during verification.")
+        validate_update(old, new)
+        if "Success" not in decode(self.execute("install", "-r", apk, timeout=180)):
+            raise ValueError("ADB did not confirm the update.")
+        after = self.installed()
+        if after["versionCode"] != new[0] or after["firstInstallTime"] != before["firstInstallTime"]:
+            raise ValueError("Post-update version or original install time did not match.")
+        return after
+
+    def confirm_foreground(self):
+        window = self.shell("dumpsys", "window")
+        focus = next((line for line in window.splitlines() if "mCurrentFocus=" in line), "")
+        if EXPECTED_PACKAGE + "/" not in focus:
+            raise ValueError("Watchlist is outside the foreground. Stopped the D-pad sequence.")
+
+    def screenshot(self, name):
+        # Xiaomi prints vendor diagnostics before the PNG on exec-out.
+        raw = self.execute("exec-out", "screencap", "-p", timeout=15)
+        start = raw.find(PNG)
+        if start < 0:
+            raise ValueError("ADB returned no PNG.")
+        end = raw.find(bytes.fromhex("0000000049454e44ae426082"), start)
+        if end < 0:
+            raise ValueError("ADB returned an incomplete PNG.")
+        path = self.output / (name + ".png")
+        path.write_bytes(raw[start:end + 12])
+        return path.name
+
+    def playback(self, mode, torrent):
+        args = ["am", "instrument", "-w", "-e", "fixture", mode]
+        if mode == "torrent-dpad":
+            args.extend(["-e", "torrent", torrent])
+        result = self.shell(*args, RUNNER, timeout=120)
+        if "PASS: native center" not in result:
+            stage=re.search(r"Native remote stage timed out: ([a-z ]{1,60})", result)
+            suffix=": "+stage[1].strip() if stage else ""
+            raise ValueError("The native playback fixture did not pass"+suffix+".")
+        return "PASS"
+
+    def events(self, since):
+        lines = self.shell("logcat", "-d", "-T", since, "-s", "WatchlistPlayback:D").splitlines()
+        matches = [PLAYBACK.search(line) for line in lines]
+        return [dict(event=match[1], positionMs=int(match[2]), durationMs=int(match[3]))
+                for match in matches if match]
+
+
+def torrent_url(value):
+    if not re.fullmatch(r"http://127\.0\.0\.1:8090/stream/[A-Za-z0-9_.~-]+\.(?:mp4|webm|mkv)"
+                        r"\?link=[a-f0-9]{40}&index=[1-9][0-9]{0,5}&play", value):
+        raise argparse.ArgumentTypeError("Expected the exact local TorrServer file stream.")
+    return value
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sdk = Path(os.environ.get("ANDROID_HOME") or Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk")
+    executable = "adb.exe" if os.name == "nt" else "adb"
+    parser.add_argument("--adb", default=shutil.which(executable) or sdk / "platform-tools" / executable)
+    parser.add_argument("--serial")
+    parser.add_argument("--output", type=Path, required=True, help="New directory for screenshots and report.")
+    parser.add_argument("--apk", type=Path, help="Optional verified in-place STAGING update.")
+    parser.add_argument("--build-tools", type=Path, default=sdk / "build-tools" / "35.0.0")
+    parser.add_argument("--steps", nargs="+", choices=KEYS, default=[])
+    parser.add_argument("--playback", choices=["dpad", "open-mp4-dpad", "spring-dpad", "cosmos-dpad", "tears-dpad", "torrent-dpad"])
+    parser.add_argument("--torrent", type=torrent_url)
+    options = parser.parse_args()
+    if (options.playback == "torrent-dpad") != bool(options.torrent):
+        parser.error("--torrent is required only with --playback torrent-dpad")
+    options.output.mkdir(parents=True, exist_ok=False)
+    report = {"startedAt": datetime.now(timezone.utc).isoformat(), "screenshots": []}
+    tv = since = None
+    try:
+        tv = Television(options.adb, options.serial, options.output)
+        report["serial"] = tv.serial
+        features = tv.shell("pm", "list", "features")
+        if "android.software.leanback" not in features and "android.hardware.type.television" not in features:
+            raise ValueError("The selected device does not advertise Android TV.")
+        report["installedBefore"] = tv.installed()
+        if options.apk:
+            report["installedAfter"] = tv.upgrade(options.apk, options.build_tools)
+        since = tv.shell("date", "+%m-%d_%H:%M:%S.000").strip().replace("_", " ")
+        if not re.fullmatch(r"\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.000", since):
+            raise ValueError("Unexpected device log timestamp.")
+        tv.shell("am", "start", "-W", "-n", COMPONENT)
+        tv.confirm_foreground()
+        report["screenshots"].append(tv.screenshot("00-start"))
+        for index, key in enumerate(options.steps, 1):
+            tv.confirm_foreground()
+            tv.shell("input", "keyevent", KEYS[key])
+            tv.confirm_foreground()
+            report["screenshots"].append(tv.screenshot(f"{index:02d}-{key}"))
+        if options.playback:
+            report["playback"] = tv.playback(options.playback, options.torrent)
+        report["result"] = "PASS"
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        # A failed command may contain a private media URL. Do not print argv.
+        report["result"] = "FAIL"
+        report["reason"] = str(error) if isinstance(error, ValueError) else type(error).__name__
+    finally:
+        if tv and since:
+            try:
+                report["playbackEvents"] = tv.events(since)
+                if options.playback and report["result"] == "PASS":
+                    if not any(row["event"] == "first-frame" for row in report["playbackEvents"]):
+                        report.update(result="FAIL", reason="No actual Media3 first frame recorded.")
+            except (OSError, subprocess.SubprocessError):
+                report.update(result="FAIL", reason="Could not collect Media3 events.")
+        (options.output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(report["result"] + " " + str(options.output / "report.json"))
+    return int(report["result"] != "PASS")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

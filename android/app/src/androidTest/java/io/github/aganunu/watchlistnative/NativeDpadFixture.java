@@ -16,15 +16,25 @@ import java.util.concurrent.atomic.AtomicLong;
 @UnstableApi
 final class NativeDpadFixture {
     static final String OPEN_MP4 = "https://media.w3.org/2010/05/bunny/movie.mp4";
+    static final String SPRING = "https://upload.wikimedia.org/wikipedia/commons/a/a5/Spring_-_Blender_Open_Movie.webm";
+    static final String COSMOS = "https://upload.wikimedia.org/wikipedia/commons/3/36/Cosmos_Laundromat_-_First_Cycle_-_Official_Blender_Foundation_release.webm";
+    static final String TEARS = "https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov";
     private NativeDpadFixture() {}
 
-    static void run(Instrumentation test, String torrent) {
-        if(torrent!=null&&!OPEN_MP4.equals(torrent)&&StreamPolicy.validate(torrent)==null)throw new IllegalArgumentException("Expected a validated local TorrServer or fixed open movie fixture.");
+    private static PlayerActivity open(Instrumentation test,String source,long position) {
+        String format=SPRING.equals(source)||COSMOS.equals(source)?"webm":TEARS.equals(source)?"auto":"mp4";
         Intent launch=new Intent(test.getTargetContext(),PlayerActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra("builtIn",torrent==null).putExtra("stream",torrent).putExtra("format","mp4").putExtra("tv",true).putExtra("positionMs",5000L)
-            .putExtra("title",OPEN_MP4.equals(torrent)?"Big Buck Bunny (CC BY 3.0)":"Synthetic D-pad fixture");
-        PlayerActivity activity=(PlayerActivity)test.startActivitySync(launch);
+            .putExtra("builtIn",source==null).putExtra("stream",source).putExtra("format",format)
+            .putExtra("tv",true).putExtra("positionMs",position).putExtra("title","Physical Media3 fixture");
+        return (PlayerActivity)test.startActivitySync(launch);
+    }
+
+    static void run(Instrumentation test, String source) {
+        if(source!=null&&!OPEN_MP4.equals(source)&&!SPRING.equals(source)&&!COSMOS.equals(source)&&
+            !TEARS.equals(source)&&StreamPolicy.validate(source)==null)throw new IllegalArgumentException("Expected a validated local TorrServer or fixed open movie fixture.");
+        PlayerActivity activity=open(test,source,5000L);
+        long checkpoint;
         try{
             AtomicBoolean playing=new AtomicBoolean(false);
             test.runOnMainSync(()->{
@@ -52,10 +62,24 @@ final class NativeDpadFixture {
             until(test,"left seeks backward",()->Math.abs(view.getPlayer().getCurrentPosition()-start)<120);
             test.runOnMainSync(()->playing.set(view.getPlayer().getPlayWhenReady()));
             if(playing.get())throw new AssertionError("Seek must preserve paused state");
+            checkpoint=position(test,view);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             until(test,"Back closes player",activity::isFinishing);
         }finally{
             test.runOnMainSync(activity::finish);
+        }
+        PlayerActivity reopened=open(test,source,checkpoint);
+        try{
+            until(test,"reopened at checkpoint",()->{
+                PlayerView view=findView(reopened.getWindow().getDecorView());
+                if(view==null||view.getPlayer()==null||!view.getPlayer().isPlaying())return false;
+                long current=view.getPlayer().getCurrentPosition();
+                return current>=checkpoint-120&&current<checkpoint+2000;
+            });
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            until(test,"Back closes reopened player",reopened::isFinishing);
+        }finally{
+            test.runOnMainSync(reopened::finish);
         }
     }
 
