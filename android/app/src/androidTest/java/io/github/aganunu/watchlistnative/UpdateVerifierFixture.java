@@ -10,11 +10,22 @@ import org.json.JSONObject;
 
 /** Run against a disposable emulator with the staging APK copied to cache/updater_fixture.apk. */
 public final class UpdateVerifierFixture extends Instrumentation {
-    @Override public void onCreate(Bundle options){super.onCreate(options);start();}
+    private boolean remoteFixture;
+    @Override public void onCreate(Bundle options){
+        super.onCreate(options);
+        remoteFixture=options!=null&&"dpad".equals(options.getString("fixture"));
+        start();
+    }
 
     @Override public void onStart(){
         Bundle report=new Bundle();
         try{
+            if(remoteFixture){
+                NativeDpadFixture.run(this);
+                report.putString("stream","\nPASS: native center, right and left keys, playback position and Back\n");
+                finish(android.app.Activity.RESULT_OK,report);
+                return;
+            }
             Context app=getTargetContext();
             File apk=new File(app.getCacheDir(),"updater_fixture.apk");
             if(!apk.isFile())throw new IOException("Fixture was not copied to app cache");

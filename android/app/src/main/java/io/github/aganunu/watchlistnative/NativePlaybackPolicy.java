@@ -5,6 +5,9 @@ public final class NativePlaybackPolicy {
     private NativePlaybackPolicy() {}
     public static final long STALL_MS=20_000L;
     private static final long ADVANCE_MS=500L;
+    public static int seekStepSeconds(int value){
+        switch(value){case 5:case 10:case 15:case 30:return value;default:return 5;}
+    }
     public static int qualityCap(int value){
         switch(value){case 480:case 720:case 1080:case 2160:return value;default:return 0;}
     }

@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -44,6 +45,7 @@ public final class PlayerActivity extends Activity {
     private boolean hasPrevious,hasNext,autoNext,returning;
     private LinearLayout top;
     private boolean controllerVisible;
+    private final java.util.Set<Integer> consumedTransportKeys=new java.util.HashSet<>();
     private String stream, format;
     private boolean builtIn, tv;
     private long position, lastDuration;
@@ -214,7 +216,8 @@ public final class PlayerActivity extends Activity {
                     return delay;
                 }
             });
-        player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(5000).setSeekForwardIncrementMs(5000)
+        long seekStep=NativePlaybackPolicy.seekStepSeconds(playbackSettings().getInt("seekStep",5))*1000L;
+        player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(seekStep).setSeekForwardIncrementMs(seekStep)
             .setMediaSourceFactory(mediaFactory)
             .setAudioAttributes(AudioAttributes.DEFAULT,true).setHandleAudioBecomingNoisy(true).build();
         String preferred=playbackSettings().getString("audioLanguage",null);
@@ -264,11 +267,40 @@ public final class PlayerActivity extends Activity {
         else if("webm".equals(format))media.setMimeType(MimeTypes.VIDEO_WEBM);
         player.setMediaItem(media.build(),position);player.setPlayWhenReady(playWhenReady);player.prepare();view.showController();handler.post(tick);
     }
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        int key=event.getKeyCode();
+        if(event.getAction()==KeyEvent.ACTION_UP&&consumedTransportKeys.remove(key))return true;
+        if(event.getAction()!=KeyEvent.ACTION_DOWN||player==null||failed||returning)return super.dispatchKeyEvent(event);
+        if(consumedTransportKeys.contains(key))return true;
+        boolean hiddenDpad=tv&&!controllerVisible;
+        int command=key==KeyEvent.KEYCODE_MEDIA_REWIND||hiddenDpad&&key==KeyEvent.KEYCODE_DPAD_LEFT?
+            Player.COMMAND_SEEK_BACK:key==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD||hiddenDpad&&key==KeyEvent.KEYCODE_DPAD_RIGHT?
+            Player.COMMAND_SEEK_FORWARD:hiddenDpad&&(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER)?
+            Player.COMMAND_PLAY_PAUSE:Player.COMMAND_INVALID;
+        if(!player.isCommandAvailable(command))return super.dispatchKeyEvent(event);
+        consumedTransportKeys.add(key);
+        if(command==Player.COMMAND_SEEK_BACK)player.seekBack();
+        else if(command==Player.COMMAND_SEEK_FORWARD)player.seekForward();
+        else{player.setPlayWhenReady(!player.getPlayWhenReady());view.showController();}
+        return true;
+    }
     private android.content.SharedPreferences playbackSettings(){return getSharedPreferences("native_player_preferences",MODE_PRIVATE);}
     private void openVideoOptions(){
         ExoPlayer media=player;
         if(media==null||failed)return;
         ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
+        labels.add("Шаг перемотки: "+(media.getSeekForwardIncrement()/1000)+" с");
+        actions.add(()->{
+            int[] seconds={5,10,15,30};
+            String[] options={"5 секунд","10 секунд","15 секунд","30 секунд"};
+            int current=NativePlaybackPolicy.seekStepSeconds(playbackSettings().getInt("seekStep",5)),selected=0;
+            for(int i=0;i<seconds.length;i++)if(seconds[i]==current)selected=i;
+            new android.app.AlertDialog.Builder(this).setTitle("Шаг перемотки при следующем запуске")
+                .setSingleChoiceItems(options,selected,(dialog,which)->{
+                    if(player==media)playbackSettings().edit().putInt("seekStep",seconds[which]).apply();
+                    dialog.dismiss();
+                }).show();
+        });
         labels.add("Масштаб: "+(playbackSettings().getBoolean("zoom",false)?"заполнение":"вписать"));
         actions.add(()->{
             boolean zoom=!playbackSettings().getBoolean("zoom",false);
@@ -355,6 +387,11 @@ public final class PlayerActivity extends Activity {
         String info=(video==null?"":video.width>0&&video.height>0?video.width+" × "+video.height:"")+
             (video!=null&&video.sampleMimeType!=null?" · "+video.sampleMimeType:"")+
             (audio!=null&&audio.sampleMimeType!=null?" · "+audio.sampleMimeType:"");
+        if(video!=null&&video.colorInfo!=null){
+            if(video.colorInfo.colorTransfer==C.COLOR_TRANSFER_ST2084)info+=" · PQ";
+            else if(video.colorInfo.colorTransfer==C.COLOR_TRANSFER_HLG)info+=" · HLG";
+            else if(video.colorInfo.colorTransfer==C.COLOR_TRANSFER_SDR)info+=" · SDR";
+        }
         if(video!=null&&video.bitrate>0)info+=" · "+Math.round(video.bitrate/1000f)+" кбит/с";
         if(audio!=null&&audio.channelCount>0)info+=" · аудиоканалов: "+audio.channelCount;
         new android.app.AlertDialog.Builder(this).setTitle(info.isEmpty()?"Настройки видео":info)
@@ -492,6 +529,7 @@ public final class PlayerActivity extends Activity {
     }
     private void release(){
         mediaGeneration++;
+        consumedTransportKeys.clear();
         handler.removeCallbacks(tick);
         if(player!=null){checkpoint(false);playWhenReady=player.getPlayWhenReady();view.setPlayer(null);player.release();player=null;}
     }

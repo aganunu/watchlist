@@ -35,6 +35,8 @@ public final class NativePlaybackPolicyTest {
         check(NativePlaybackPolicy.remainingWallSeconds(20_000,80_000,1.5f)==40,"finishing estimate respects playback speed");
         check(NativePlaybackPolicy.remainingWallSeconds(20_000,-1,1f)==-1,"no finish estimate without duration");
         check(NativePlaybackPolicy.remainingWallSeconds(80_001,80_000,1f)==0,"finish estimate cannot be negative");
+        check(NativePlaybackPolicy.seekStepSeconds(0)==5,"invalid device step falls back to five seconds");
+        check(NativePlaybackPolicy.seekStepSeconds(15)==15,"supported device seek step");
         check(NativePlaybackPolicy.validRange("bytes 100-199/200",100),"valid exact range");
         check(NativePlaybackPolicy.partialRange("bytes 199-199/200",199,100,1).length==1,"clipped final range");
         check(NativePlaybackPolicy.partialRange("bytes 20-30/200",20,10,11)==null,"response exceeds requested length");
