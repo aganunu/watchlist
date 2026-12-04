@@ -9306,14 +9306,20 @@ function b23CVisibleCards(){return $$('#view-home .carousel .media-card').filter
 function cinemaPreviewSelection(card){
   const entry=cinemaCatalogCards.get(card);
   if(entry&&entry.owner===organizerOwner()&&!loadCloudRecoverySession())return {...entry,key:`tmdb:${entry.media}:${entry.id}`};
-  const item=b23CPreviewItem(card);
-  if(!item)return null;
-  const id=idFor(item),media=item.type==='S'?'tv':'movie';
-  const identity=state.identities?.[id]?.tmdb_id||item.tmdb_id;
+  const item=b23CPreviewItem(card),progressKey=card.dataset.progressKey;
+  const progress=progressKey&&state.playbackProgress?.[progressKey];
+  const target=progress&&playbackTargetFromProgressEntry(progress);
+  if(!item&&!target)return null;
+  const id=item?idFor(item):'',media=target?.mediaType||(item?.type==='S'?'tv':'movie');
+  const identity=target?.tmdbId||(id&&state.identities?.[id]?.tmdb_id)||item?.tmdb_id;
   const details=identity&&addDetailsCache.get(tmdbDetailsCacheKey(media,identity));
   const poster=card.querySelector('.poster')?.style.backgroundImage||'';
-  return {key:'library:'+id,id,item,media,title:item.title,year:item.year,rating:b16Rating(ratingOf(item)),
-    description:String(item.desc||'').slice(0,420),backdrop:enrichedDetailMedia(details||item).backdrop,posterStyle:poster};
+  return {key:progress?'progress:'+progressKey:'library:'+id,id,item,media,progressKey:progress?progressKey:'',
+    title:item?.title||target?.title,year:item?.year||target?.year,
+    rating:b16Rating(item?ratingOf(item):details?.vote_average),
+    description:String(item?.desc||details?.overview||'').slice(0,420),
+    backdrop:enrichedDetailMedia(details||item).backdrop,posterStyle:poster,
+    episode:target?.kind==='episode'?episodeCode(target.seasonNumber,target.episodeNumber):''};
 }
 let cinemaPreviewActive=null;
 function b23CRefreshPreview(preferred){
@@ -9328,7 +9334,7 @@ function b23CRefreshPreview(preferred){
   if(!preview){delete host.dataset.previewKey;host.style.removeProperty('--cinema-preview-backdrop');return;}
   host.dataset.previewKey=preview.key;
   const item=preview.item,runtime=item&&b16Duration(item),personal=item&&b20Rating(item);
-  const facts=[preview.media==='tv'?'Сериал':'Фильм',preview.year,
+  const facts=[preview.media==='tv'?'Сериал':'Фильм',preview.episode,preview.year,
     preview.rating==null?'':`★ ${preview.rating.toFixed(1)}`,
     runtime!=null?`${runtime} мин`:'',personal!=null?`Моя оценка ${personal}/10`:'',
     ...(item?b16Genres(item).slice(0,3):[])].filter(Boolean);
@@ -9337,6 +9343,7 @@ function b23CRefreshPreview(preferred){
   $('#b23PreviewDesc').textContent=preview.description;
   const next=item&&preview.media==='tv'?b20NextEpisode(b17SeasonList(item),b23CEpisodeLookup(item)):null;
   $('#b23PreviewState').textContent=item?(isWatched(item)?'Просмотрено':next?.kind==='episode'?'Следующая серия · '+episodeCode(next.season,next.episode):next?.kind==='complete'?'Все известные серии отмечены':''):'';
+  $('#b23PreviewOpen').textContent=preview.progressKey?'Продолжить':'Открыть карточку';
   $('#b23PreviewActions').hidden=!item;
   const art=$('#b23PreviewArt'),poster=preview.poster? `url("${preview.poster}")`:preview.posterStyle||'';
   art.style.backgroundImage=layout.light?'':poster;art.hidden=layout.light||!poster;
@@ -9357,7 +9364,8 @@ function b23CSetupPreview(){
   $('#b23PreviewOpen').onclick=()=>{
     const preview=live();if(!preview)return;
     const origin={trigger:$('#b23PreviewOpen'),itemKey:'control:b23PreviewOpen',triggerRole:'details'};
-    if(preview.item)openLibraryDetail(preview.id,origin);
+    if(preview.progressKey)openContinuePlayback(preview.progressKey,$('#b23PreviewOpen'));
+    else if(preview.item)openLibraryDetail(preview.id,origin);
     else if(preview.owner===organizerOwner()&&!loadCloudRecoverySession())openTmdbDetail(preview.media,preview.id,origin);
   };
   $('#b23PreviewActions').onclick=()=>{const preview=live();if(preview?.item)openRowActions(preview.id)};

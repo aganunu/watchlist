@@ -103,7 +103,7 @@ def main():
     options = parser.parse_args()
     if options.mode == "connection":
         try:
-            print(json.dumps(connection(options.endpoint), ensure_ascii=False, indent=2))
+            print(json.dumps(connection(options.endpoint), indent=2))
         except ValueError as error:
             parser.error(str(error))
         return

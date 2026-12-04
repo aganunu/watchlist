@@ -1454,6 +1454,9 @@ async function main() {
         await page.locator('.desktop-side [data-view="home"]').focus();
         await page.keyboard.press('ArrowRight');
         assert.equal(await page.evaluate(()=>document.activeElement?.id),'continueProgress0');
+        assert.equal(await page.locator('#b23PreviewTitle').textContent(),'Fixture movie');
+        assert.equal(await page.locator('#b23PreviewOpen').textContent(),'Продолжить');
+        assert.equal(await page.locator('#b23PreviewActions').isVisible(),false);
         const card=page.locator('#continueProgress0').locator('..');
         assert.equal(await card.evaluate(node=>getComputedStyle(node).outlineStyle),'solid');
         assert.equal(await page.locator('#continueProgress0').evaluate(node=>getComputedStyle(node).outlineStyle),'none');
@@ -1871,30 +1874,49 @@ async function main() {
       }finally{await app.close()}
     });
 
-    await run('native Next prefers the uniquely matched file in the same multi-episode torrent',async()=>{
-      const app=await playerApp({viewport:{width:1280,height:720}}),{page}=app;
+    await run('series detail searches the exact episode torrent and native Next opens the matching file',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
       const rows=[{hash:b25FixtureHash,title:'Fixture release',file_stats:[
         {id:1,path:'Show/S01E01.mp4',length:1300000},{id:2,path:'Show/S01E03.mp4',length:1400000}
       ]}];
       try{
-        const calls=await b25Mock(page,rows);
-        await page.evaluate(async raw=>{
-          const server='http://127.0.0.1:8090';
-          b25SaveProfiles({mode:'local',local:server});
-          const normalized=B25Torr.normalize(raw),torrent=normalized[0];
-          window.b106Offers=[];
-          let complete;
-          window.watchlistNativeOffer=(payload,callback)=>{window.b106Offers.push(payload);complete=callback;return true};
-          await startPlayer(fixtureEpisode,b25Ref(fixtureEpisode,server,normalized,torrent,torrent.files[0],false),{mode:'resume',position:34});
-          await complete({episodeAction:'next',ready:true,positionMs:43000,durationMs:120000});
-        },rows);
-        const first=page.locator('#b104TorrentFiles button').first();
-        assert.match(await first.innerText(),/S01E03\.mp4.*Совпадает номер серии/s);
-        assert.equal(await page.evaluate(()=>b106Offers.length),1);
+        const calls=await b25Mock(page,rows),queries=[];
         await page.route('http://127.0.0.1:8090/stream/**',route=>route.fulfill({
           headers:{'access-control-allow-origin':'*'},contentType:'text/plain',body:'ok'
         }));
-        page.once('dialog',dialog=>dialog.accept());
+        await page.route('https://catalog.example.org/torznab/v1/**',route=>{
+          queries.push(new URL(route.request().url()).pathname);
+          return route.fulfill({json:{version:1,entries:[{
+            target:{kind:'episode',mediaType:'tv',tmdbId:8,seasonNumber:1,episodeNumber:1},
+            hash:b25FixtureHash,fileId:1,fileName:'S01E01.mp4',rights:'Test fixture',length:1300000
+          }]}});
+        });
+        page.on('dialog',dialog=>dialog.accept());
+        await page.evaluate(async()=>{
+          b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
+          b16Save(B80_TORRENT_CATALOG_KEY,'https://catalog.example.org/torznab/v1/catalog.json');
+          window.b106Offers=[];
+          window.watchlistNativeOffer=(value,callback)=>{window.b106Offers.push(value);window.b106Complete=callback;return true};
+          addDetailsCache.get(tmdbDetailsCacheKey('tv',8)).media_type='tv';
+          await openTmdbDetail('tv',8);
+        });
+        await page.locator('#detailPlay').click();
+        await page.locator('#playerSeason1').click();
+        await page.locator('#playerEpisodeList [data-episode="1"]').click();
+        await selectSourceTab(page,'torrent');
+        await page.locator('.b25-quick').click();
+        await page.waitForFunction(()=>b106Offers.length===1);
+        assert.deepEqual(queries,['/torznab/v1/tv/8/1/1.json']);
+        const firstOffer=await page.evaluate(()=>({episode:b106Offers[0].target.episodeNumber,
+          index:new URL(b106Offers[0].url).searchParams.get('index')}));
+        assert.deepEqual(firstOffer,{episode:1,index:'1'});
+        const progress=await page.evaluate(async()=>{
+          await window.b106Complete({episodeAction:'next',ready:true,positionMs:43000,durationMs:120000});
+          return state.playbackProgress[playbackProgressKey(fixtureEpisode)]?.currentTime;
+        });
+        assert.equal(progress,43);
+        const first=page.locator('#b104TorrentFiles button').first();
+        assert.match(await first.innerText(),/S01E03\.mp4.*Совпадает номер серии/s);
         await first.focus();await page.keyboard.press('Enter');
         await page.waitForFunction(()=>b106Offers.length===2);
         const next=await page.evaluate(()=>({episode:b106Offers[1].target.episodeNumber,

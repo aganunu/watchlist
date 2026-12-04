@@ -81,7 +81,7 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .wl28-tv #view-home>.hero p{font-size:12px;margin:0}
 .wl28-tv #view-home>#b16Shelves{order:3;min-width:0}
 .wl28-tv #view-home>#b23FocusPreview{order:1}
-.wl28-tv #view-home>.search-wrap{order:3;margin:0}
+.wl28-tv #view-home>.search-wrap{order:5;margin:0}
 .wl28-tv #view-home>.b16-toolbar{order:4;margin:0}
 .wl28-tv #view-home>.quick-actions{order:5;margin:0}
 .wl28-tv #view-home>#homeStats{order:6;margin:0}
