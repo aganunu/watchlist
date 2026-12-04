@@ -130,7 +130,7 @@ class Television:
         return path.name
 
     def install_fixture(self, apk, tools):
-        if self.shell("pm","path",TEST_PACKAGE).strip():
+        if "package:"+TEST_PACKAGE in self.shell("pm","list","packages",TEST_PACKAGE).splitlines():
             raise ValueError("The test runner already exists. Omit --test-apk to reuse it.")
         aapt=tools/("aapt.exe" if os.name=="nt" else "aapt")
         badging=decode(run([aapt,"dump","badging",apk]))
