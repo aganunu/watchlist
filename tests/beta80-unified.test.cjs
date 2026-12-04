@@ -9,3 +9,11 @@ test('no automatic configured endpoint by default',()=>assert.equal(c.b80Catalog
 test('only TV prioritizes torrent and only with a configured server',()=>{c.b25Server=()=> 'local';c.B25Catalog.candidates=()=>[{}];assert.equal(c.b80PreferredMode({},'all'),'all');c.document.documentElement.dataset.watchlistNativeTv='true';assert.equal(c.b80PreferredMode({},'all'),'torrent');c.b25Server=()=>'';assert.equal(c.b80PreferredMode({},'online'),'online')});
 test('TV uses saved catalogue, not unrelated source when no matching file',()=>{c.b25Server=()=> 'local';c.B25Catalog.candidates=()=>[];c.b16Load=()=>'';assert.equal(c.b80PreferredMode({},'all'),'all');c.b16Load=()=> 'https://media.example.org/catalog.json';assert.equal(c.b80PreferredMode({},'all'),'torrent')});
 test('missing catalogues explain TMDB is metadata rather than video',()=>{assert.match(c.b80NoSourcesHint(false,false,false),/TMDB/);assert.equal(c.b80NoSourcesHint(true,false,false),'');assert.equal(c.b80NoSourcesHint(false,true,false),'');assert.equal(c.b80NoSourcesHint(false,false,true),'')});
+
+test('torrent connection file uses the same URL policy without silent activation',()=>{
+  const base={format:'watchlist-torrent-connection',version:1,endpoint:'https://media.example.org/torznab/v1/catalog.json'};
+  assert.equal(c.b108TorrentConnection(JSON.stringify(base)),base.endpoint);
+  for(const entry of [{...base,credentials:'extra'},{...base,version:2},{...base,endpoint:base.endpoint+'?token=hidden'},null,[]]){
+    assert.throws(()=>c.b108TorrentConnection(JSON.stringify(entry)));
+  }
+});

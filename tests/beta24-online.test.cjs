@@ -6,7 +6,7 @@ const movie={kind:'movie',mediaType:'movie',tmdbId:10378},episode={kind:'episode
 const json=v=>JSON.parse(JSON.stringify(v));const src={url:'https://video.example/movie.mp4',format:'mp4',label:'Film',quality:'1080p',audio:'Русский'};
 const envelope=(t,rows=[src])=>({version:1,target:json(B.identity(t)),sources:rows});
 const response=v=>new Response(JSON.stringify(v),{headers:{'content-type':'application/json'}});
-test('exact film identity and open film',()=>{assert.deepEqual(json(B.identity(movie)),{media:'movie',tmdbId:10378});assert.equal(B.openFilms(movie).length,1);assert.match(B.openFilms(movie)[0].attribution,/CC BY/)});
+test('exact film identity and open film',()=>{assert.deepEqual(json(B.identity(movie)),{media:'movie',tmdbId:10378});assert.deepEqual(Array.from(B.openFilms(movie), x=>x.format),['mp4','webm']);assert.equal(B.openFilms(movie)[0].url,'https://media.w3.org/2010/05/bunny/movie.mp4');assert.match(B.openFilms(movie)[0].attribution,/CC BY/)});
 test('series, film collision and invalid IDs cannot match open film',()=>{assert.equal(B.openFilms({...episode,tmdbId:10378}).length,0);assert.equal(B.identity({...movie,tmdbId:'010378'}),null);assert.equal(B.identity({...episode,episodeNumber:0}),null)});
 test('exact episode identity',()=>assert.deepEqual(json(B.identity(episode)),{media:'tv',tmdbId:1396,season:1,episode:3}));
 test('HTTPS endpoint rejects credentials, tokens, HTTP and fragments',()=>{for(const x of ['http://a.example/','https://u:p@a.example/','https://a.example/?token=x','https://a.example/#x','javascript:alert(1)'])assert.throws(()=>B.endpoint(x));assert.equal(B.endpoint('https://a.example/api'),'https://a.example/api')});
@@ -51,7 +51,7 @@ test('public domain Wikimedia films use exact movie identities and known VP9 met
   }
 });
 
-test('canonical decimal TMDB IDs from saved progress normalize without losing identity',()=>{assert.deepEqual(json(B.identity({...movie,tmdbId:'10378'})),json(B.identity(movie)));assert.deepEqual(json(B.identity({...episode,tmdbId:'1396'})),json(B.identity(episode)));for(const id of [' 10378','+10378','10378.0','1e4','9007199254740992','0','',true])assert.equal(B.identity({...movie,tmdbId:id}),null);assert.equal(B.openFilms({...movie,tmdbId:'10378'}).length,1)});
+test('canonical decimal TMDB IDs from saved progress normalize without losing identity',()=>{assert.deepEqual(json(B.identity({...movie,tmdbId:'10378'})),json(B.identity(movie)));assert.deepEqual(json(B.identity({...episode,tmdbId:'1396'})),json(B.identity(episode)));for(const id of [' 10378','+10378','10378.0','1e4','9007199254740992','0','',true])assert.equal(B.identity({...movie,tmdbId:id}),null);assert.deepEqual(json(B.openFilms({...movie,tmdbId:'10378'})),json(B.openFilms(movie)))});
 test('provider progress yields a usable variant before the last catalogue returns',async()=>{
   let release;
   const slow=new Promise(resolve=>{release=resolve});

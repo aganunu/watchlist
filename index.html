@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta108-media-integration-1">
+<meta name="watchlist-build" content="beta108-media-integration-2">
 <title>Watchlist Beta 108</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -3628,7 +3628,11 @@ class VidstackMediaBackend{
     }catch(_){request.abort()}
     finally{clearTimeout(timer);if(this.previewRequest===request)this.previewRequest=null}
   }
-  attach(source,{torrent=false}={}){if(!this.player)throw new Error('Плеер не готов.');this.source=source;this.preparePreview(source);clearTimeout(this.loadTimer);this.loadTimer=torrent?0:setTimeout(()=>this.onError?.(new Error('Источник не ответил вовремя. Проверьте URL и CORS.')),15000);this.player.src=source.type?{src:source.src,type:source.type}:source.src}
+  attach(source,{torrent=false}={}){if(!this.player)throw new Error('Плеер не готов.');this.source=source;
+    // The W3C mirror serves this public MP4 as a native media resource without CORS.
+    if(source.src==='https://media.w3.org/2010/05/bunny/movie.mp4')this.player.removeAttribute('crossorigin');
+    else this.player.setAttribute('crossorigin','anonymous');
+    this.preparePreview(source);clearTimeout(this.loadTimer);this.loadTimer=torrent?0:setTimeout(()=>this.onError?.(new Error('Источник не ответил вовремя. Проверьте URL и CORS.')),15000);this.player.src=source.type?{src:source.src,type:source.type}:source.src}
   destroy(){
     this.lifecycle++;this.clearPreview();clearTimeout(this.loadTimer);this.loadTimer=0;this.layoutObserver?.disconnect();this.layoutObserver=null;const player=this.player;this.player=null;this.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){}});
     if(player){try{player.pause?.()}catch(_){}try{player.src=null}catch(_){}player.remove()}
@@ -5252,6 +5256,7 @@ function openSourceCenter(backFn=openTechPanel){
     <p class="b16-muted">Автоматический поиск полных открытых фильмов по TMDB ID; сериалы и коммерческие каталоги не входят в этот источник.</p>
     <button type="button" class="small-btn" id="b33HomeSettings">Домашний каталог · ${homeEngineSources.size?usable+' действующих ссылок из '+homeEngineSources.size:homeEnginePairedUrl?'подключён, записей нет':'не подключён'}</button>
     <button type="button" class="small-btn" id="b24ProviderCenter">Онлайн-каталоги · ${online?online+' настроено':'не подключены'}</button>
+    <button type="button" class="small-btn" id="b108TorznabSettings">Каталог раздач / Torznab · ${b80CatalogSetting()?'подключён':'не подключён'}</button>
     <button type="button" class="small-btn" id="b25TorrSettings">TorrServer · ${torrent?'настроен':'не подключён'}</button>
     <button type="button" class="small-btn" id="b113ArtworkCheck">Диагностика постеров</button>
   </div><section id="b45Health" class="b24-center-rows" aria-label="Состояние медиасервисов">
@@ -5269,10 +5274,65 @@ function openSourceCenter(backFn=openTechPanel){
   $('#b103SourceOpenFilms').onclick=()=>b65OpenFilmPicker('b35HomeSources',reopen);
   $('#b113CommonsToggle').onclick=()=>{if(b16Save('watchlist_b113_commons',b16Load('watchlist_b113_commons',true)===false)){b109InvalidateProviders();reopen()}};
   $('#b24ProviderCenter').onclick=()=>b24OpenProviderCenter(reopen);
+  $('#b108TorznabSettings').onclick=()=>openTorrentCatalogSettings(reopen);
   $('#b25TorrSettings').onclick=()=>b25OpenSettings(reopen);
   $('#b113ArtworkCheck').onclick=()=>openArtworkDiagnostics(reopen);
   $('#b45Jellyfin').onclick=()=>b24OpenProviderCenter(reopen);
   b45BindSourceHealth();
+}
+function openTorrentCatalogSettings(backFn){
+  openSubModal('Каталог раздач / Torznab',`<div class="b24-center-rows">
+    <p class="b16-muted">Torznab-адаптер запускается отдельно на ПК или сервере. Здесь укажите его HTTPS-адрес, оканчивающийся на /torznab/v1/catalog.json, или адрес JSON-каталога. Ключ самого поставщика остаётся на сервере. Найденные раздачи добавляются в TorrServer только по вашему выбору.</p>
+    <label>Адрес HTTPS-каталога<input id="b108TorrentCatalogUrl" type="url" autocomplete="off"></label>
+    <label>Файл подключения с ПК или телефона<input id="b108TorrentConnectionFile" type="file" accept=".json,application/json"></label>
+    <div class="b25-actions">
+      <button type="button" class="small-btn gold" id="b108TorrentConnect">Подключить автопоиск</button>
+      <button type="button" class="small-btn" id="b108TorrentProbe">Проверить Torznab</button>
+      <button type="button" class="small-btn" id="b108TorrentExport">Скачать файл подключения</button>
+      <button type="button" class="small-btn" id="b108TorrentDisconnect">Отключить</button>
+    </div><p id="b108TorrentStatus" role="status"></p></div>`,backFn);
+  const input=$('#b108TorrentCatalogUrl'),status=$('#b108TorrentStatus'),signal=modalWork.signal;
+  let attempt=0;
+  input.value=b80CatalogSetting();
+  input.oninput=()=>{attempt++;status.textContent='';};
+  function validated(){const url=b80PublicCatalogUrl(input.value);if(!url)throw Error('Введите HTTPS-адрес без логина, пароля, параметров и нестандартного порта.');return url}
+  function save(url){
+    attempt++;
+    if(!b16Save(B80_TORRENT_CATALOG_KEY,url)){status.textContent='Не удалось сохранить настройку.';return;}
+    input.value=url;b109TorrentCache.clear();
+    status.textContent=url?'Автопоиск подключён на этом устройстве.':'Автопоиск отключён.';
+  }
+  $('#b108TorrentConnect').onclick=()=>{try{save(validated())}catch(error){status.textContent=error.message}};
+  $('#b108TorrentDisconnect').onclick=()=>save('');
+  $('#b108TorrentConnectionFile').onchange=async event=>{
+    const file=event.target.files?.[0],ticket=++attempt;
+    event.target.value='';
+    if(!file)return;
+    try{
+      if(file.size>4096)throw Error('Файл подключения слишком большой.');
+      const url=b108TorrentConnection(await file.text());
+      if(!signal.aborted&&ticket===attempt){input.value=url;status.textContent='Проверьте адрес и нажмите «Подключить автопоиск».';}
+    }catch(_){if(!signal.aborted&&ticket===attempt)status.textContent='Некорректный файл подключения. Прежняя настройка сохранена.';}
+  };
+  $('#b108TorrentExport').onclick=()=>{
+    try{
+      const data={format:'watchlist-torrent-connection',version:1,endpoint:validated()};
+      const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+      const link=document.createElement('a');link.href=url;link.download='watchlist-torrent-connection.json';document.body.append(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1500);
+      status.textContent='Передайте файл на другое устройство и откройте его на этом экране.';
+    }catch(error){status.textContent=error.message}
+  };
+  $('#b108TorrentProbe').onclick=async()=>{
+    const ticket=++attempt;
+    let endpoint;
+    try{endpoint=b110HealthEndpoint(validated())}catch(error){status.textContent=error.message;return}
+    status.textContent='Проверяю подключение…';
+    try{
+      const rows=await B25Catalog.fetchCatalog(endpoint,{signal});
+      if(!signal.aborted&&attempt===ticket)status.textContent=rows.diagnostics?.some(row=>row.status==='ready')?'Torznab отвечает. Проверка не запускает видео.':'Нет работающего каталога по данным Torznab.';
+    }catch(_){if(!signal.aborted&&attempt===ticket)status.textContent='Не удалось подключиться. Проверьте адрес, сертификат и доступность шлюза.';}
+  };
 }
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
@@ -6655,7 +6715,11 @@ function b100OpenRows(id){
     const film=films[id.tmdbId];if(!film)return b100OpenRows(id.tmdbId).map(raw=>row(raw,'Blender Open Movie')).filter(Boolean);
     const [path,title,year,audio]=film,file=path.split('/').pop();
     const url='https://upload.wikimedia.org/wikipedia/commons/transcoded/'+path+'/'+file+'.480p.vp9.webm';
-    return [row({url,format:'webm',quality:'480p',audio,label:title+' — открытый фильм',attribution:`© ${year} Blender Foundation · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ · Wikimedia Commons`},'Blender Open Movie')];
+    const sources=[row({url,format:'webm',quality:'480p',audio,label:title+' — открытый фильм',attribution:`© ${year} Blender Foundation · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ · Wikimedia Commons`},'Blender Open Movie')];
+    if(id.tmdbId===10378)sources.unshift(row({url:'https://media.w3.org/2010/05/bunny/movie.mp4',format:'mp4',quality:'480p',audio,
+      label:'Big Buck Bunny · MP4',technical:{width:853,height:480,videoCodec:'H.264',audioCodec:'AAC'},
+      attribution:'© 2008 Blender Foundation · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ · https://peach.blender.org/about/'},'W3C / Blender Open Movie'));
+    return sources.filter(Boolean);
   }
   async function fetchPayload(url,fetcher,signal,{sparql=false,timeout=8000,limit=maxBytes}={}){
     if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
@@ -6952,6 +7016,7 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
     <label>Адрес HTTPS<input type="url" id="b24CenterInput" data-rc7-search="true" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></label>
     <button type="button" class="small-btn gold" id="b24CenterAdd">Добавить</button>
     <details><summary>Импорт декларации каталога</summary><p class="b16-muted">JSON v1 с адресом HTTPS без пароля и параметров. Можно импортировать один каталог или пакет каталогов. Код стороннего поставщика не запускается.</p>
+    <label>Файл декларации с ПК или телефона<input id="b108ProviderFile" type="file" accept=".json,application/json"></label>
     <label>Декларация JSON<textarea id="b106ProviderText" rows="4" maxlength="16000" autocomplete="off" spellcheck="false"></textarea></label>
     <button type="button" class="small-btn" id="b106ImportProvider">Импортировать</button> <button type="button" class="small-btn" id="b106CancelProviderEdit" hidden>Отменить редактирование</button></details>
     <p id="b24CenterStatus" role="status"></p>`,backFn);
@@ -6960,6 +7025,19 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
   const signal=modalWork.signal,pending=new Map(),settings=b106ProviderSettings();
   let editing='';
   const alive=()=>root.isConnected&&!signal.aborted;
+  const providerFile=$('#b108ProviderFile');
+  let fileAttempt=0;
+  configuration.addEventListener('input',()=>{fileAttempt++});
+  providerFile.onchange=async()=>{
+    const file=providerFile.files?.[0],ticket=++fileAttempt,before=configuration.value;
+    providerFile.value='';
+    if(!file)return;
+    try{
+      if(file.size>16000)throw Error('Файл декларации слишком большой.');
+      const text=await file.text();
+      if(alive()&&ticket===fileAttempt&&configuration.value===before){configuration.value=text;status.textContent='Файл загружен. Проверьте декларацию и нажмите «Импортировать».';}
+    }catch(error){if(alive()&&ticket===fileAttempt)status.textContent=error.message}
+  };
   signal.addEventListener('abort',()=>{for(const ctl of pending.values())ctl.abort();pending.clear()},{once:true});
   function savePreferences(){
     if(!b16Save(B34_PROVIDER_PREF,{endpoint:preference.value,auto:auto.checked}))status.textContent='Не удалось сохранить предпочтения.';
@@ -7957,6 +8035,13 @@ function b80PublicCatalogUrl(value){
     if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.port||u.href.length>500||!u.hostname.includes('.')||/^\d+(?:\.\d+){3}$/.test(u.hostname)||/\.(?:local|localhost|internal|test|invalid)$/i.test(u.hostname))return '';
     return u.href;
   }catch(_){return ''}
+}
+function b108TorrentConnection(raw){
+  const data=JSON.parse(raw);
+  if(!data||Object.keys(data).length!==3||data.format!=='watchlist-torrent-connection'||data.version!==1||typeof data.endpoint!=='string')throw Error('Неверный формат подключения.');
+  const url=b80PublicCatalogUrl(data.endpoint);
+  if(!url)throw Error('Небезопасный адрес подключения.');
+  return url;
 }
 function b80CatalogSetting(){return b80PublicCatalogUrl(b16Load(B80_TORRENT_CATALOG_KEY,''))}
 function b80PreferredMode(target,ordinary){
@@ -9185,7 +9270,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta108-media-integration-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta108-media-integration-2',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

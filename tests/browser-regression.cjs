@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta108-media-integration-1';
+const BUILD_MARKER = 'beta108-media-integration-2';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -299,7 +299,7 @@ async function main() {
           await page.keyboard.press('ArrowDown');
           assert.equal(await variant.evaluate(node=>document.activeElement===node),true);
           await page.keyboard.press('Enter');
-          await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src?.endsWith('Big_Buck_Bunny_4K.webm.480p.vp9.webm'));
+          await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src==='https://media.w3.org/2010/05/bunny/movie.mp4');
           await page.evaluate(()=>fixtureSignal('can-play'));
           await capture('player');
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -1017,10 +1017,36 @@ async function main() {
         assert.equal(home+online+torr,0);await page.locator('#b45CheckAll').click();
         await page.waitForFunction(()=>document.querySelector('#b45CheckStatus')?.textContent.includes('Проверка завершена'));
         assert.match(await page.locator('[data-health="home"]').innerText(),/1 из 1.*Видео не проверялось/);
-        assert.match(await page.locator('[data-health="online"]').innerText(),/2 из 2/);
+        assert.match(await page.locator('[data-health="online"]').innerText(),/3 из 3/);
         assert.match(await page.locator('[data-health="torrent"]').innerText(),/не выполняются/);
         assert.deepEqual([home,online,torr],[1,1,0]);
         assert.equal(await page.evaluate(()=>homeEngineSources===b45HealthInitial[0]&&homeEngineSourceSequence===b45HealthInitial[1]&&b25ActiveServer===b45HealthInitial[2]),true);
+      }finally{await app.close()}
+    });
+    await run('Torrent connection file requires explicit activation, probes and disconnects without touching TorrServer',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        const endpoint='https://catalog.example.test/torznab/v1/catalog.json';
+        let checks=0;
+        await page.route('https://catalog.example.test/**',async route=>{
+          checks++;
+          assert.equal(new URL(route.request().url()).pathname,'/torznab/v1/health.json');
+          await route.fulfill({json:{version:1,entries:[],diagnostics:[{id:'open',status:'ready',movie:true}]}});
+        });
+        await page.evaluate(()=>openSourceCenter());
+        await page.locator('#b108TorznabSettings').click();
+        const value={format:'watchlist-torrent-connection',version:1,endpoint};
+        await page.locator('#b108TorrentConnectionFile').setInputFiles({name:'connect.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+        await page.waitForFunction(()=>document.querySelector('#b108TorrentCatalogUrl')?.value.includes('/torznab/v1/'));
+        assert.equal(await page.evaluate(()=>b80CatalogSetting()),'');
+        assert.equal(checks,0);
+        await page.locator('#b108TorrentConnect').click();
+        assert.equal(await page.evaluate(()=>b80CatalogSetting()),endpoint);
+        await page.locator('#b108TorrentProbe').click();
+        await page.waitForFunction(()=>document.querySelector('#b108TorrentStatus')?.textContent.includes('Torznab отвечает'));
+        assert.equal(checks,1);
+        await page.locator('#b108TorrentDisconnect').click();
+        assert.equal(await page.evaluate(()=>b80CatalogSetting()),'');
       }finally{await app.close()}
     });
     await run('Beta 45 source center is reachable from picker and returns without launching media',async()=>{
@@ -4034,7 +4060,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta108-media-integration-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta108-media-integration-2']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
