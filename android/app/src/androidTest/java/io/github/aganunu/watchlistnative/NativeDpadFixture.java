@@ -29,30 +29,37 @@ final class NativeDpadFixture {
                 PlayerView view=findView(activity.getWindow().getDecorView());
                 if(view==null||view.getPlayer()==null)throw new AssertionError("Native player missing");
             });
-            until(test,()->activity.hasWindowFocus()&&findView(activity.getWindow().getDecorView()).getPlayer().isPlaying());
+            until(test,"ready and focused",()->activity.hasWindowFocus()&&findView(activity.getWindow().getDecorView()).getPlayer().isPlaying());
             PlayerView[] holder=new PlayerView[1];
             test.runOnMainSync(()->{
                 holder[0]=findView(activity.getWindow().getDecorView());
                 holder[0].hideController();
             });
             PlayerView view=holder[0];
+            until(test,"controls hidden before center",()->controlsHidden(view));
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
-            until(test,()->!view.getPlayer().getPlayWhenReady()&&view.isControllerFullyVisible());
+            until(test,"center pauses",()->!view.getPlayer().getPlayWhenReady()&&view.isControllerFullyVisible());
             long start=position(test,view);
             AtomicLong step=new AtomicLong();
             test.runOnMainSync(()->{step.set(view.getPlayer().getSeekForwardIncrement());view.hideController();});
             if(step.get()!=5000)throw new AssertionError("Fresh profile should use five seconds");
+            until(test,"controls hidden before seek",()->controlsHidden(view));
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
-            until(test,()->Math.abs(view.getPlayer().getCurrentPosition()-start-step.get())<120);
+            until(test,"right seeks forward",()->Math.abs(view.getPlayer().getCurrentPosition()-start-step.get())<120);
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
-            until(test,()->Math.abs(view.getPlayer().getCurrentPosition()-start)<120);
+            until(test,"left seeks backward",()->Math.abs(view.getPlayer().getCurrentPosition()-start)<120);
             test.runOnMainSync(()->playing.set(view.getPlayer().getPlayWhenReady()));
             if(playing.get())throw new AssertionError("Seek must preserve paused state");
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
-            until(test,activity::isFinishing);
+            until(test,"Back closes player",activity::isFinishing);
         }finally{
             test.runOnMainSync(activity::finish);
         }
+    }
+
+    private static boolean controlsHidden(PlayerView view) {
+        View controls=view.findViewById(androidx.media3.ui.R.id.exo_controller);
+        return controls!=null&&controls.getVisibility()!=View.VISIBLE;
     }
 
     private static long position(Instrumentation test,PlayerView view) {
@@ -61,7 +68,7 @@ final class NativeDpadFixture {
         return result.get();
     }
 
-    private static void until(Instrumentation test, java.util.function.BooleanSupplier check) {
+    private static void until(Instrumentation test,String stage,java.util.function.BooleanSupplier check) {
         long deadline=SystemClock.elapsedRealtime()+8000;
         AtomicBoolean met=new AtomicBoolean();
         do {
@@ -69,7 +76,7 @@ final class NativeDpadFixture {
             if(met.get())return;
             SystemClock.sleep(80);
         }while(SystemClock.elapsedRealtime()<deadline);
-        throw new AssertionError("Timed out waiting for native playback or remote action");
+        throw new AssertionError("Native remote stage timed out: "+stage);
     }
 
     private static PlayerView findView(View view) {

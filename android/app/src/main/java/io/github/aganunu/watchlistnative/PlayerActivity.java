@@ -113,7 +113,7 @@ public final class PlayerActivity extends Activity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
-        view=new PlayerView(this);view.setUseController(true);view.setControllerShowTimeoutMs(5000);view.setShowSubtitleButton(false);
+        view=new PlayerView(this);view.setUseController(true);view.setControllerAutoShow(!tv);view.setControllerShowTimeoutMs(5000);view.setShowSubtitleButton(false);
         root.addView(view,new FrameLayout.LayoutParams(-1,-1));
         top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setBackgroundColor(0xB010151A);
         back=new Button(this);back.setText("Назад");back.setOnClickListener(v->finishWithProgress());top.addView(back);
