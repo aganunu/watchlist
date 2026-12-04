@@ -112,8 +112,9 @@ class Television:
     def confirm_foreground(self):
         window = self.shell("dumpsys", "window")
         focus = next((line for line in window.splitlines() if "mCurrentFocus=" in line), "")
-        if EXPECTED_PACKAGE + "/" not in focus:
-            raise ValueError("Watchlist is outside the foreground. Stopped the D-pad sequence.")
+        accepted={COMPONENT,EXPECTED_PACKAGE+"/.MainActivity"}
+        if not any(component in focus for component in accepted):
+            raise ValueError("The Watchlist main screen is outside the foreground. Stopped the D-pad sequence.")
 
     def screenshot(self, name):
         # Xiaomi prints vendor diagnostics before the PNG on exec-out.
