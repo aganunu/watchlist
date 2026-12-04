@@ -3126,6 +3126,28 @@ async function main() {
       await cards.first().focus();await app.page.keyboard.press('ArrowDown');const downTarget=await app.page.evaluate(()=>({favorites:document.activeElement?.closest('#favoritesCarousel')!==null,id:document.activeElement?.id||'',classes:document.activeElement?.className||'',text:document.activeElement?.textContent?.trim().slice(0,80)||'',container:document.activeElement?.closest('.carousel,.section,.quick-actions,.desktop-side')?.id||document.activeElement?.closest('.carousel,.section,.quick-actions,.desktop-side')?.className||''}));assert.equal(downTarget.favorites,true,JSON.stringify(downTarget));await app.close();
     });
 
+    await run('TV D-pad skips an unavailable card in both directions within the shelf', async()=>{
+      const app=await openApp({viewport:{width:1280,height:720}}),{page}=app;
+      try{
+        await page.evaluate(()=>{
+          document.documentElement.dataset.watchlistNativeTv='true';window.__watchlist27Installed=true;
+          document.querySelector('#view-home').insertAdjacentHTML('beforeend',`<div class="carousel" id="skipTvShelf">
+            <article class="media-card"><button id="shelfFirst">First</button></article>
+            <article class="media-card" hidden><button>Hidden</button></article>
+            <article class="media-card"><button disabled>Disabled</button></article>
+            <article class="media-card"><button id="shelfLast">Last</button></article>
+          </div>`);
+        });
+        const tvPatch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
+        assert.equal(await page.evaluate(tvPatch),'installed');
+        await page.locator('#shelfFirst').focus();
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'shelfLast');
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'shelfFirst');
+      }finally{await app.close()}
+    });
+
     await run('TV carousel navigation reveals offscreen cards without losing focus', async () => {
       const fixture=JSON.parse(JSON.stringify(STATE_FIXTURE));fixture.addedItems=Array.from({length:14},(_,index)=>({title:`Добавленный ${index}`,year:2000+index,type:'M',rating:7+index/100,desc:'Карточка для D-pad'}));const app=await openApp({stateRaw:JSON.stringify(fixture),viewport:{width:1280,height:720}});
       await app.page.locator('#topCarousel .detail-poster').first().focus();for(let index=0;index<8;index+=1)await app.page.keyboard.press('ArrowRight');const result=await app.page.evaluate(()=>({scroll:document.querySelector('#topCarousel').scrollLeft,inside:document.activeElement?.closest('#topCarousel')!==null,visible:document.activeElement?.getBoundingClientRect().right<=innerWidth+2}));assert.ok(result.scroll>0,JSON.stringify(result));assert.equal(result.inside,true);assert.equal(result.visible,true);await app.close();

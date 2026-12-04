@@ -1993,8 +1993,13 @@ function tvDirectionalCandidate(active,direction,candidates){
 }
 function tvCarouselNeighbor(active,direction){
   if(direction!=='left'&&direction!=='right')return null;const carousel=active.closest('.carousel'),card=active.closest('.media-card');if(!carousel||!card)return null;
-  const cards=[...carousel.querySelectorAll('.media-card')],next=cards[cards.indexOf(card)+(direction==='right'?1:-1)];if(!next)return false;
-  const role=detailTriggerRole(active),same=[...next.querySelectorAll(TV_FOCUSABLE)].find(element=>detailTriggerRole(element)===role&&isTvFocusable(element));return same||tvFocusableElements(next)[0]||false;
+  const cards=[...carousel.querySelectorAll('.media-card')],step=direction==='right'?1:-1;
+  const role=detailTriggerRole(active);
+  for(let i=cards.indexOf(card)+step;i>=0&&i<cards.length;i+=step){
+    const controls=tvFocusableElements(cards[i]);
+    if(controls.length)return controls.find(element=>detailTriggerRole(element)===role)||controls[0];
+  }
+  return false;
 }
 function tvVisibleGlobalNavigation(){return ['.desktop-side','.nav'].map(selector=>document.querySelector(selector)).find(container=>container&&tvFocusableElements(container).length)||null}
 function tvNavigationCandidates(modalOpen){
