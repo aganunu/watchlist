@@ -8,7 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from native_bundle import ASSETS, PREFIX, stamp_bundle, verify_bundle
 
 REF='1'*40
-HTML='''<head><meta name="watchlist-build" content="beta107-staging-tv-experience-1"><meta name="watchlist-source-ref" content="'''+REF+'''"> </head><body>Watchlist Beta 107 · TV Experience<script>const SUPABASE_URL='https://wrzzovcutvugibduwwjm.supabase.co';const X='watchlist_staging_b39_source_memory_v1',Y='watchlist_staging_v3';</script></body>'''
+HTML='''<head><meta name="watchlist-build" content="beta107-staging-tv-experience-7"><meta name="watchlist-source-ref" content="'''+REF+'''"> </head><body>Watchlist Beta 107.7 · Cinema & Providers<script>const SUPABASE_URL='https://wrzzovcutvugibduwwjm.supabase.co';const X='watchlist_staging_b39_source_memory_v1',Y='watchlist_staging_v3';</script></body>'''
 class NativeBundleTest(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)

@@ -121,7 +121,7 @@ def main():
         shutil.copyfile(base, bundle / "staging-base.js")
         expected_assets = stamp_bundle(bundle, ROOT / "index.html", env["WATCHLIST_STAGING_SOURCE_REF"])
         args = ["--no-daemon", "--console=plain", f"-PwatchlistBundle={bundle}", f":app:assemble{variant}"]
-        runner = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(["gradlew.bat", *args])] if WINDOWS else ["./gradlew", *args]
+        runner = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(["gradlew.bat", *args])] if WINDOWS else ["bash", "./gradlew", *args]
         subprocess.run(runner, cwd=ANDROID, env=build_env, check=True)
     output = ANDROID / "app" / "build" / "outputs" / "apk" / variant.lower()
     apk = output / ("app-release-unsigned.apk" if options.release else "app-debug.apk")
@@ -129,7 +129,7 @@ def main():
     with ZipFile(apk) as data:
         shell = data.read("assets/native-bundle/index.html")
         source_marker = b'content="' + env["WATCHLIST_STAGING_SOURCE_REF"].encode("ascii") + b'"'
-        if source_marker not in shell or b"beta107-staging-tv-experience-1" not in shell or b"owiqnzkavzjqbckstegc" in shell:
+        if source_marker not in shell or b"beta107-staging-tv-experience-7" not in shell or b"owiqnzkavzjqbckstegc" in shell:
             raise SystemExit("APK staging marker or source provenance check failed.")
     if options.release:
         signed = output / "watchlist-staging-release.apk"

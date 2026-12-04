@@ -12,7 +12,7 @@ const redirect = read('v6-beta15.html');
 const manifest = JSON.parse(read('manifest.webmanifest'));
 
 test('canonical shell contains the Beta 15 build marker and valid JavaScript', () => {
-  assert.match(html, /name="watchlist-build"\s+content="beta107-tv-experience-1"/);
+  assert.match(html, /name="watchlist-build"\s+content="beta107-tv-experience-7"/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'inline application script is present');
   assert.doesNotThrow(() => new Function(script[1]));
@@ -70,6 +70,8 @@ test('staging rewrites only approved storage identifiers and preserves every API
     assert.doesNotMatch(bundled,/\/rpc\/watchlist_staging_remote_/);
     assert.match(bundled,/watchlist_staging_b34_provider_preferences/);
     assert.match(bundled,/'watchlist_staging_b39_source_memory_v1'/);
+    assert.match(bundled,/'watchlist_staging_b113_commons'/);
+    assert.doesNotMatch(bundled,/'watchlist_b113_commons'/);
     assert.doesNotMatch(bundled,/'watchlist_b39_source_memory_v1'/);
     assert.equal(isolateStorageKeys("'watchlist_b39_source_memory_v1'"),"'watchlist_staging_b39_source_memory_v1'");
     const paths=text=>[...new Set(text.match(/\/rest\/v1\/[a-z0-9_/]+/g))].sort();
@@ -90,8 +92,8 @@ test('manifest keeps the installed PWA identity', () => {
 });
 
 test('service worker validates the canonical shell before caching it', () => {
-  assert.match(sw, /const CACHE = 'watchlist-beta107-tv-experience-1'/);
-  assert.match(sw, /const BUILD_MARKER = 'beta107-tv-experience-1'/);
+  assert.match(sw, /const CACHE = 'watchlist-beta107-tv-experience-7'/);
+  assert.match(sw, /const BUILD_MARKER = 'beta107-tv-experience-7'/);
   assert.match(sw, /responseHasCurrentBuild\(canonical\)/);
   assert.match(sw, /throw new Error\(`Canonical shell is missing build marker/);
   assert.match(sw, /response\.ok && isCanonical && await responseHasCurrentBuild\(response\)/);

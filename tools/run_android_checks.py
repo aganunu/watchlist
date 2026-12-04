@@ -71,6 +71,12 @@ def main() -> int:
     run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(TESTS), "-p", "test_native_bundle.py"], ROOT)
     run(["node", str(TESTS / "test_tv_patch.cjs")], ROOT)
     run(["node", str(TESTS / "test_tv_layout_browser.cjs")], ROOT)
+    run(["node", str(TESTS / "test_cinema_candidate_browser.cjs")], ROOT)
+    run(["node", str(ROOT / "tests" / "cinema-detail-browser.cjs")], ROOT)
+    run(["node", str(ROOT / "tests" / "cinema-artwork-browser.cjs")], ROOT)
+    run(["node", str(ROOT / "tests" / "commons-browse-browser.cjs")], ROOT)
+    run(["node", str(ROOT / "tests" / "commons-quality-browser.cjs")], ROOT)
+    run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(TESTS), "-p", "test_snapshot_build.py"], ROOT)
     run(
         [
             sys.executable, "-B", "-m", "unittest", "discover",

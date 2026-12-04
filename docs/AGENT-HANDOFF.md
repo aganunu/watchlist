@@ -1,5 +1,9 @@
 # Agent handoff
 
+## 2026-12-04 ChatGPT cumulative candidate (107.2–107.7)
+
+Read [CODEX-HANDOFF.md](../CODEX-HANDOFF.md) and [BETA107-7-CANDIDATE.md](BETA107-7-CANDIDATE.md) before integrating. The package is based on the exact exported commit 2689c07, not necessarily the latest local Codex HEAD. The Xiaomi TV confirmed 107.2 Home navigation and restored posters after the staging relay was deployed. The later candidate code has not been installed. See the attached patch and verification manifest; do not overwrite or reset existing worktrees.
+
 Beta 106 Provider Catalogues and TV is the current local staging candidate. See [the acceptance matrix](BETA106-PROVIDER-CATALOGS.md) for the Xiaomi results, test evidence and next gates.
 
 ## Beta 105 continuation

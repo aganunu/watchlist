@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta107-tv-experience-1';
+const BUILD_MARKER = 'beta107-tv-experience-7';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -383,8 +383,7 @@ async function main() {
           await page.locator('#randomBtn').focus();
           await page.keyboard.press('ArrowDown');
           assert.equal(await page.evaluate(()=>document.activeElement?.id),'continueProgress0');
-          await page.keyboard.press('ArrowDown');
-          assert.equal(await page.evaluate(()=>document.activeElement.matches('#continueCarousel .detail-title')),true);
+          assert.equal(await page.evaluate(()=>isTvFocusable(document.querySelector('#continueCarousel .detail-title'))),false);
           await page.keyboard.press('ArrowDown');
           assert.equal(await page.evaluate(()=>document.activeElement.matches('.continue-menu')),true);
           await page.keyboard.press('Enter');
@@ -399,7 +398,7 @@ async function main() {
           await page.keyboard.press('Enter');
           await page.locator('#modal.tv-source-screen .b103-source-context h3').waitFor();
           await page.keyboard.press('Escape');
-          await page.waitForFunction(()=>document.activeElement.matches('#continueCarousel .detail-title'));
+          await page.waitForFunction(()=>document.activeElement.matches('#continueCarousel .detail-poster'));
         }finally{await app.close()}
       });
     }
@@ -4024,7 +4023,7 @@ async function main() {
           }
           throw new Error('RC Service Worker did not finish clearing old caches.');
         });
-        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta107-tv-experience-1']);
+        assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache','watchlist-beta107-tv-experience-7']);
         await context.setOffline(true);
         await page.reload();
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));

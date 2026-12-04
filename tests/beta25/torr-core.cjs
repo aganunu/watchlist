@@ -18,6 +18,32 @@ const B25Torr=(()=>{
   async function read(server,path,{fetcher=globalThis.fetch,signal,body,limit=2*1024*1024,timeout=8000}={}){const ctl=new AbortController(),abort=()=>ctl.abort();if(signal?.aborted)throw Error('Запрос отменён.');signal?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,timeout);try{const r=await fetcher(base(server)+path,{method:body?'POST':'GET',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:ctl.signal});if(!r.ok)throw Error(`TorrServer HTTP ${r.status}`);const reader=r.body?.getReader();if(!reader)throw Error('Пустой ответ TorrServer.');let n=0,s='';const decoder=new TextDecoder();try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>limit)throw Error('Ответ TorrServer слишком большой.');s+=decoder.decode(value,{stream:true})}return s+decoder.decode()}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}}
   async function diagnose(server,opts={}){const version=(await read(server,'/echo',{...opts,limit:1024})).trim();if(!/^MatriX[.\w-]{1,60}$/i.test(version))throw Error('Сервер не идентифицирован как TorrServer.');let gst=false,gstVersion=null;try{const data=JSON.parse(await read(server,'/gst/echo',{...opts,limit:16384}));gst=data.gstreamer?.works===true&&data.gstreamer?.available===true;gstVersion=gst?String(data.gstreamer.version||'').slice(0,40):null}catch(e){if(opts.signal?.aborted)throw e}return {version,gst,gstVersion}}
   async function list(server,opts={}){return normalize(JSON.parse(await read(server,'/torrents',{...opts,body:{action:'list'}})))}
+  function matchFile(rows,torrentHash,expected){
+    const h=hash(torrentHash),torrent=rows.find(row=>row.hash===h);
+    const file=torrent?.files.find(row=>row.id===expected?.id&&row.name===expected.name&&row.length===expected.length);
+    return file?{torrent,file}:null;
+  }
+  function waitDelay(ms,signal){return new Promise((resolve,reject)=>{
+    if(signal?.aborted){reject(new DOMException('Запрос отменён','AbortError'));return}
+    const finish=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);resolve()};
+    const abort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(new DOMException('Запрос отменён','AbortError'))};
+    const timer=setTimeout(finish,ms);signal?.addEventListener('abort',abort,{once:true});
+  })}
+  async function awaitFiles(server,torrentHash,{signal,fetcher=globalThis.fetch,maxWaitMs=18000,intervalMs=1500,maxAttempts=10}={}){
+    const h=hash(torrentHash),deadline=Date.now()+Math.min(30000,Math.max(1,maxWaitMs));
+    let rows=null,attempts=0;
+    const check=()=>{if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError')};
+    check();
+    while(attempts<Math.min(20,Math.max(1,maxAttempts))&&Date.now()<deadline){
+      check();attempts++;
+      try{rows=await list(server,{signal,fetcher,timeout:Math.max(1,Math.min(4000,deadline-Date.now()))})}catch(_){check()}
+      check();
+      if(rows?.some(row=>row.hash===h&&row.files.length))return {rows,state:'ready',attempts};
+      if(attempts>=Math.min(20,Math.max(1,maxAttempts))||Date.now()>=deadline)break;
+      await waitDelay(Math.min(Math.max(0,intervalMs),Math.max(0,deadline-Date.now())),signal);
+    }
+    return {rows,state:rows===null?'unavailable':'pending',attempts};
+  }
   const OPEN_HASH='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c', OPEN_LINK='https://webtorrent.io/torrents/big-buck-bunny.torrent';
   function isOpenFilm(target){return target?.kind==='movie'&&target.mediaType==='movie'&&String(target.tmdbId)==='10378'}
   function exactOpen(target,torrent,f){return isOpenFilm(target)&&torrent.hash===OPEN_HASH&&f.id===2&&f.name==='Big Buck Bunny.mp4'}
@@ -26,6 +52,6 @@ const B25Torr=(()=>{
   async function preload(server,rows,torrentHash,fileId,opts={}){const h=hash(torrentHash),f=rows.find(t=>t.hash===h)?.files.find(f=>f.id===fileId);if(!f)throw Error('Файл не найден.');const u=new URL('/stream/'+encodeURIComponent(f.name),base(server));u.searchParams.set('link',h);u.searchParams.set('index',String(f.id));return read(server,u.pathname+u.search+'&preload',{...opts,timeout:65000,limit:16384})}
   function normalizeProbe(raw){if(!raw||!Array.isArray(raw.Tracks)||raw.Tracks.length>256)throw Error('Некорректный ответ анализа видео.');const seen=new Set(),tracks=[];for(const t of raw.Tracks){if(!t||!['audio','video','subtitle'].includes(t.Type)||!Number.isSafeInteger(t.Index)||t.Index<0||t.Index>1024)continue;const key=t.Type+':'+t.Index;if(seen.has(key))continue;seen.add(key);const label=v=>typeof v==='string'?v.slice(0,100):'';tracks.push({type:t.Type,index:t.Index,language:label(t.Language),title:label(t.Title),codec:label(t.Codec),width:count(t.Width),height:count(t.Height),channels:count(t.Channels)})}return {container:typeof raw.Container==='string'?raw.Container.slice(0,120):'',tracks}}
   async function probe(server,rows,torrentHash,fileId,opts={}){const h=hash(torrentHash),f=rows.find(t=>t.hash===h)?.files.find(f=>f.id===fileId);if(!f||f.ext!=='mkv')throw Error('Анализ GStreamer доступен для выбранного MKV.');return normalizeProbe(JSON.parse(await read(server,`/gst/${h}/probe?index=${f.id}`,{...opts,timeout:45000,limit:262144})))}
-  return Object.freeze({base,isLan,isRemote,normalizeProbe,probe,normalize,source,diagnose,list,add,magnet,isOpenFilm,exactOpen,OPEN_LINK,preload});
+  return Object.freeze({base,isLan,isRemote,normalizeProbe,probe,normalize,source,diagnose,list,matchFile,awaitFiles,add,magnet,isOpenFilm,exactOpen,OPEN_LINK,preload});
 })();
 if(typeof module!=='undefined')module.exports=B25Torr;

@@ -5,13 +5,13 @@ const a=html.indexOf('// Begin Beta65 pure helpers'),b=html.indexOf('// End Beta
 const plain=x=>JSON.parse(JSON.stringify(x));
 const film=(id,media='movie')=>c.b65OpenFilmDetails(media,id);
 const row=(o={})=>({key:'movie:10378',hash:'a'.repeat(40),fileId:2,fileName:'sample.mp4',audio:'Original',length:1073741824,ready:true,...o});
-test('eight exact public film IDs, no TMDB network data fabricated',()=>{assert.deepEqual(plain(c.b65OpenFilmList().map(x=>x.id)),[10378,45745,133701,593048,358332,775,234,653]);const r=film(10378);assert.equal(r.b65LocalOpen,true);assert.equal(r.media_type,'movie');assert.equal(r.vote_average,undefined);assert.equal(r.poster_path,undefined);assert.match(r.overview,/не запрашивались/)});
+test('ten exact public film IDs, no TMDB network data fabricated',()=>{assert.deepEqual(plain(c.b65OpenFilmList().map(x=>x.id)),[10378,45745,133701,593048,358332,891761,1062079,775,234,653]);const r=film(10378);assert.equal(r.b65LocalOpen,true);assert.equal(r.media_type,'movie');assert.equal(r.vote_average,undefined);assert.equal(r.poster_path,undefined);assert.match(r.overview,/не запрашивались/)});
 test('strict local film ID and media type',()=>{for(const id of [null,'010378','1e4','10378x',0,1,{},10378.5])assert.equal(film(id),null);assert.equal(film(10378,'tv'),null);assert.equal(film('10378').id,10378)});
-test('open films return fresh isolated records',()=>{const r=film(10378);r.title='wrong';assert.equal(film(10378).title,'Big Buck Bunny');assert.equal(c.b65OpenFilmList().length,8)});
+test('open films return fresh isolated records',()=>{const r=film(10378);r.title='wrong';assert.equal(film(10378).title,'Big Buck Bunny');assert.equal(c.b65OpenFilmList().length,10)});
 test('guest matching ignores case and repeated spaces',()=>assert.deepEqual(plain(c.b65MatchOpenFilms('  BIG   buck  bunny ','all').map(x=>x.id)),[10378]));
 test('Russian aliases normalize ё',()=>assert.equal(c.b65MatchOpenFilms('слёзы стали','M')[0].id,133701));
 test('never misidentify a series or a random title',()=>{assert.equal(c.b65MatchOpenFilms('Big Buck Bunny','S').length,0);assert.equal(c.b65MatchOpenFilms('random commercial film','all').length,0)});
-test('empty local catalog lists all eight public movies',()=>assert.equal(c.b65MatchOpenFilms('','all').length,8));
+test('empty local catalog lists all ten public movies',()=>assert.equal(c.b65MatchOpenFilms('','all').length,10));
 test('guest without token sees explicit login and token options',()=>{const h=c.b65SearchHelpState();assert.equal(h.kind,'credentials');assert.equal(h.login,true);assert.equal(h.token,true)});
 test('offline has priority and does not ask for online credentials',()=>{const h=c.b65SearchHelpState({online:false,error:'bad'});assert.equal(h.kind,'offline');assert.equal(h.login,false);assert.equal(h.token,false)});
 test('signed-in or token-ready normal page has no false error',()=>{assert.equal(c.b65SearchHelpState({session:true}).kind,'ready');assert.equal(c.b65SearchHelpState({token:true}).kind,'ready')});

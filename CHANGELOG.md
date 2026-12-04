@@ -1,5 +1,15 @@
 # Changelog
 
+## Beta 107.7 isolated integration candidate
+
+- Retry exact Wikidata entity search when SPARQL returns no usable full-film claim, not just on HTTP failure.
+- Report bounded, sanitized discovery stage outcomes; distinguish absent claims, rejected metadata and transport/API errors.
+- Check up to three compatible visible open-video variants, prioritizing 480p/360p/720p, and require explicit Play. Invalidate the result on filter/list changes or modal close; preserve focus through cancellation.
+- Add 8 Node cases and 11 isolated Chromium assertions; integrate the browser scenario in the Android policy runner.
+- Preserve confirmed TV Home and poster behavior. No hosted deployment, APK assembly or new physical playback confirmation in this pass.
+- Handoff relative to the original Codex snapshot, with patch, verification and evidence.
+
+
 ## Beta 31 media experience candidate
 
 - Android staging updater verifies the archive and installed signer before system confirmation.
@@ -65,3 +75,26 @@ Beta 34 adds Media3 remote commands with a separate receiver receipt, catalog-aw
 ## Beta 35 integration
 
 Added a Home Engine shelf based on actual catalogue entries and TTL, direct source settings on Home, earlier playback controls in details, optional resolution sorting, phone remote progress and distinct TorrServer diagnostics. The Windows runner and pinned TV browser fixtures are integrated into regression CI.
+
+## Beta 107.3 — isolated STAGING candidate
+- Optional built-in exact full-film Wikidata/Commons search with open-license verification and bounded network requests.
+- Source diagnostics accessible in provider center; opaque TV dialog backdrop.
+- Staging artwork relay deployed separately (v1), existing clients can retry; physical verification pending.
+- VersionCode 107003, local build verifies against 107.2 signer and version.
+
+### Beta 107.4 candidate
+- Bounded dynamic browse of full-film candidates from Wikidata, with per-file license checks at lookup.
+- Separate Wikidata API fallback on query failure, exact qualified claims and advertised VP9 variants.
+- Preserves confirmed TV navigation and artwork. Builds from verified 107.2 staging APK; no server changes.
+
+### Beta 107.5 candidate
+
+- Discover licensed legacy Ogg/MPEG originals with explicitly advertised VP8/VP9 WebM renditions.
+- Verify exact file identity and media prefix before launch; distinguish network, HTTP, MIME and binary signature failures.
+- Preserve the physically accepted home navigation and poster behavior.
+
+## Beta 107.6 — published open media fallback
+
+- Add two exact local film cards (Sprite Fright and Charge) and three published Wikimedia renditions each. The corresponding film IDs are independently listed in Wikidata. Sources remain selectable if dynamic discovery is unavailable.
+- Live checker independently reports published URL verification and dynamic search, retries up to three distinct renditions and avoids repeated requests for identical URLs.
+- No changes to home layout, poster pipeline, TorrServer transport or hosted configuration. APK installation and real external video playback are pending.

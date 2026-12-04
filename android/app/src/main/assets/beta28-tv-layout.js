@@ -7,7 +7,7 @@
   const rail=document.querySelector('.desktop-side'), header=document.querySelector('.top'), tools=document.querySelector('.top-tools');
   if (!rail || !header || !tools || typeof tvDirectionalCandidate!=='function' || typeof tvCarouselNeighbor!=='function' || typeof isTvEditable!=='function') return 'unsupported TV layout';
   const root=document.documentElement;
-  root.classList.add('wl28-tv');const versionLabel=document.querySelector('.top .brand .title');if(versionLabel)versionLabel.textContent='Watchlist 107 · STAGING';
+  root.classList.add('wl28-tv');const versionLabel=document.querySelector('.top .brand .title');if(versionLabel)versionLabel.textContent='Watchlist 107.7 · STAGING';
   const style=document.createElement('style'); style.id='watchlist28-style';
   style.textContent=`
   html.wl28-tv{--wl28-rail:clamp(120px,13vw,190px);--wl28-head:58px;scroll-padding-top:calc(var(--wl28-head) + 10px);scroll-padding-bottom:16px;scroll-behavior:auto!important}
@@ -168,14 +168,60 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 .b100-art-status{font-size:12px;line-height:1.4;overflow-wrap:anywhere;color:var(--muted)}
 
 `;
+  style.textContent+=`
+/* Cinema candidate: card-centric focus and compact TV shelves. */
+.wl28-tv #view-home>.hero{padding:0 0 6px;min-height:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
+.wl28-tv #view-home>.hero h1{font-size:clamp(20px,2.1vw,30px);letter-spacing:-.02em}
+.wl28-tv #view-home>.hero #randomBtn{font-size:13px;min-height:36px;padding:6px 12px}
+.wl28-tv #b16Shelves .section-head{min-height:32px;align-items:center}
+.wl28-tv #b16Shelves .carousel{grid-auto-columns:clamp(108px,12.5vw,176px);gap:10px;padding:5px 3px 8px;scroll-padding-inline:6px}
+.wl28-tv #b16Shelves .media-card{min-width:0;border-radius:8px;gap:4px;padding:3px;position:relative}
+.wl28-tv #b16Shelves .media-card>.poster{height:auto;min-height:0;aspect-ratio:2/3;max-height:38vh;background-position:center;background-size:cover;border-radius:6px}
+.wl28-tv #b16Shelves .media-card.continue-card>.poster{aspect-ratio:5/6;max-height:30vh}
+.wl28-tv #b16Shelves .media-card:focus-within{outline:2px solid #ffdb66;outline-offset:-2px;background:#282722}
+.wl28-tv #b16Shelves .card-info{padding:3px 4px;gap:2px;min-width:0;overflow:hidden}
+.wl28-tv #b16Shelves .card-info b,.wl28-tv #b16Shelves .card-info .detail-title{font-size:clamp(12px,1.3vw,16px);line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:left;padding:0;min-height:0}
+.wl28-tv #b16Shelves .card-info .original-line{display:none}
+.wl28-tv #b16Shelves .card-info .detail-title{border:0;background:transparent;box-shadow:none}
+.wl28-tv #b16Shelves .poster-title{display:none}
+.wl28-tv #b16Shelves .carousel-nav{display:none!important}
+.wl28-tv #view-search .tmdb-result-actions .tmdb-preview-open{display:none}
+.wl28-tv #view-home .continue-menu{min-height:32px;padding:3px 8px;font-size:12px;justify-self:start}
+.wl28-tv #view-home .continue-menu:focus{outline-offset:0!important}
+.wl28-tv .detail-primary-actions{position:static;z-index:auto}
+.wl28-tv #modal.tv-source-screen{scroll-padding-block:12px!important}
+.wl28-tv #modal.tv-source-screen .b18-source-tabs{position:static!important;z-index:auto!important}
+.wl28-tv #modal.tv-source-screen .b18-source-pane,.wl28-tv #modal.tv-source-screen .b18-source-pane button{scroll-margin-top:12px}
+`;
   document.head.append(style);
+  const heading=document.querySelector('#view-home>.hero h1');if(heading)heading.textContent='Главная';
   const names={home:'Главная',list:'Мой список',search:'Поиск',profile:'Профиль'};
   for(const b of rail.querySelectorAll('button')){
     const name=names[b.dataset.view]||(b.id==='deskAdd'?'Добавить':'');if(!name)continue;
     const label=document.createElement('span');label.className='wl28-nav-label';label.textContent=name;b.append(label);b.setAttribute('aria-label',name);
   }
   rail.setAttribute('aria-label','Разделы Watchlist');
-  const oldFocus=focusTvElement, oldDirection=handleTvDirection;
+  const oldFocus=focusTvElement, oldDirection=handleTvDirection, oldFocusable=isTvFocusable;
+  // Poster and title open the same item. Keep the title readable and pointer-operable,
+  // but make it one D-pad/Tab stop on native TV. Distinct actions remain accessible.
+  const duplicateSelector='.media-card .detail-title,.row .detail-title,.tmdb-result .tmdb-result-title,.tmdb-result-actions .tmdb-preview-open';
+  function primaryFor(element){
+    if(!element?.matches?.(duplicateSelector)||!element.closest('.view'))return element;
+    const card=element.closest('.media-card,.row,.tmdb-result');
+    const poster=card?.querySelector('.detail-poster,.tmdb-result-poster');
+    return oldFocusable(poster)?poster:element;
+  }
+  isTvFocusable=function(element){return oldFocusable(element)&&primaryFor(element)===element};
+  function updateCardStops(){
+    for(const element of document.querySelectorAll('.view :is('+duplicateSelector+')')){
+      if(primaryFor(element)!==element)element.tabIndex=-1;
+      else if(element.tabIndex===-1)element.removeAttribute('tabindex');
+    }
+  }
+  let cardFrame=0;
+  const scheduleCardStops=()=>{if(!cardFrame)cardFrame=requestAnimationFrame(()=>{cardFrame=0;updateCardStops()})};
+  new MutationObserver(scheduleCardStops).observe(document.querySelector('.app')||document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden']});
+  updateCardStops();
   const isChrome=e=>!!e&&(rail.contains(e)||tools.contains(e));
   const viewRoot=()=>document.getElementById('view-'+currentView);
   const controls=()=>{const v=viewRoot();return v?tvFocusableElements(v):[]};
@@ -184,29 +230,53 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
   const selectedMenu=()=>menu().find(b=>b.classList.contains('active'))||menu()[0];
   const remembered=new Map();
   const validContent=e=>!!e&&e.isConnected&&viewRoot()?.contains(e)&&isTvFocusable(e);
-  const visible=e=>{if(!validContent(e))return false;const r=e.getBoundingClientRect();return r.bottom>header.getBoundingClientRect().bottom+4&&r.top<innerHeight-4&&r.right>rail.getBoundingClientRect().right&&r.left<innerWidth;};
+  function remember(e){
+    const card=e.closest('.media-card,.row,.tmdb-result');
+    const shelf=card?.closest('.carousel')?.id||'';
+    const key=card?.dataset.progressKey||card?.dataset.id||card?.querySelector('.detail-poster,.tmdb-result-poster')?.id||'';
+    const selector=e.matches('.continue-menu')?'.continue-menu':e.matches('.detail-poster,.tmdb-result-poster')?'.detail-poster,.tmdb-result-poster':null;
+    remembered.set(currentView,{element:e,shelf,key,selector,id:e.id});
+  }
+  function rememberedContent(){
+    const last=remembered.get(currentView),root=viewRoot();if(!last||!root)return null;
+    if(validContent(last.element))return last.element;
+    const scope=last.shelf?document.getElementById(last.shelf):root;
+    if(last.key&&last.selector&&scope&&root.contains(scope)){
+      const card=[...scope.querySelectorAll('.media-card,.row,.tmdb-result')].find(c=>(c.dataset.progressKey||c.dataset.id||c.querySelector('.detail-poster,.tmdb-result-poster')?.id)===last.key);
+      const target=card?.querySelector(last.selector);if(validContent(target))return target;
+      // Do not reuse index-derived IDs for a different Continue Watching item.
+      if(last.key)return null;
+    }
+    const target=last.id?document.getElementById(last.id):null;
+    return validContent(target)?target:null;
+  }
+  const visible=e=>{if(!validContent(e))return false;const r=e.getBoundingClientRect(),clip=e.closest('.carousel')?.getBoundingClientRect();return r.bottom>header.getBoundingClientRect().bottom+4&&r.top<innerHeight-4&&r.right>Math.max(rail.getBoundingClientRect().right,clip?.left||0)&&r.left<Math.min(innerWidth,clip?.right||innerWidth);};
   const byPosition=(a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top||a.getBoundingClientRect().left-b.getBoundingClientRect().left;
   const returnContent=()=>{
-    const last=remembered.get(currentView),list=controls();
+    const last=rememberedContent(),list=controls();
     if(currentView==='home'){
       if(visible(last)&&last.closest('.media-card'))return last;
-      const posters=list.filter(e=>visible(e)&&e.matches('.media-card .detail-poster'));
-      const railItem=document.activeElement;
-      const nearby=rail.contains(railItem)?tvDirectionalCandidate(railItem,'right',posters):posters.sort(byPosition)[0];
-      if(nearby)return nearby;
+      const allPosters=list.filter(e=>e.matches('.media-card .detail-poster'));
+      if(validContent(last)&&last.closest('.media-card'))return last;
+      // A rail item is vertically centred; geometric distance to it is not the
+      // reading order of the home shelves. Always enter the first visible card.
+      const posters=allPosters.filter(visible).sort(byPosition);
+      if(posters.length)return posters[0];
+      if(allPosters.length)return allPosters.sort(byPosition)[0];
     }
     if(visible(last))return last;
     return list.filter(visible).sort(byPosition)[0]||list[0]||null;
   };
   // Avoid the original scrollIntoView on fixed chrome: it can jump the page to the top/bottom.
   focusTvElement=function(e){
+    e=primaryFor(e);
     if(!isTvFocusable(e))return false;
     if(!tvfixModalOpen()&&currentView!=='player'&&isChrome(e)){
       const x=scrollX,y=scrollY;e.dataset.tvFocusable='true';e.focus({preventScroll:true});if(scrollX!==x||scrollY!==y)scrollTo(x,y);return document.activeElement===e;
     }
     const ok=oldFocus(e);
     if(ok&&!tvfixModalOpen()&&currentView!=='player'&&validContent(e)){
-      remembered.set(currentView,e);
+      remember(e);
       const top=header.getBoundingClientRect().bottom+10,bottom=innerHeight-10;
       const card=e.closest('.row,.media-card,.tmdb-result'),bounds=card?.getBoundingClientRect();
       const r=bounds&&bounds.height<=bottom-top?bounds:e.getBoundingClientRect();
@@ -215,36 +285,46 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
     }
     return ok;
   };
-  document.addEventListener('focusin',event=>{if(!tvfixModalOpen()&&currentView!=='player'&&validContent(event.target))remembered.set(currentView,event.target);});
+  document.addEventListener('focusin',event=>{
+    if(tvfixModalOpen()||currentView==='player')return;
+    const primary=primaryFor(event.target);
+    if(primary!==event.target){focusTvElement(primary);return;}
+    if(validContent(primary))remember(primary);
+  });
   function go(event,target){event.preventDefault();event.stopPropagation();if(target)focusTvElement(target);}
   function nearestHeader(active){return tvDirectionalCandidate(active,'up',topControls())||topControls()[0];}
   function alignedLeft(active,candidates){const a=active.getBoundingClientRect();return candidates.filter(e=>{if(e===active)return false;const r=e.getBoundingClientRect();return (r.left+r.right)<(a.left+a.right)-6&&r.bottom>a.top+2&&r.top<a.bottom-2;});}
+  const shelfHeaderOrigins=new WeakMap();
   function homeShelfTarget(active,direction,list){
     const host=document.getElementById('b16Shelves');
     if(!host||currentView!=='home')return null;
     const card=active.closest('.media-card');
     if(card){
-      const actions=list.filter(e=>card.contains(e));
-      const next=actions[actions.indexOf(active)+(direction==='down'?1:-1)];
-      if(next)return next;
+      // Continue has a separate, real action menu; no duplicate title stop.
+      const primary=card.querySelector('.detail-poster'),menu=card.querySelector('.continue-menu');
+      if(direction==='up'&&active===menu&&isTvFocusable(primary))return primary;
+      if(direction==='down'&&active===primary&&isTvFocusable(menu))return menu;
     }
     const shelves=[...host.children];
     const current=shelves.find(section=>section.contains(active));
     const entries=section=>list.filter(e=>section.contains(e)&&e.matches('.detail-poster,.row-poster'));
-    const controlsIn=section=>list.filter(e=>section.contains(e));
+    const controlsIn=section=>list.filter(e=>section.contains(e)&&!e.matches('.carousel-nav'));
     const nearest=pool=>{
       const rect=active.getBoundingClientRect();
       const center=e=>{const r=e.getBoundingClientRect();return (r.left+r.right)/2};
       return pool.sort((a,b)=>Math.abs(center(a)-(rect.left+rect.right)/2)-Math.abs(center(b)-(rect.left+rect.right)/2))[0];
     };
     if(!current)return direction==='down'&&active.closest('.hero')?
-      shelves.map(section=>entries(section)[0]||controlsIn(section)[0]).find(Boolean):null;
+      (shelves.map(section=>entries(section)[0]).find(Boolean)||shelves.map(section=>controlsIn(section)[0]).find(Boolean)):null;
     const heading=active.closest('.section-head');
     const posters=entries(current);
-    if(heading&&direction==='down'&&posters.length)return nearest(posters);
-    if(!heading&&direction==='up'){
+    if(heading&&direction==='down'&&posters.length){
+      const origin=shelfHeaderOrigins.get(current);return posters.includes(origin)?origin:posters.find(visible)||posters[0];
+    }
+    if(!heading&&direction==='up'&&active===posters[0]){
+      // Access 'All' from the first card, not from every card or on Down.
       const headerActions=controlsIn(current).filter(e=>e.closest('.section-head'));
-      if(headerActions.length)return nearest(headerActions);
+      if(headerActions.length){shelfHeaderOrigins.set(current,active);return nearest(headerActions);}
     }
     const index=shelves.indexOf(current);
     const adjacent=direction==='down'?shelves.slice(index+1):shelves.slice(0,index).reverse();
@@ -252,7 +332,7 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
       const target=nearest(entries(section))||controlsIn(section)[0];
       if(target)return target;
     }
-    if(direction==='up')return list.find(e=>e.closest('.hero'));
+    if(direction==='up')return list.find(e=>e.closest('.hero'))||active;
     return tvDirectionalCandidate(active,direction,list.filter(e=>!host.contains(e)&&!e.closest('.hero')))||active;
   }
   handleTvDirection=function(event){
@@ -288,7 +368,7 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
     const result=currentView==='search'&&active.closest('#searchResults .tmdb-result');
     const actions=result?list.filter(e=>result.contains(e)):[];
     const step=actions.indexOf(active)+(direction==='down'?1:-1);
-    const target=actions[step]||homeShelfTarget(active,direction,list)||tvDirectionalCandidate(active,direction,list);
+    const target=(result&&actions.includes(active)?actions[step]:null)||homeShelfTarget(active,direction,list)||tvDirectionalCandidate(active,direction,list);
     return go(event,target||(direction==='up'?nearestHeader(active):active));
   };
   // Menu focus is intentionally separate from content scroll position. Back from a main page
@@ -301,7 +381,7 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
     return false;
   };
   if(typeof b16ApplyShelves==='function')b16ApplyShelves();
-  document.querySelectorAll('#continueCarousel .continue-menu').forEach(button=>{button.hidden=false;});
+  document.querySelectorAll('#continueCarousel .continue-menu').forEach(button=>{button.hidden=false;button.textContent='Действия';});
   window.__watchlist28Installed=true;
   return 'installed';
 })();
