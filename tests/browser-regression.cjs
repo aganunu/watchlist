@@ -3639,9 +3639,9 @@ async function main() {
           rebuild();b20Write({queue:[],hidden:['tmdb:movie:711']});
         });
         await page.locator('#personalDiscovery').click();
-        await page.getByRole('button',{name:/Recommended drama/}).waitFor();
-        assert.equal(await page.getByRole('button',{name:/Recommended drama/}).count(),1);
         const rows=page.locator('#externalDiscoveryRows');
+        await rows.getByRole('button',{name:/Recommended drama/}).waitFor();
+        assert.equal(await rows.getByRole('button',{name:/Recommended drama/}).count(),1);
         assert.doesNotMatch(await rows.innerText(),/Known|Hidden|Adult content/);
         assert.match(await rows.getByRole('button').first().innerText(),/Recommended drama.*\n.*Драма/);
         assert.ok(calls.some(call=>call.operation==='catalog/related'&&call.id===700&&call.relation==='recommendations'));
