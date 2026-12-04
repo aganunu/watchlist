@@ -1,5 +1,9 @@
 # Watchlist project status
 
+## Current local integration
+
+Beta 103 Cinema Providers is the active local candidate over Beta 102. See [the current handoff](AGENT-HANDOFF.md) and [the acceptance matrix](BETA103-CINEMA-PROVIDERS.md). Published staging remains the separately verified Beta 80 build.
+
 Beta 31 is stacked on Beta 30 (#44). It adds an Android staging updater, format-aware Media3 settings, episode navigation through the existing queue/source workflow and local journal reset protection.
 
 Beta 30 is stacked on Beta 29 (#43). The Android candidate adds durable playback checkpoints, explicit browser fallback on Media3 error, scoped media transport and temporary APK transfer over a private LAN.
