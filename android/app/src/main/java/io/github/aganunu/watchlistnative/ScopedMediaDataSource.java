@@ -19,8 +19,12 @@ import java.util.Map;
 final class ScopedMediaDataSource extends BaseDataSource {
     /** Only allowlisted reason and HTTP code cross the transport boundary; never an address. */
     static final class Failure extends IOException {
-        final String kind;final int http;
-        Failure(String kind,int http){super("Approved media request: "+kind+(http>0?" HTTP "+http:""));this.kind=kind;this.http=http;}
+        final String kind;final int http;final String rangeDetails;
+        Failure(String kind,int http){this(kind,http,"");}
+        Failure(String kind,int http,String rangeDetails){
+            super("Approved media request: "+kind+(http>0?" HTTP "+http:""));
+            this.kind=kind;this.http=http;this.rangeDetails=rangeDetails;
+        }
     }
     private final String source;
     private HttpURLConnection connection;
@@ -59,6 +63,11 @@ final class ScopedMediaDataSource extends BaseDataSource {
                 started=true;
                 transferStarted(spec);
                 return remaining;
+            }
+            if(response==416){
+                long size=NativePlaybackPolicy.unsatisfiedRangeSize(connection.getHeaderField("Content-Range"));
+                throw new Failure("http",416,NativePlaybackPolicy.rangeFailureDetails(
+                    spec.position,spec.length,connection.getContentLengthLong(),size));
             }
             if (response != 200 && response != 206) {
                 throw new Failure(response>=300&&response<400?"redirect":"http",response);

@@ -25,10 +25,17 @@ public final class NativePlaybackPolicy {
             return first==start&&last>=first&&(m.group(3).equals("*")||Long.parseLong(m.group(3))>last);
         }catch(NumberFormatException invalid){return false;}
     }
+    public static long unsatisfiedRangeSize(String contentRange){
+        if(contentRange==null||!contentRange.matches("bytes \\*/[0-9]{1,19}"))return -1;
+        try{return Long.parseLong(contentRange.substring("bytes */".length()));}
+        catch(NumberFormatException invalid){return -1;}
+    }
     public static boolean rangeAtEnd(String contentRange,long position){
-        if(contentRange==null||position<=0||!contentRange.matches("bytes \\*/[0-9]{1,19}"))return false;
-        try{return Long.parseLong(contentRange.substring("bytes */".length()))==position;}
-        catch(NumberFormatException invalid){return false;}
+        return position>0&&unsatisfiedRangeSize(contentRange)==position;
+    }
+    public static String rangeFailureDetails(long start,long length,long contentLength,long resourceSize){
+        return "Запрошено: "+start+" · длина: "+(length>=0?length:"до конца")+
+            " · Content-Length: "+(contentLength>=0?contentLength:"—")+" · размер из Content-Range: "+(resourceSize>=0?resourceSize:"—");
     }
     public static String transportAdvice(String kind,int http,boolean refresh){
         switch(kind==null?"":kind){

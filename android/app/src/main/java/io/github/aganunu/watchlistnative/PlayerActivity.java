@@ -290,7 +290,7 @@ public final class PlayerActivity extends Activity {
         Throwable cause=error;
         for(int i=0;i<8&&cause!=null;i++,cause=cause.getCause())if(cause instanceof ScopedMediaDataSource.Failure){
             ScopedMediaDataSource.Failure failure=(ScopedMediaDataSource.Failure)cause;
-            return NativePlaybackPolicy.transportAdvice(failure.kind,failure.http,refresh);
+            return NativePlaybackPolicy.transportAdvice(failure.kind,failure.http,refresh)+(failure.rangeDetails.isEmpty()?"":"\n"+failure.rangeDetails);
         }
         return NativePlaybackPolicy.errorAdvice(error.getErrorCodeName(),refresh);
     }

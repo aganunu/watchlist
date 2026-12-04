@@ -38,6 +38,9 @@ public final class NativePlaybackPolicyTest {
         check(!NativePlaybackPolicy.rangeAtEnd("bytes */1249",1250),"416 past end stays a failure");
         check(!NativePlaybackPolicy.rangeAtEnd(null,1249),"416 without matching content length stays a failure");
         check(!NativePlaybackPolicy.rangeAtEnd("bytes */9999999999999999999",1249),"416 saturated invalid content length stays a failure");
+        check(NativePlaybackPolicy.unsatisfiedRangeSize("bytes */0")==0,"zero-byte size is diagnostic only");
+        check(NativePlaybackPolicy.unsatisfiedRangeSize("bytes */2?token=redacted")==-1,"reject unexpected text in Content-Range");
+        check(NativePlaybackPolicy.rangeFailureDetails(9000,-1,88,8000).contains("Content-Range: 8000"),"diagnostic retains only numeric range facts");
         System.out.println("NativePlaybackPolicy: "+count+" checks passed.");
     }
 }
