@@ -1240,7 +1240,7 @@ async function main() {
       const app=await playerApp(),{page}=app;
       try{
         await page.evaluate(()=>{localStorage.removeItem(TOKEN_KEY);b16Save(B34_PROVIDER_PREF,{auto:true});showView('search',{explicit:true})});
-        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),5);await page.locator('[data-b65-film="45745"]').click();
+        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),7);await page.locator('[data-b65-film="45745"]').click();
         await page.locator('#b65DetailOnline').click();await page.locator('#b24OnlinePane:visible').waitFor();
         await page.waitForFunction(()=>document.querySelector('.b24-online-results')?.textContent.includes('Sintel'));
         assert.equal(await page.evaluate(()=>currentView),'detail');assert.equal(await page.locator('.b18-source-tabs [data-mode="online"]').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#b25TorrentPane').isVisible(),false);

@@ -40,6 +40,17 @@ test('expanded open films match exact movie IDs and use credited Wikimedia varia
  assert.equal(B.openFilms({...movie,tmdbId:999}).length,0);
 });
 
+test('public domain Wikimedia films use exact movie identities and known VP9 metadata',()=>{
+  for(const tmdbId of [775,234]){
+    const movie={kind:'movie',mediaType:'movie',tmdbId};
+    const [source]=B.openFilms(movie);
+    assert.equal(source.technical.videoCodec,'VP9');
+    assert.equal(source.technical.height,480);
+    assert.match(source.attribution,/Общественное достояние.*commons.wikimedia.org/);
+    assert.equal(B.openFilms({...movie,kind:'episode',mediaType:'tv',seasonNumber:1,episodeNumber:1}).length,0);
+  }
+});
+
 test('canonical decimal TMDB IDs from saved progress normalize without losing identity',()=>{assert.deepEqual(json(B.identity({...movie,tmdbId:'10378'})),json(B.identity(movie)));assert.deepEqual(json(B.identity({...episode,tmdbId:'1396'})),json(B.identity(episode)));for(const id of [' 10378','+10378','10378.0','1e4','9007199254740992','0','',true])assert.equal(B.identity({...movie,tmdbId:id}),null);assert.equal(B.openFilms({...movie,tmdbId:'10378'}).length,1)});
 test('provider progress yields a usable variant before the last catalogue returns',async()=>{
   let release;

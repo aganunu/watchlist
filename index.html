@@ -1421,7 +1421,9 @@ function b65OpenFilmList(){
     {id:45745,title:'Sintel',original_title:'Sintel',year:2010,aliases:['синтел'],description:'Открытый анимационный фильм Blender Foundation.'},
     {id:133701,title:'Tears of Steel',original_title:'Tears of Steel',year:2012,aliases:['слёзы стали','слезы стали'],description:'Открытый научно-фантастический короткометражный фильм Blender Foundation.'},
     {id:593048,title:'Spring',original_title:'Spring',year:2019,aliases:['весна'],description:'Открытый короткометражный фильм Blender Foundation.',license:'CC BY 4.0'},
-    {id:358332,title:'Cosmos Laundromat',original_title:'Cosmos Laundromat',year:2015,aliases:['космическая прачечная'],description:'Открытый анимационный фильм Blender Foundation.',license:'CC BY-SA 3.0'}
+    {id:358332,title:'Cosmos Laundromat',original_title:'Cosmos Laundromat',year:2015,aliases:['космическая прачечная'],description:'Открытый анимационный фильм Blender Foundation.',license:'CC BY-SA 3.0'},
+    {id:775,title:'Путешествие на Луну',original_title:'Le Voyage dans la Lune',year:1902,aliases:['A Trip to the Moon'],description:'Немая фантастика Жоржа Мельеса о путешествии группы астрономов на Луну.',license:'Общественное достояние'},
+    {id:234,title:'Кабинет доктора Калигари',original_title:'Das Cabinet des Dr. Caligari',year:1920,aliases:['The Cabinet of Dr. Caligari'],description:'Немой фильм Роберта Вине с немецкими интертитрами.',license:'Общественное достояние'}
   ];
 }
 function b65OpenFilmDetails(media,id){
@@ -1434,7 +1436,7 @@ function b65MatchOpenFilms(query,type){
   if(type==='S')return [];
   const q=b65Fold(query);if(!q)return b65OpenFilmList();
   const words=q.split(' ');
-  return b65OpenFilmList().filter(f=>[f.title,...f.aliases].some(name=>words.every(w=>b65Fold(name).includes(w))));
+  return b65OpenFilmList().filter(f=>[f.title,f.original_title,...f.aliases].some(name=>words.every(w=>b65Fold(name).includes(w))));
 }
 function b65SearchHelpState({error='',online=true,session=false,token=false}={}){
   if(!online)return {kind:'offline',text:'Нет интернета. Можно открыть локальную библиотеку или встроенные карточки открытых фильмов.',login:false,token:false,retry:true};
@@ -1464,7 +1466,7 @@ function b65ShowLocalFilm(id,origin){
 }
 function b65OpenFilmPicker(origin='b65OpenFilmPicker',back=closeModal){
   const rows=b65OpenFilmList();
-  openSubModal('Открытые фильмы',`<p class="b16-muted">Встроенные карточки Blender Foundation · открытые лицензии CC BY / CC BY-SA. Для выбора карточки аккаунт и TMDB не нужны. Для сетевого видео нужен доступ к источнику.</p><div class="b24-center-rows">${rows.map(f=>`<button type="button" class="small-btn" data-b65-film="${f.id}">${esc(f.title)} · ${f.year}</button>`).join('')}</div>`,back);
+  openSubModal('Открытые фильмы',`<p class="b16-muted">Встроенные карточки фильмов под открытыми лицензиями и из общественного достояния. Для выбора карточки аккаунт и TMDB не нужны. Для сетевого видео нужен доступ к источнику.</p><div class="b24-center-rows">${rows.map(f=>`<button type="button" class="small-btn" data-b65-film="${f.id}">${esc(f.title)} · ${f.year}</button>`).join('')}</div>`,back);
   for(const button of $$('#modal [data-b65-film]'))button.onclick=()=>b65ShowLocalFilm(Number(button.dataset.b65Film),origin);
 }
 function b65RenderSearchHelp(){
@@ -6346,6 +6348,18 @@ function b100OpenRows(id){
       45745:['f/f1/Sintel_movie_4K.webm','Sintel',2010,'English'],
       133701:['c/cb/Tears_of_Steel_1080p.webm','Tears of Steel',2012,'English']
     };
+    const publicFilms={
+      775:['6/6d/Le_Voyage_dans_la_Lune_%281902%29.webm','Путешествие на Луну','Жорж Мельес','Le_Voyage_dans_la_Lune_(1902).webm'],
+      234:['8/88/The_Cabinet_of_Dr._Caligari_%281920%29.webm','Кабинет доктора Калигари','Роберт Вине','The_Cabinet_of_Dr._Caligari_(1920).webm']
+    };
+    const publicFilm=publicFilms[id.tmdbId];
+    if(publicFilm){
+      const [path,title,author,page]=publicFilm,file=path.split('/').pop();
+      const url='https://upload.wikimedia.org/wikipedia/commons/transcoded/'+path+'/'+file+'.480p.vp9.webm';
+      return [row({url,format:'webm',quality:'480p',audio:'Немое кино',label:title,
+        technical:{width:640,height:480,videoCodec:'VP9'},
+        attribution:`Общественное достояние · ${author} · Wikimedia Commons https://commons.wikimedia.org/wiki/File:${page}`},'Wikimedia Commons')];
+    }
     const film=films[id.tmdbId];if(!film)return b100OpenRows(id.tmdbId).map(raw=>row(raw,'Blender Open Movie')).filter(Boolean);
     const [path,title,year,audio]=film,file=path.split('/').pop();
     const url='https://upload.wikimedia.org/wikipedia/commons/transcoded/'+path+'/'+file+'.480p.vp9.webm';
