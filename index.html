@@ -344,6 +344,15 @@ html[data-watchlist-native-tv="true"].wl28-tv{--wl28-head:48px}
 .wl28-tv #modal .b103-source-context img{width:min(100%,150px);aspect-ratio:2/3;object-fit:cover;border-radius:8px}
 .wl28-tv #modal .b103-source-context p{margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 .wl28-tv #modal .b103-source-layout .playback-source-form{min-width:0}
+.b103-source-context h3{margin:0;font-size:1.04rem;line-height:1.3}
+@media(min-width:1000px){
+  #modal:has(.b103-source-layout){width:min(1080px,calc(100vw - 48px))}
+  #modal .b103-source-layout{display:grid;grid-template-columns:minmax(160px,24%) minmax(0,1fr);align-items:start;gap:18px}
+  #modal .b103-source-context{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+  #modal .b103-source-context img{width:min(100%,160px);aspect-ratio:2/3;object-fit:cover;border-radius:8px}
+  #modal .b103-source-context p{margin:0}
+  #modal .b103-source-layout .playback-source-form{min-width:0}
+}
 
 
 /* Beta100: TV layout only; existing phone/desktop layout is unchanged. */
@@ -3548,7 +3557,6 @@ function bindHomeEngineChooser(target,backFn){
   if(target)b37RegisterSourcePane(host,()=>{if(!visible())return Infinity;render({automatic:true});return b37NextExpiry(getEntries().map(([,row])=>row))});
 }
 function b103SourceContext(target){
-  if(document.documentElement.dataset.watchlistNativeTv!=='true')return;
   const form=$('#modal .playback-source-form'),line=$('#playbackSetupTarget');
   const current=playbackProgressKey(activePlaybackTarget)===playbackProgressKey(target);
   const detail=currentView==='detail'||current?activeDetailDescriptor:null;
@@ -3567,9 +3575,10 @@ function b103SourceContext(target){
   if(trustedPoster){
     const image=document.createElement('img');image.src=trustedPoster;image.alt='';image.loading='lazy';context.append(image);
   }
-  for(const value of [line.textContent,[year,rating&&'★ '+rating.toFixed(1),genres].filter(Boolean).join(' · '),(library?.desc||details?.overview||'').slice(0,240),
+  const heading=document.createElement('h3');heading.textContent=line.textContent;context.append(heading);
+  for(const value of [[year,rating&&'★ '+rating.toFixed(1),genres].filter(Boolean).join(' · '),(library?.desc||details?.overview||'').slice(0,240),
     progress?.completed?'Просмотрено':progress?.currentTime>0?'Последняя позиция: '+playbackClock(progress.currentTime):'']){
-    if(value){const text=document.createElement(context.children.length===0?'b':'p');text.textContent=value;context.append(text);}
+    if(value){const text=document.createElement('p');text.textContent=value;context.append(text);}
   }
   line.before(layout);layout.append(context,form);
 }
