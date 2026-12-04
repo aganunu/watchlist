@@ -1017,7 +1017,7 @@ async function main() {
         assert.equal(home+online+torr,0);await page.locator('#b45CheckAll').click();
         await page.waitForFunction(()=>document.querySelector('#b45CheckStatus')?.textContent.includes('Проверка завершена'));
         assert.match(await page.locator('[data-health="home"]').innerText(),/1 из 1.*Видео не проверялось/);
-        assert.match(await page.locator('[data-health="online"]').innerText(),/1 из 1/);
+        assert.match(await page.locator('[data-health="online"]').innerText(),/2 из 2/);
         assert.match(await page.locator('[data-health="torrent"]').innerText(),/не выполняются/);
         assert.deepEqual([home,online,torr],[1,1,0]);
         assert.equal(await page.evaluate(()=>homeEngineSources===b45HealthInitial[0]&&homeEngineSourceSequence===b45HealthInitial[1]&&b25ActiveServer===b45HealthInitial[2]),true);
@@ -1608,7 +1608,7 @@ async function main() {
       const app=await playerApp(),{page}=app;
       try{
         await page.evaluate(()=>{localStorage.removeItem(TOKEN_KEY);b16Save(B34_PROVIDER_PREF,{auto:true});showView('search',{explicit:true})});
-        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),8);
+        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),10);
         await page.locator('#b106FreeRights').selectOption('domain');
         assert.equal(await page.locator('[data-b65-film]').count(),3);
         await page.locator('#b106FreeQuery').fill('Voyage 1902');

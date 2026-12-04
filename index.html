@@ -2873,7 +2873,7 @@ function openTrustedCastOffer(receiver,offer,loop){
           if(model.mediaType==='movie'){
             const target=playbackTargetFromDetail(model);
             const sources=[...homeEngineSources].filter(([,source])=>source.key===playbackProgressKey(target)&&!homeEngineAvailability(source));
-            if(!homeEnginePairedUrl&&!b24HasProvider(target)&&!b25Server()&&sources.length===1){
+            if(!homeEnginePairedUrl&&!b24HasConfiguredProvider(target)&&!b108CachedOnline(target,b24Endpoints())?.rows.length&&!b25Server()&&sources.length===1){
               capturePlayerOrigin();choosePlaybackPosition(target,{kind:'home-engine',sourceId:sources[0][0]},closeModal,{autoplay:true});return;
             }
           }
@@ -7387,7 +7387,8 @@ function b24Endpoints(){
   return [...b106LegacyEndpoints().filter(ep=>!disabled.includes(ep)&&!declared.has(ep)),
     ...entries.filter(entry=>entry.enabled).map(entry=>entry.config.endpoint)].slice(0,3);
 }
-function b24HasProvider(target){return !!(B24Online.identity(target)&&(B24Online.openFilms(target).length||b24Endpoints().length||b113CommonsEnabled(target)))}
+function b24HasConfiguredProvider(target){return !!(B24Online.identity(target)&&(B24Online.openFilms(target).length||b24Endpoints().length))}
+function b24HasProvider(target){return b24HasConfiguredProvider(target)||b113CommonsEnabled(target)}
 
 function b35ResPixels(label){
   const value=String(label||'').trim();
