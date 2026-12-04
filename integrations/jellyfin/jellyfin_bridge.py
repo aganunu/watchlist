@@ -35,6 +35,43 @@ def exact_item(item, kind, tmdb):
     ids=item.get('ProviderIds') or {}
     return item.get('Type')==kind and ID.fullmatch(str(item.get('Id',''))) and any(k.lower()=='tmdb' and str(v)==str(tmdb) for k,v in ids.items()) and not item.get('IsMissing')
 
+CODECS = {
+    'Video': {'h264':'H.264','hevc':'HEVC','av1':'AV1','vp8':'VP8','vp9':'VP9','mpeg2video':'MPEG-2'},
+    'Audio': {'aac':'AAC','ac3':'AC-3','eac3':'E-AC-3','dts':'DTS','flac':'FLAC','mp3':'MP3','opus':'Opus','vorbis':'Vorbis'},
+}
+HDR_RANGES = {'SDR':'SDR','HDR10':'HDR10','HDR10Plus':'HDR10+','HLG':'HLG','DOVI':'Dolby Vision'}
+
+def stream_metadata(source):
+    raw=source.get('MediaStreams')
+    streams=[item for item in raw[:128] if isinstance(item,dict)] if isinstance(raw,list) else []
+    video=next((item for item in streams if item.get('Type')=='Video'),{})
+    audio=[item for item in streams if item.get('Type')=='Audio']
+    primary=next((item for item in audio if item.get('IsDefault') is True),audio[0] if len(audio)==1 else {})
+    info={}
+    def number(key,value,ceiling):
+        if type(value) is int and 0<value<=ceiling:info[key]=value
+    number('width',video.get('Width'),16384)
+    number('height',video.get('Height'),16384)
+    if not ('width' in info and 'height' in info):
+        info.pop('width',None);info.pop('height',None)
+    number('bitrateBps',source.get('Bitrate'),2_000_000_000)
+    number('sizeBytes',source.get('Size'),16*1024**4)
+    number('audioChannels',primary.get('Channels'),32)
+    for name,kind,item in [('videoCodec','Video',video),('audioCodec','Audio',primary)]:
+        codec=CODECS[kind].get(str(item.get('Codec','')).lower())
+        if codec:info[name]=codec
+    dynamic=HDR_RANGES.get(str(video.get('VideoRangeType','')))
+    if dynamic:info['hdr']=dynamic
+    def languages(kind):
+        values=(item.get('Language') for item in streams if item.get('Type')==kind)
+        return list(dict.fromkeys(v for v in values if isinstance(v,str) and v.lower()!='und' and
+            re.fullmatch(r'[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}',v,re.I)))[:12]
+    captions=languages('Subtitle')
+    if captions:info['subtitleLanguages']=captions
+    height=video.get('Height')
+    quality=f'{height}p' if type(height) is int and 0<height<=4320 else ''
+    return quality,', '.join(languages('Audio'))[:60],info
+
 class Bridge:
     def __init__(self, server, token, user, public, origin, secret=None, opener=None):
         self.server=base_url(server);self.public=base_url(public,True)
@@ -74,9 +111,12 @@ class Bridge:
             for src in item.get('MediaSources') or []:
                 fmt=str(src.get('Container','')).lower();sid=str(src.get('Id',''))
                 if fmt not in ('mp4','webm') or not ID.fullmatch(sid) or src.get('IsRemote') or src.get('Protocol') not in ('File',None) or src.get('SupportsDirectPlay') is not True: continue
-                streams=src.get('MediaStreams') or [];video=next((x for x in streams if x.get('Type')=='Video'),{});height=video.get('Height');quality=f'{height}p' if type(height) is int and 0<height<=4320 else ''
+                quality,audio,technical=stream_metadata(src)
                 sig=self.sign(item['Id'],sid,fmt,str(expiry));url=f"{self.public}/video/{item['Id']}/{sid}/{fmt}/{expiry}/{sig}"
-                result.append({'url':url,'format':fmt,'quality':quality,'label':str(src.get('Name') or 'Jellyfin')[:100],'expiresAt':expiry*1000})
+                row={'url':url,'format':fmt,'quality':quality,'label':str(src.get('Name') or 'Jellyfin')[:100],'expiresAt':expiry*1000}
+                if audio:row['audio']=audio
+                if technical:row['technical']=technical
+                result.append(row)
                 if len(result)>=30:return result
         return result
 
@@ -107,7 +147,14 @@ def handler(bridge):
             if rg and (len(rg)>100 or not RANGE.fullmatch(rg)):return self.reply(416,{'error':'Invalid range'})
             try:r=bridge.request(f'/Videos/{item}/stream.{fmt}',{'Static':'true','MediaSourceId':source,'UserId':bridge.user},rg,self.command)
             except urllib.error.HTTPError as e:
-                e.close();return self.reply(416 if e.code==416 else 502,{'error':'Media unavailable'})
+                size=e.headers.get('Content-Range','') if e.headers else ''
+                e.close()
+                if e.code==416 and rg and re.fullmatch(r'bytes \*/[0-9]{1,19}',size):
+                    self.send_response(416);self.cors()
+                    self.send_header('Access-Control-Expose-Headers','Content-Range')
+                    self.send_header('Content-Range',size);self.send_header('Content-Length','0')
+                    self.end_headers();return
+                return self.reply(416 if e.code==416 else 502,{'error':'Media unavailable'})
             except Exception:return self.reply(502,{'error':'Media unavailable'})
             with r:
                 if r.status not in (200,206) or r.headers.get('Content-Type','').split(';')[0].lower()!='video/'+fmt or not r.headers.get('Content-Length','').isdigit():return self.reply(502,{'error':'Invalid media response'})

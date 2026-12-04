@@ -6275,12 +6275,31 @@ function b100OpenRows(id){
     return u;
   }
   function endpoint(value) {const u=https(value);if(u.search)throw Error('Адрес каталога должен быть без параметров и токенов.');return u.href;}
+  function technical(value){
+    if(!value||typeof value!=='object'||Array.isArray(value))return null;
+    const result={};
+    const int=(key,max)=>{if(safeInt(value[key])&&value[key]<=max)result[key]=value[key]};
+    for(const key of ['width','height'])int(key,16384);
+    if(!result.width||!result.height){delete result.width;delete result.height}
+    int('bitrateBps',2000000000);int('sizeBytes',16*1024**4);int('audioChannels',32);
+    for(const [key,allowed] of Object.entries({
+      hdr:['SDR','HDR10','HDR10+','HLG','Dolby Vision'],
+      videoCodec:['H.264','H.265','HEVC','AV1','VP8','VP9','MPEG-2'],
+      audioCodec:['AAC','AC-3','E-AC-3','DTS','FLAC','MP3','Opus','Vorbis','PCM']
+    }))if(allowed.includes(value[key]))result[key]=value[key];
+    if(Array.isArray(value.subtitleLanguages)){
+      const languages=[...new Set(value.subtitleLanguages.slice(0,24).filter(lang=>typeof lang==='string'&&/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}$/i.test(lang)))];
+      if(languages.length)result.subtitleLanguages=languages;
+    }
+    return Object.keys(result).length?result:null;
+  }
   function row(raw, provider, now=Date.now()) {
     if(!raw||!formats.includes(raw.format))return null;
     let url;try{url=https(raw.url).href}catch(_){return null}
     const expiresAt=raw.expiresAt==null?null:raw.expiresAt;
     if(expiresAt!==null&&(!Number.isSafeInteger(expiresAt)||expiresAt<=0||expiresAt<=now))return null;
-    return {url,format:raw.format,quality:clean(raw.quality,40),audio:clean(raw.audio,60),label:clean(raw.label)||'Видео',provider,expiresAt,attribution:clean(raw.attribution,250)};
+    const info=technical(raw.technical);
+    return {url,format:raw.format,quality:clean(raw.quality,40),audio:clean(raw.audio,60),label:clean(raw.label)||'Видео',provider,expiresAt,attribution:clean(raw.attribution,250),...(info?{technical:info}:{})};
   }
   function normalize(payload,target,provider,now=Date.now()){
     if(!payload||payload.version!==1||!same(payload.target,target)||!Array.isArray(payload.sources)||payload.sources.length>maxRows)throw Error('Каталог вернул неподходящий ответ.');
@@ -6457,7 +6476,7 @@ function b35ResPixels(label){
 // Beta 38: online chooser presentation; preferences are device-local, URLs remain in memory.
 function b38OnlinePrefs(raw){
   const clean=(v,n)=>typeof v==='string'?v.slice(0,n):'';
-  return {quality:clean(raw?.quality,40),audio:clean(raw?.audio,60),format:['mp4','hls','webm'].includes(raw?.format)?raw.format:'',order:['preferred','resolution','smallest'].includes(raw?.order)?raw.order:'preferred'};
+  return {quality:clean(raw?.quality,40),audio:clean(raw?.audio,60),format:['mp4','hls','webm'].includes(raw?.format)?raw.format:'',order:['preferred','resolution','smallest','size'].includes(raw?.order)?raw.order:'preferred'};
 }
 function b38FilterRows(rows,quality,audio,format){
   return rows.filter(r=>(!quality||r.quality===quality)&&(!audio||r.audio===audio)&&(!format||r.format===format));
@@ -6465,9 +6484,10 @@ function b38FilterRows(rows,quality,audio,format){
 function b38RankRows(rows,order,last,provider,variant,pixels){
   const score=r=>2*Number(!!last&&variant(r)===last)+Number(!!provider&&r.providerEndpoint===provider);
   function compare(a,b){
-    const x=pixels(a.quality),y=pixels(b.quality);
+    const x=order==='size'?a.technical?.sizeBytes||0:a.technical?.height||pixels(a.quality);
+    const y=order==='size'?b.technical?.sizeBytes||0:b.technical?.height||pixels(b.quality);
     // Unknown resolutions always go last, even in ascending mode.
-    if(order==='resolution'||order==='smallest'){
+    if(order==='resolution'||order==='smallest'||order==='size'){
       if(!!x!==!!y)return x?-1:1;
       if(x!==y)return order==='resolution'?y-x:x-y;
     }
@@ -6665,7 +6685,7 @@ function b45BindSourceHealth(){
 }
 
 function b24MountOnline(target,pane,backFn,allowAuto){
-  pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label class="b103-source-search">Поиск версии<input type="search" class="b103-source-query" placeholder="Например, 1080p или русский" autocomplete="off"></label><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label><label>Формат<select class="b38-format"></select></label><label>Каталог<select class="b45-provider"></select></label><label>Порядок<select class="b35-online-order"><option value="preferred">По предпочтениям</option><option value="resolution">Выше разрешение</option><option value="smallest">Ниже разрешение</option></select></label></div><p class="b16-muted b38-summary" role="status" aria-live="polite"></p><button type="button" class="small-btn b38-clear" hidden>Сбросить фильтры</button> <button type="button" class="small-btn b39-forget" hidden>Забыть последний источник</button><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><ul class="b103-catalog-health" aria-label="Результаты по поставщикам" hidden></ul><button type="button" class="small-btn b24-online-refresh">Обновить источники</button><details class="b24-provider-config"><summary>Подключить онлайн-каталоги</summary><p class="b16-muted">Только доверенный HTTPS API с разрешённым видео. Каталог получает идентификатор TMDB и номер серии, без аккаунта и истории.</p><label>До трёх адресов API, каждый на новой строке<textarea rows="3" class="b24-online-url" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></textarea></label><button type="button" class="small-btn b24-online-save">Подключить</button> <button type="button" class="small-btn b24-online-clear">Отключить</button></details>';
+  pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label class="b103-source-search">Поиск версии<input type="search" class="b103-source-query" placeholder="Например, 1080p или русский" autocomplete="off"></label><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label><label>Формат<select class="b38-format"></select></label><label>Каталог<select class="b45-provider"></select></label><label>Порядок<select class="b35-online-order"><option value="preferred">По предпочтениям</option><option value="resolution">Выше разрешение</option><option value="smallest">Ниже разрешение</option><option value="size">Меньше файл</option></select></label><label>Динамический диапазон<select class="b104-source-hdr"><option value="">Любой</option><option value="hdr">Только с указанным HDR</option><option value="SDR">Только с указанным SDR</option></select></label></div><p class="b16-muted b38-summary" role="status" aria-live="polite"></p><button type="button" class="small-btn b38-clear" hidden>Сбросить фильтры</button> <button type="button" class="small-btn b39-forget" hidden>Забыть последний источник</button><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><ul class="b103-catalog-health" aria-label="Результаты по поставщикам" hidden></ul><button type="button" class="small-btn b24-online-refresh">Обновить источники</button><details class="b24-provider-config"><summary>Подключить онлайн-каталоги</summary><p class="b16-muted">Только доверенный HTTPS API с разрешённым видео. Каталог получает идентификатор TMDB и номер серии, без аккаунта и истории.</p><label>До трёх адресов API, каждый на новой строке<textarea rows="3" class="b24-online-url" autocomplete="off" spellcheck="false" placeholder="https://…/sources"></textarea></label><button type="button" class="small-btn b24-online-save">Подключить</button> <button type="button" class="small-btn b24-online-clear">Отключить</button></details>';
   const q=s=>pane.querySelector(s),results=q('.b24-online-results'),status=q('.b24-online-status'),refresh=q('.b24-online-refresh'),input=q('.b24-online-url');
   if(document.documentElement.dataset.watchlistNativeTv==='true'){const f=q('.b24-variant-filters');if(f)results.after(f);}
   input.value=b24Endpoints().join('\n');const owner=organizerOwner();let generation=0,controller=null,started=false,allRows=[];
@@ -6674,7 +6694,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
   const keys=new WeakMap(),variantKey=r=>JSON.stringify([r.providerEndpoint||'',r.format,r.url,r.quality,r.audio]);const quality=q('.b24-quality'),audio=q('.b24-audio'),filters=q('.b24-variant-filters'),order=q('.b35-online-order');const modal=pane.closest('#modalBg'),visible=()=>pane.isConnected&&!pane.hidden&&!modal?.classList.contains('hidden')&&owner===organizerOwner();const observer=new MutationObserver(()=>{if(!pane.isConnected||modal?.classList.contains('hidden')){cancel();observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});if(modal)observer.observe(modal,{attributes:true,attributeFilter:['class']});
   const fmt=q('.b38-format'),summary=q('.b38-summary'),clear=q('.b38-clear'),forget=q('.b39-forget'),providerFilter=q('.b45-provider');
   let selectedProvider='';
-  const search=q('.b103-source-query'),health=q('.b103-catalog-health');
+  const search=q('.b103-source-query'),health=q('.b103-catalog-health'),hdr=q('.b104-source-hdr');
   function reportCatalogs(reports=[]){
     const labels={pending:'ищу',found:'вариантов',empty:'нет совпадений',partial:'частичный ответ',failed:'ошибка запроса',cancelled:'отменено'};
     health.hidden=!reports.length;health.replaceChildren();
@@ -6718,7 +6738,11 @@ function b24MountOnline(target,pane,backFn,allowAuto){
       const button=document.createElement('button');button.type='button';button.className='b18-source-card';
       keys.set(button,{exact:variantKey(r),variant:b34OnlineVariant(r)});
       const title=document.createElement('b'),meta=document.createElement('small');title.textContent=r.label;
-      meta.textContent=[r.provider,r.format.toUpperCase(),r.quality,r.audio,r.attribution,r===remembered?'Последний успешный':null,b45ExpiryLabel(r)].filter(Boolean).join(' · ');
+      const info=r.technical;
+      const specs=info?[info.width&&`${info.width}×${info.height}`,info.hdr,info.videoCodec,info.audioCodec,
+        info.audioChannels&&`${info.audioChannels} кан.`,info.bitrateBps&&`${Math.round(info.bitrateBps/1000)} кбит/с`,
+        info.sizeBytes&&`${(info.sizeBytes/1048576).toFixed(1)} МиБ`,info.subtitleLanguages?.length&&`Субтитры: ${info.subtitleLanguages.join(', ')}`]:[];
+      meta.textContent=[r.provider,r.format.toUpperCase(),r.quality,r.audio,...specs,r.attribution,r===remembered?'Последний успешный':null,b45ExpiryLabel(r)].filter(Boolean).join(' · ');
       button.append(title,meta);button.onclick=()=>openSource(r);results.append(button);
     }
     if(focus){const index=b38FocusVariant(focus,sorted,variantKey,b34OnlineVariant);b37FocusSource([results.children[index],results.firstElementChild,refresh,clear,document.querySelector('.b18-source-tabs [data-mode=online]')])}
@@ -6726,7 +6750,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     const missing=b38UnavailablePrefs(preferred,allRows),labels={quality:'качество',audio:'озвучка',format:'формат'};
     summary.textContent='Показано '+rows.length+' из '+allRows.length+(missing.length?' · Сохранённые предпочтения недоступны: '+missing.map(k=>labels[k]).join(', ')+'. Временно показаны доступные варианты.':'');
     const hideForget=!last;if(hideForget&&document.activeElement===forget)b37FocusSource([quality,refresh,document.querySelector('.b18-source-tabs [data-mode=online]')]);forget.hidden=hideForget;
-    const hideClear=!preferred.quality&&!preferred.audio&&!preferred.format&&!selectedProvider&&!search.value&&preferred.order==='preferred';
+    const hideClear=!preferred.quality&&!preferred.audio&&!preferred.format&&!selectedProvider&&!search.value&&!hdr.value&&preferred.order==='preferred';
     if(hideClear&&document.activeElement===clear)b37FocusSource([quality,refresh,document.querySelector('.b18-source-tabs [data-mode=online]')]);clear.hidden=hideClear;
   }
   function updateRows(rows){
@@ -6747,15 +6771,17 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     const tokens=b65Fold(search.value).slice(0,100).split(' ').filter(Boolean);
     const rows=b45ProviderFilter(b38FilterRows(allRows,quality.value,audio.value,fmt.value),selectedProvider);
     render(rows.filter(row=>{
-      const text=b65Fold([row.label,row.provider,row.quality,row.audio,row.format].filter(Boolean).join(' '));
+      const range=row.technical?.hdr;
+      if(hdr.value==='hdr'&&(!range||range==='SDR')||hdr.value==='SDR'&&range!=='SDR')return false;
+      const text=b65Fold([row.label,row.provider,row.quality,row.audio,row.format,range,row.technical?.videoCodec,row.technical?.audioCodec].filter(Boolean).join(' '));
       return tokens.every(token=>text.includes(token));
     }));
   }
-  search.oninput=()=>{interacted=true;drawVariants()};
+  search.oninput=hdr.onchange=()=>{interacted=true;drawVariants()};
   providerFilter.onchange=()=>{interacted=true;selectedProvider=providerFilter.value;drawVariants()};
   order.onchange=()=>{interacted=true;preferred.order=order.value;persist();drawVariants()};
   for(const [el,field] of [[quality,'quality'],[audio,'audio'],[fmt,'format']])el.onchange=()=>{interacted=true;preferred[field]=el.value;persist();drawVariants()};
-  clear.onclick=()=>{interacted=true;selectedProvider='';search.value='';Object.assign(preferred,b38OnlinePrefs(null));order.value=preferred.order;persist();updateRows(allRows)};
+  clear.onclick=()=>{interacted=true;selectedProvider='';search.value=hdr.value='';Object.assign(preferred,b38OnlinePrefs(null));order.value=preferred.order;persist();updateRows(allRows)};
   function maybeAuto(rows,enabled,failed=0){
     const preferences=b34ProviderPrefs();
     if(!enabled||interacted||failed||!allowAuto()||!preferences.auto||rows.length!==1)return;

@@ -82,3 +82,12 @@ test('expired duplicate can restrict a sibling reported by another provider',asy
   assert.equal(rows.failed,0);
   assert.equal(rows.rows.length,0);
 });
+
+test('version technical metadata is allowlisted, bounded and never inferred from title',()=>{
+ const r=B.row({...src,technical:{width:1920,height:1080,hdr:'HDR10',bitrateBps:68e5,sizeBytes:1e9,videoCodec:'H.265',audioCodec:'AAC',
+   audioChannels:6,subtitleLanguages:['ru','en-US','ru','https://invalid'],secret:'drop'}},'fixture');
+ const info=json(r.technical);
+ assert.deepEqual(info,{width:1920,height:1080,bitrateBps:68e5,sizeBytes:1e9,audioChannels:6,hdr:'HDR10',videoCodec:'H.265',audioCodec:'AAC',subtitleLanguages:['ru','en-US']});
+ assert.equal(B.row({...src,label:'HDR 4K',technical:{width:1920,height:20000,hdr:'invented',sizeBytes:'300',videoCodec:'https://invalid'}},'fixture').technical,undefined);
+ assert.deepEqual(json(B.row(r,'fixture').technical),info);
+});

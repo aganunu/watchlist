@@ -13,6 +13,18 @@ class Test(unittest.TestCase):
  def test_exact_movie(self):
   self.b.items=lambda *a:[self.movie(),dict(self.movie(),ProviderIds={'Tmdb':'124'}),dict(self.movie(),Type='Series')]
   rows=self.b.lookup({'media':'movie','tmdbId':123});self.assertEqual(len(rows),1);self.assertEqual(rows[0]['quality'],'1080p');self.assertNotIn('token',rows[0]['url']);self.assertTrue(self.b.verify(*rows[0]['url'].split('/')[-5:]))
+ def test_list_reports_only_valid_public_stream_metadata(self):
+  source=dict(self.source(),Size=1024,Bitrate=5000000,Path='/private/path',MediaStreams=[
+   {'Type':'Video','Width':1920,'Height':1080,'Codec':'hevc','VideoRangeType':'HDR10'},
+   {'Type':'Audio','Language':'rus','Codec':'ac3','Channels':6,'IsDefault':True},
+   {'Type':'Subtitle','Language':'en-US','Path':'/private/subtitles'},
+   {'Type':'Subtitle','Language':'https://invalid'}])
+  self.b.items=lambda *a:[dict(self.movie(),MediaSources=[source])]
+  [row]=self.b.lookup({'media':'movie','tmdbId':123})
+  self.assertEqual(row['audio'],'rus')
+  self.assertEqual(row['technical'],{'width':1920,'height':1080,'videoCodec':'HEVC','hdr':'HDR10',
+   'audioCodec':'AC-3','audioChannels':6,'subtitleLanguages':['en-US'],'sizeBytes':1024,'bitrateBps':5000000})
+  self.assertNotIn('/private',json.dumps(row))
  def test_episode(self):
   show=dict(Id=A,Type='Series',ProviderIds={'Tmdb':'123'});ep=dict(Id=C,Type='Episode',SeriesId=A,ParentIndexNumber=1,IndexNumber=2,MediaSources=[self.source()]);self.b.items=lambda path,p:[show] if path=='/Items' else [ep,dict(ep,IndexNumber=3),dict(ep,SeriesId=B),dict(ep,IndexNumberEnd=3)]
   self.assertEqual(len(self.b.lookup({'media':'tv','tmdbId':123,'season':1,'episode':2})),1)
@@ -45,6 +57,14 @@ class Test(unittest.TestCase):
    self.assertEqual(seen[0],('/Videos/'+A+'/stream.mp4',{'Static':'true','MediaSourceId':B,'UserId':A},'bytes=2-5','GET'))
    with self.assertRaises(urllib.error.HTTPError) as e:urllib.request.urlopen(urllib.request.Request(url+path,headers={'Range':'bytes=0-1,3-4'}))
    self.assertEqual(e.exception.code,416);self.assertEqual(len(seen),1)
+   def upstream_eof(*_):
+    raise urllib.error.HTTPError('http://127.0.0.1/',416,'Unsatisfied',{'Content-Range':'bytes */10'},io.BytesIO(b'unused'))
+   self.b.request=upstream_eof
+   with self.assertRaises(urllib.error.HTTPError) as eof:
+    urllib.request.urlopen(urllib.request.Request(url+path,headers={'Range':'bytes=10-','Origin':self.b.origin}))
+   with eof.exception as response:
+    self.assertEqual(response.code,416);self.assertEqual(response.headers['Content-Range'],'bytes */10')
+    self.assertEqual(response.read(),b'')
   finally:srv.shutdown();srv.server_close();thread.join()
  def test_jellyfin_standard_authorization_and_range_stay_upstream(self):
   from unittest.mock import Mock
