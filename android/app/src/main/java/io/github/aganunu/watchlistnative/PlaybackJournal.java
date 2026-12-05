@@ -8,7 +8,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** App-private delivery queue. It contains identities and clocks only. */
+/** App-private delivery queue for identities, clocks and bounded display metadata. */
 final class PlaybackJournal {
     private static final int LIMIT = 48;
     private static final long MAX_AGE = 7L * 24 * 60 * 60 * 1000;
@@ -21,6 +21,15 @@ final class PlaybackJournal {
 
     static boolean isOwner(String owner) {
         return owner != null && owner.matches("local|account:[a-zA-Z0-9-]{1,80}");
+    }
+
+    private static void copyDisplayText(JSONObject from, JSONObject to, String key) throws JSONException {
+        Object raw=from.opt(key);
+        if (!(raw instanceof String)) return;
+        String value=((String) raw).trim();
+        if (!value.isEmpty() && value.length()<=150 && !value.contains("://") &&
+            !value.matches("(?is).*(blob|data|file|content|javascript):.*") &&
+            value.codePoints().noneMatch(Character::isISOControl)) to.put(key,value);
     }
 
     static JSONObject request(JSONObject input) throws JSONException {
@@ -36,6 +45,9 @@ final class PlaybackJournal {
         if (identity.endsWith(":") || identity.contains("://") || identity.codePoints().anyMatch(Character::isISOControl)) return null;
         JSONObject normalized = new JSONObject().put("kind",kind).put("mediaType",media).put("identityKey",identity);
         if (!tmdb.isEmpty()) normalized.put("tmdbId",tmdb);
+        copyDisplayText(target,normalized,"title");
+        String year=target.optString("year");
+        if (year.matches("[0-9]{4}")) normalized.put("year",year);
         String libraryId=target.optString("libraryId");
         if(!libraryId.isEmpty()&&libraryId.length()<=700&&!libraryId.contains("://")&&
             libraryId.codePoints().noneMatch(Character::isISOControl))normalized.put("libraryId",libraryId);
@@ -43,6 +55,7 @@ final class PlaybackJournal {
             int season = target.optInt("seasonNumber"), episode = target.optInt("episodeNumber");
             if (season < 1 || season > 10000 || episode < 1 || episode > 10000) return null;
             normalized.put("seasonNumber",season).put("episodeNumber",episode);
+            copyDisplayText(target,normalized,"episodeTitle");
         }
         return new JSONObject().put("owner",owner).put("target",normalized).put("startedAt",input.optLong("startedAt"));
     }

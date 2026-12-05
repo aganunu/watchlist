@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta111-cinema-rc-1';
+const BUILD_MARKER = 'beta111-cinema-rc-2';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -2011,6 +2011,27 @@ async function main() {
         await app.page.reload();
         await app.page.waitForFunction(()=>appRouteReady);
         assert.equal(await app.page.evaluate(()=>Object.values(state.playbackProgress)[0].currentTime),0);
+      }finally{await app.close()}
+    });
+
+    await run('native catalogue progress preserves its title after reload and ignores URL-shaped journal labels',async()=>{
+      const app=await playerApp({stateRaw:null});
+      try{
+        const result=await app.page.evaluate(()=>{
+          const target={kind:'movie',mediaType:'movie',identityKey:'tmdb:movie:133701',tmdbId:133701};
+          const recordedAt=Date.now()-100;
+          const row={owner:'local',session:'9'.repeat(32),revision:1,recordedAt,positionMs:17000,durationMs:734000,
+            target:{...target,title:'Tears of Steel',year:'2012'}};
+          window.watchlistNativeApplyCheckpoints([row]);
+          window.watchlistNativeApplyCheckpoints([{...row,revision:2,recordedAt:recordedAt+10,
+            target:{...target,title:'https://fixture.invalid/private-url',year:'token'},positionMs:20000}]);
+          return playbackProgressForTarget(target);
+        });
+        assert.equal(result.title,'Tears of Steel');
+        assert.equal(result.year,'2012');
+        assert.equal(result.currentTime,20);
+        await app.page.reload();
+        await app.page.getByRole('button',{name:'Продолжить: Tears of Steel'}).first().waitFor();
       }finally{await app.close()}
     });
 

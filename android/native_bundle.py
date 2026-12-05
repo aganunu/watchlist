@@ -15,7 +15,7 @@ def stamp_bundle(folder, canonical, source_ref):
         raise ValueError('Invalid source ref.')
     path = folder / 'index.html'
     html = path.read_text(encoding='utf-8')
-    required = ('name="watchlist-build" content="beta111-staging-cinema-rc-1"',
+    required = ('name="watchlist-build" content="beta111-staging-cinema-rc-2"',
                 f'name="watchlist-source-ref" content="{source_ref}"',
                 "const SUPABASE_URL='https://wrzzovcutvugibduwwjm.supabase.co'",
                 "'watchlist_staging_b39_source_memory_v1'", "'watchlist_staging_v3'", 'Watchlist Beta 111 · Cinema & Providers')

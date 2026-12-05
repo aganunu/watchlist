@@ -129,7 +129,7 @@ def main():
     with ZipFile(apk) as data:
         shell = data.read("assets/native-bundle/index.html")
         source_marker = b'content="' + env["WATCHLIST_STAGING_SOURCE_REF"].encode("ascii") + b'"'
-        if source_marker not in shell or b"beta111-staging-cinema-rc-1" not in shell or b"owiqnzkavzjqbckstegc" in shell:
+        if source_marker not in shell or b"beta111-staging-cinema-rc-2" not in shell or b"owiqnzkavzjqbckstegc" in shell:
             raise SystemExit("APK staging marker or source provenance check failed.")
     if options.release:
         signed = output / "watchlist-staging-release.apk"

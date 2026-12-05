@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta111-cinema-rc-1">
+<meta name="watchlist-build" content="beta111-cinema-rc-2">
 <title>Watchlist Beta 111</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -3989,8 +3989,9 @@ window.watchlistNativeApplyCheckpoints=rows=>{
       const previousState=cloneJSON(state);
       const item=library||b17TargetItem(target);
       const tmdb=target.tmdbId&&addDetailsCache.get(tmdbDetailsCacheKey(target.mediaType,target.tmdbId));
-      Object.assign(target,{title:item?.title||previous?.title||tmdb?.title||tmdb?.name||(target.kind==='episode'?'Сериал':'Фильм'),
-        poster:item?posterOf(item):previous?.poster||'',year:item?.year||previous?.year||'',episodeTitle:previous?.episodeTitle||''});
+      const journalLabel=value=>typeof value==='string'&&value.length<=150&&!/:\/\/|(?:blob|data|file|content|javascript):|[\u0000-\u001f\u007f-\u009f]/i.test(value)?value.trim():'';
+      Object.assign(target,{title:item?.title||tmdb?.title||tmdb?.name||journalLabel(raw.title)||previous?.title||(target.kind==='episode'?'Сериал':'Фильм'),
+        poster:item?posterOf(item):previous?.poster||'',year:item?.year||(/^[0-9]{4}$/.test(raw.year)?String(raw.year):'')||previous?.year||'',episodeTitle:journalLabel(raw.episodeTitle)||previous?.episodeTitle||''});
       try{
         const saved=storePlaybackCheckpoint({key,target},{currentTime,duration},{ended:row.ended===true,
           recordedAt,allowSmall:row.deliberate===true});
@@ -4011,7 +4012,7 @@ async function offerNativePlayback(source,target,attempt,options){
   }
   const startAt=attempt.recoveryPosition??(attempt.decision.mode==='resume'?attempt.decision.position:0);
   const format=source.type==='application/x-mpegurl'||source.kind==='hls'?'hls':source.type==='video/mp4'?'mp4':source.type==='video/webm'?'webm':'auto';
-  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000),owner:nativePlaybackOwner(),startedAt:Date.now(),target:{kind:target.kind,identityKey:target.identityKey,libraryId:target.libraryId,tmdbId:target.tmdbId,seasonNumber:target.seasonNumber,episodeNumber:target.episodeNumber},restart:attempt.decision.mode==='restart'&&attempt.recoveryPosition==null,refreshOnRetry:refreshableOnlineSource(sourceRef)||sourceRef.kind==='home-engine'&&!!homeEnginePairedUrl,previous:!!attempt.previousAvailable,next:!!attempt.nextAvailable,autoNext:b23AutoNextEnabled()},async reply=>{
+  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000),owner:nativePlaybackOwner(),startedAt:Date.now(),target:{kind:target.kind,identityKey:target.identityKey,libraryId:target.libraryId,tmdbId:target.tmdbId,seasonNumber:target.seasonNumber,episodeNumber:target.episodeNumber,title:target.title,year:String(target.year||''),episodeTitle:target.episodeTitle},restart:attempt.decision.mode==='restart'&&attempt.recoveryPosition==null,refreshOnRetry:refreshableOnlineSource(sourceRef)||sourceRef.kind==='home-engine'&&!!homeEnginePairedUrl,previous:!!attempt.previousAvailable,next:!!attempt.nextAvailable,autoNext:b23AutoNextEnabled()},async reply=>{
     if(nativeRemoteControl?.request===request)resetNativeRemote();
     if(request!==playerRequestToken||currentView!=='player'||owner!==organizerOwner())return;
     if(reply.ready)b34RememberOnline(target,sourceRef);
@@ -7204,7 +7205,7 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
         return query.split(' ').every(word=>values.some(value=>value&&b65Fold(value).includes(word)));
       });
       rows.replaceChildren();
-      for(const {target,title} of matches.slice(0,limit)){
+      for(const {target,title,year} of matches.slice(0,limit)){
         const button=document.createElement('button');button.type='button';button.className='small-btn';
         const label=title||`TMDB ${target.tmdbId}`;
         button.textContent=target.media==='tv'?`${label} · ${episodeCode(target.season,target.episode)}`:label;
@@ -7212,7 +7213,7 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
           if(!alive())return;
           capturePlayerOrigin();
           openPlaybackSourceSetup({kind:target.media==='tv'?'episode':'movie',mediaType:target.media,
-            identityKey:`tmdb:${target.media}:${target.tmdbId}`,tmdbId:target.tmdbId,title:label,
+            identityKey:`tmdb:${target.media}:${target.tmdbId}`,tmdbId:target.tmdbId,title:label,year,
             seasonNumber:target.season,episodeNumber:target.episode},{backFn:()=>b24OpenProviderCenter(backFn),permitAuto:false,initialMode:'online'});
         };
         rows.append(button);
@@ -9422,7 +9423,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta111-cinema-rc-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta111-cinema-rc-2',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>
