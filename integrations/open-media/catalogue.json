@@ -66,6 +66,47 @@
           "attribution": "(c) Blender Foundation, CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/"
         }
       ]
+    },
+    {
+      "target": {
+        "media": "movie",
+        "tmdbId": 45745
+      },
+      "title": "Sintel",
+      "year": 2010,
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/Sintel_movie_4K.webm",
+          "format": "webm",
+          "label": "Wikimedia Commons / Blender Foundation",
+          "audio": "English",
+          "technical": {
+            "sizeBytes": 3498222237
+          },
+          "quality": "4K",
+          "attribution": "(c) Blender Foundation, CC BY 3.0 https://creativecommons.org/licenses/by/3.0/"
+        }
+      ]
+    },
+    {
+      "target": {
+        "media": "movie",
+        "tmdbId": 891761
+      },
+      "title": "Sprite Fright",
+      "year": 2021,
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/7/76/Sprite_Fright_-_Blender_Open_Movie-full_movie.webm",
+          "format": "webm",
+          "label": "Wikimedia Commons / Blender Foundation",
+          "audio": "English",
+          "technical": {
+            "sizeBytes": 158621642
+          },
+          "attribution": "(c) Blender Foundation, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/"
+        }
+      ]
     }
   ]
 }

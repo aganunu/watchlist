@@ -50,7 +50,7 @@ class CatalogueTest(unittest.TestCase):
         status, headers, body = request("GET", "/catalogue.json", {"Origin": app})
         self.assertEqual(status, 200)
         self.assertEqual(headers["Access-Control-Allow-Origin"], app)
-        self.assertEqual({row["target"]["tmdbId"] for row in json.loads(body)["items"]}, {10378, 133701, 358332, 593048})
+        self.assertEqual({row["target"]["tmdbId"] for row in json.loads(body)["items"]}, {10378, 45745, 133701, 358332, 593048, 891761})
         for path in ("/", "/../catalogue.json", "/.git/config", "/catalogue.json?secret=x"):
             self.assertEqual(request("GET", path)[0], 404)
         self.assertEqual(request("GET", "/catalogue.json", {"Origin": "https://wrong.example.org"})[0], 403)

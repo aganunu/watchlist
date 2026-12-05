@@ -15,10 +15,10 @@ def stamp_bundle(folder, canonical, source_ref):
         raise ValueError('Invalid source ref.')
     path = folder / 'index.html'
     html = path.read_text(encoding='utf-8')
-    required = ('name="watchlist-build" content="beta110-staging-unified-cinema-1"',
+    required = ('name="watchlist-build" content="beta111-staging-cinema-rc-1"',
                 f'name="watchlist-source-ref" content="{source_ref}"',
                 "const SUPABASE_URL='https://wrzzovcutvugibduwwjm.supabase.co'",
-                "'watchlist_staging_b39_source_memory_v1'", "'watchlist_staging_v3'", 'Watchlist Beta 110 · Cinema & Providers')
+                "'watchlist_staging_b39_source_memory_v1'", "'watchlist_staging_v3'", 'Watchlist Beta 111 · Cinema & Providers')
     if not all(x in html for x in required) or 'owiqnzkavzjqbckstegc' in html or "'watchlist_b39_source_memory_v1'" in html:
         raise ValueError('Wrong or insufficiently isolated Beta 100 staging bundle.')
     if "navigator.serviceWorker.register('./sw.js?v=" in html:

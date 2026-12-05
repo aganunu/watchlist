@@ -21,6 +21,8 @@
   .wl28-tv .desktop-side button{width:100%;height:auto;min-height:44px;flex:0 0 auto;display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:8px 7px;text-align:left;font-size:19px;border:1px solid transparent;border-radius:9px;white-space:normal}
   .wl28-tv .wl28-nav-label{font-size:clamp(13px,1.25vw,18px);font-weight:650;line-height:1.15;overflow-wrap:anywhere}
   .wl28-tv .desktop-side button.active{border-color:var(--gold);background:rgba(223,165,47,.12)}
+  .wl28-tv #view-list .row:has(>.detail-poster:focus-visible){outline:3px solid var(--gold2);outline-offset:2px}
+  .wl28-tv #view-list .row>.detail-poster:focus-visible{outline:none!important;box-shadow:none!important}
   .wl28-tv body:not(.player-active) .app{max-width:1600px;min-width:0;padding:calc(var(--wl28-head) + 14px) clamp(12px,2vw,28px) 24px!important}
   .wl28-tv body:not(.player-active) .top{position:fixed;top:0;left:var(--wl28-rail);right:0;height:var(--wl28-head);margin:0;padding:5px clamp(12px,2vw,28px);background:var(--bg);border-bottom:1px solid var(--line);z-index:34;gap:8px}
   .wl28-tv .top .brand{font-size:clamp(14px,2vw,22px);min-width:0;overflow:hidden}

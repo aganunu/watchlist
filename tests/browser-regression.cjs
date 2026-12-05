@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta110-unified-cinema-1';
+const BUILD_MARKER = 'beta111-cinema-rc-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -82,7 +82,7 @@ function createServer({pwaGeneration=null,baseline=PRODUCTION_BASELINE}={}) {
         .replace(/https:\/\/cdn\.jsdelivr\.net\/gh\/aganunu\/watchlist@[^'"]+/g,local+'/fixture-base-2.js')
         .replace(/^.*https:\/\/cdn\.jsdelivr\.net\/npm\/vidstack@.*\r?\n/gm,'');
       const generation='pairing-fixture-'+pwaGeneration();
-      response.end(name==='sw.js'?fixture+'\n// '+generation:fixture.replace('</head>',`<meta name="pairing-fixture" content="${generation}"></head>`));
+      response.end(name==='sw.js'?fixture+'\n// '+generation:fixture.replace(/sw\.js\?v=[a-z0-9-]+/g,'sw.js?v=fixture').replace('</head>',`<meta name="pairing-fixture" content="${generation}"></head>`));
     }else response.end(fs.readFileSync(file));
   });
 }
@@ -112,7 +112,9 @@ async function main() {
   const server = createServer();
   await new Promise((resolve, reject) => {server.once('error', reject);server.listen(0, '127.0.0.1', resolve)});
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({headless: true, executablePath: browserExecutable()});
+  // Playwright routes do not govern requests made by a service worker.
+  const browser = await chromium.launch({headless: true, executablePath: browserExecutable(),
+    args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']});
   let passed = 0;
 
   async function run(name, body) {
@@ -359,6 +361,14 @@ async function main() {
         await page.locator('.b24-online-results button').first().waitFor();
         await page.locator('.b35-online-order').selectOption('size');
         assert.match(await page.locator('.b24-online-results button').first().innerText(),/Reported SDR/);
+        const shown=page.locator('.b24-online-results button');
+        await page.locator('.b111-source-size').selectOption('150');
+        assert.equal(await shown.count(),1);
+        assert.match(await shown.first().innerText(),/Reported SDR/);
+        await page.locator('.b111-source-size').selectOption('known');
+        assert.equal(await shown.count(),2);
+        await page.locator('.b38-clear').click();
+        assert.equal(await shown.count(),3);
         await page.locator('.b104-source-hdr').selectOption('hdr');
         const cards=page.locator('.b24-online-results button');
         assert.equal(await cards.count(),1);
@@ -4158,10 +4168,15 @@ async function main() {
         await page.evaluate(async()=>{
           await caches.open('watchlist-v5-6-3');await caches.open('unrelated-site-cache');
         });
+        // Update one registration in this history fixture. The staging upgrade test
+        // separately covers changing the public worker URL across releases.
         generation=2;
         await page.evaluate(async()=>{
-          const registration=await navigator.serviceWorker.getRegistration();
-          await registration.update();
+          const previous=navigator.serviceWorker.controller;
+          const registered=await navigator.serviceWorker.getRegistration();
+          await registered.update();
+          if(navigator.serviceWorker.controller!==previous)return;
+          await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
         });
         await page.goto(pwaOrigin+'/?fixture=rc#home-send/'+'A'.repeat(43));
         await page.locator('#homeInvitePhoneApprove').waitFor();
@@ -4182,7 +4197,7 @@ async function main() {
         },newCache);
         assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache',newCache]);
         await context.setOffline(true);
-        await page.reload();
+        await page.reload({waitUntil:'domcontentloaded'});
         await page.waitForFunction(()=>cloudSession?.user.id&&document.querySelector('#view-home.active')&&!document.querySelector('#heroCount').textContent.includes('Загрузка'));
         assert.equal(await page.locator('meta[name="pairing-fixture"]').getAttribute('content'),'pairing-fixture-2');
         assert.equal(await page.locator('#homeInvitePhoneApprove').isVisible(),false);
