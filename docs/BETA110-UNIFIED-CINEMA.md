@@ -12,13 +12,7 @@ The web marker is `beta110-staging-unified-cinema-1`. The STAGING APK uses the s
 
 ## Private HTTPS for Android
 
-Use a hostname reachable privately from both the PC and Xiaomi. Two supported approaches are a private tailnet with Tailscale Serve and an HTTPS certificate, or a controlled DNS domain with an ACME DNS-01 certificate and private DNS pointing at the LAN service. Use distinct origins for the Jellyfin gateway and Companion where necessary. Test certificate hostname, chain, full trust, authenticated catalogue response and a bounded media Range request before the UI tests. HTTPS links and subtitle/artwork references must be reachable directly on the same private network. Keep the router and global Android certificate trust unchanged. Do not use Tailscale Funnel. Tailnet certificate hostnames may appear in public certificate transparency logs.
-
-The small prerequisite is either a TV and PC on an existing HTTPS-enabled tailnet with permission to serve both test services privately, or a trusted certificate for a controlled hostname that resolves from the TV to the test PC. In both cases use a redacted diagnostic report and a fixture library. Validate Jellyfin and Companion separately: detail → exact source → Media3 → seek → Back → resume → Retry. For series add season selection, exact file handoff, checkpoint and Next. The same setup supports importing the private open-film catalogue on the TV without entering a long address.
-
-- [Tailscale HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates)
-- [Private Tailscale Serve](https://tailscale.com/kb/1312/serve)
-- [ACME DNS-01](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge)
+The current optional setup is documented in [the home-LAN HTTPS design](BETA112-NATIVE-CINEMA.md#optional-home-lan-https). Use household DNS and a trusted certificate. Watchlist must stay independent of third-party VPNs.
 
 ## Test evidence and open gates
 

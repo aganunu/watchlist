@@ -9,7 +9,7 @@
 | Public provider import | Fixture import, exact TMDB identity, expiry and unknown-size handling | Text import and exact source chooser verified; Android document picker exposed the staged file but did not accept the selected row | Six titles from the published HTTPS catalogue | Physical JSON file picker |
 | Movie playback | Source lifecycle and position tests | Media3 rendered Tears of Steel from the imported Xiph variant, offered resume at 0:10 and sought from 0:12 to 0:17 | Xiph video over HTTPS; Wikimedia Sprite Fright hit rate limiting after reaching Media3 | Title and year preserved on the physically verified RC checkpoint. Availability of third-party origins varies |
 | Series seasons and episodes | Exact episode/file, checkpoints, Next and Back are covered with a simulated native bridge | Card and Back only | — | Controlled series with two real files through the normal picker on Xiaomi |
-| Home Engine Companion and Jellyfin | Contract, exact identity and Range tests | — | Private TLS setup remains open | Tailscale steps below, then native chooser, seek, resume, signed-link refresh and Retry |
+| Home Engine Companion and Jellyfin | Contract, exact identity and Range tests | — | Private TLS setup remains open | Home LAN setup below, then native chooser, seek, resume, signed-link refresh and Retry |
 | Account sync and device ecosystem | CAS, overlap, pairing, revocation and receipts in test PostgreSQL/PostgREST | A signed-in staging TV opened its trusted-device list | Three RPCs deployed in staging; anonymous requests denied | Live two-account and three-device acceptance for writes, casts, physical remote, revoke and sync |
 
 ## STAGING deployment and rollback
@@ -26,7 +26,7 @@ Pages lives in the separate `aganunu/watchlist-staging` repository. Final deploy
 
 ## Private HTTPS on Xiaomi
 
-The PC has a running Tailscale client and MagicDNS. The tailnet has no HTTPS certificate domains and the Xiaomi currently has no Tailscale Android package. The shortest route is to enable HTTPS Certificates in the tailnet DNS settings, install Tailscale on the Xiaomi and join the same private tailnet. Allow the TV to reach only the two intended Serve endpoints, keep backends bound to loopback and use separate HTTPS ports for the services. Verify trusted TLS plus a Range request from the TV, then run each source through Watchlist. No router forwarding, Funnel or global Android trust modification is required. If a custom domain and DNS-01 are already available, private DNS provides an alternative. See [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) and [HTTPS certificate setup](https://tailscale.com/docs/how-to/set-up-https-certificates).
+The current deployment path is optional home-LAN HTTPS under an owned domain, using a trusted ACME certificate. See [the current home LAN design](BETA112-NATIVE-CINEMA.md#optional-home-lan-https). Do not use any existing work or organization VPN.
 
 ## Regression details
 

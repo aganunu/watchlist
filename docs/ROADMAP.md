@@ -36,3 +36,7 @@ Next: preserve the reviewed native remote path while completing trusted-device r
 ## Beta 35 integration
 
 The home catalogue and source picker changes ship together with reproducible Windows and TV checks. Follow-up acceptance includes end-to-end media on physical TV, sending a specific episode with a compatible receiver contract, and hosted staging with the existing migrations.
+
+## Beta 112-120: Native Cinema and integrated engine
+
+Active P0-P2 scope, licensing gates, home-LAN HTTPS and evidence are tracked in [Beta 112 Native Cinema](BETA112-NATIVE-CINEMA.md). Home integrations are optional and independent of all VPNs.

@@ -12,13 +12,14 @@ import os
 import socket
 import socketserver
 import struct
-import subprocess
 import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from torrserver_process import TorrServerProcess
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path)
 parser.add_argument("clip", type=Path)
@@ -165,24 +166,16 @@ with tempfile.TemporaryDirectory(prefix='watchlist35-torrserver-') as tmp:
     (root/'seed.torrent').write_bytes(enc({b'announce':f'http://127.0.0.1:{tracker.server_port}/announce'.encode(),b'info':info}))
     db=root/'db';db.mkdir()
     (db/'settings.json').write_text(json.dumps({'BitTorr':{'CacheSize':64*1024*1024,'ReaderReadAHead':50,'PreloadCache':1,'ConnectionsLimit':10,'StoreSettingsInJson':True,'EnableBonjour':False,'EnableLPD':False,'DisableDHT':True,'DisablePEX':True,'DisableUPNP':True,'DisableUTP':True,'DisableUpload':True,'RetrackersMode':0,'TrackersListURL':f'http://127.0.0.1:{tracker.server_port}/trackers.txt','DefaultTrackers':'# local test'}}))
-    proxy={**os.environ,'HTTP_PROXY':'http://127.0.0.1:9','HTTPS_PROXY':'http://127.0.0.1:9','NO_PROXY':'127.0.0.1,localhost'}
-    with socket.socket() as test:
-        test.bind(('127.0.0.1',0));port=test.getsockname()[1]
-    with socket.socket() as test:
-        test.bind(('127.0.0.1',0));peer_port=test.getsockname()[1]
-    base=f'http://127.0.0.1:{port}'
-    def call(path,body=None,timeout=4,headers={}):
-        req=urllib.request.Request(base+path,data=json.dumps(body).encode() if body else None,headers={'Content-Type':'application/json',**headers})
-        return urllib.request.urlopen(req,timeout=timeout)
-    with (root/'server.log').open('wb') as log:
-        proc=subprocess.Popen([str(binary),'--ip','127.0.0.1','--port',str(port),'--torrentaddr',f'127.0.0.1:{peer_port}','--path',str(db)],env=proxy,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    with TorrServerProcess([binary],db) as service:
+        base=service.ensure_ready()
+        port,peer_port=service.port,service.peer_port
+        print('PASS supervised server',service.version,flush=True)
+        client=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        def call(path,body=None,timeout=4,headers={}):
+            req=urllib.request.Request(base+path,data=json.dumps(body).encode() if body else None,headers={'Content-Type':'application/json',**headers})
+            return client.open(req,timeout=timeout)
         stop=threading.Event()
         try:
-            for i in range(30):
-                try:
-                    with call('/echo',timeout=1) as r: print('PASS server',r.read().decode().strip(),flush=True)
-                    break
-                except (OSError,urllib.error.URLError):time.sleep(.4)
             with call('/torrents',{'action':'add','link':f'http://127.0.0.1:{tracker.server_port}/seed.torrent','save_to_db':True},timeout=12) as r:
                 added=json.load(r)
                 assert added.get('hash')==digest
@@ -228,8 +221,8 @@ with tempfile.TemporaryDirectory(prefix='watchlist35-torrserver-') as tmp:
                 time.sleep(args.hold_seconds)
         finally:
             stop.set()
-            proc.terminate();proc.wait(timeout=10)
+            service.stop()
             print('Observed',observed,flush=True)
-            lines=(root/'server.log').read_text(encoding='utf-8',errors='replace').splitlines()
+            lines=(db/'engine.log').read_text(encoding='utf-8',errors='replace').splitlines()
             print('LAN discovery disabled:',any('EnableBonjour\":false' in s for s in lines) and not any('Bonjour: advertising' in s for s in lines),flush=True)
 peer.shutdown();tracker.shutdown()
