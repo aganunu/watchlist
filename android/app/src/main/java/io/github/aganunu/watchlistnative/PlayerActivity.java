@@ -58,7 +58,7 @@ public final class PlayerActivity extends Activity {
     private boolean remoteActive, remoteBusy;
     private int remoteEpoch, remoteSeq, awaitingPlay, terminalSequence;
     private long playDeadline,retryAvailableAt;
-    private long rateLimitWaitUntil;
+    private long rateLimitWaitUntil,sleepDeadline;
     private int mediaGeneration;
     private JSONObject remoteReceipt;
 
@@ -70,6 +70,12 @@ public final class PlayerActivity extends Activity {
         checkpoint(false);
         writeJournal(false);
         long clock=android.os.SystemClock.elapsedRealtime();
+        if(NativePlaybackPolicy.sleepExpired(sleepDeadline,clock)){
+            sleepDeadline=0;
+            player.pause();
+            finishWithProgress();
+            return;
+        }
         if(rateLimitWaitUntil>clock&&!failed){
             status.setText("Источник ограничил запросы · повтор через "+((rateLimitWaitUntil-clock+999)/1000)+" с");
         }else if(!failed && player.getPlaybackState()==Player.STATE_BUFFERING){
@@ -368,6 +374,14 @@ public final class PlayerActivity extends Activity {
             labels.add("Аудиодорожка");
             actions.add(()->openAudioTracks(media));
         }
+        long remaining=Math.max(0,sleepDeadline-android.os.SystemClock.elapsedRealtime());
+        labels.add("Таймер сна: "+(remaining>0?(remaining+59_999)/60_000+" мин":"выкл."));
+        actions.add(()->new android.app.AlertDialog.Builder(this).setTitle("Таймер сна")
+            .setItems(new String[]{"Выключить","Через 15 минут","Через 30 минут","Через 60 минут"},(dialog,which)->{
+                if(player!=media)return;
+                int minutes=new int[]{0,15,30,60}[which];
+                sleepDeadline=NativePlaybackPolicy.sleepDeadline(android.os.SystemClock.elapsedRealtime(),minutes);
+            }).setNegativeButton("Назад",null).show());
         labels.add("Скорость воспроизведения");
         actions.add(()->{
             float[] speeds={.75f,1f,1.25f,1.5f,2f};

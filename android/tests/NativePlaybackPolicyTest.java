@@ -6,6 +6,11 @@ public final class NativePlaybackPolicyTest {
         for(int v:new int[]{480,720,1080,2160})check(NativePlaybackPolicy.qualityCap(v)==v,"supported quality cap "+v);
         for(int v:new int[]{-1,0,1,999,Integer.MAX_VALUE})check(NativePlaybackPolicy.maxHeight(v)==Integer.MAX_VALUE,"invalid or auto cap "+v);
         check(NativePlaybackPolicy.maxHeight(720)==720,"bounded preference");
+        long sleep=NativePlaybackPolicy.sleepDeadline(2000,15);
+        check(sleep==902000&&!NativePlaybackPolicy.sleepExpired(sleep,sleep-1),"sleep timer uses a monotonic deadline");
+        check(NativePlaybackPolicy.sleepExpired(sleep,sleep),"sleep expiry occurs exactly at deadline");
+        check(NativePlaybackPolicy.sleepDeadline(2000,0)==0&&!NativePlaybackPolicy.sleepExpired(0,2000),"sleep timer can be cancelled");
+        check(NativePlaybackPolicy.sleepDeadline(2000,1)==0,"unrecognised timer duration ignored");
         var b=new NativePlaybackPolicy.BufferMonitor();
         check(!b.observe(1000,34000,34000),"initial buffer starts timer");
         check(!b.observe(20999,34000,34000),"before stall threshold");

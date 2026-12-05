@@ -96,6 +96,14 @@ public final class NativePlaybackPolicy {
         }
     }
     /** A stall is a lack of observable advancement, not proof of network failure. */
+    public static long sleepDeadline(long now, int minutes) {
+        return now>=0 && (minutes==15 || minutes==30 || minutes==60) ? now+minutes*60_000L : 0;
+    }
+
+    public static boolean sleepExpired(long deadline, long now) {
+        return deadline>0 && now>=deadline;
+    }
+
     public static final class BufferMonitor {
         private boolean started;
         private long last,position,buffered;

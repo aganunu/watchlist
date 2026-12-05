@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta111-cinema-rc-2';
+const BUILD_MARKER = 'beta112-native-cinema-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -351,7 +351,7 @@ async function main() {
         await page.route('https://catalog-tech.example.test/sources?*',route=>route.fulfill({json:{version:1,
           target:{media:'movie',tmdbId:7},sources:[
             {url:'https://video.example.test/large.mp4',format:'mp4',label:'Reported HDR',technical:{width:3840,height:2160,hdr:'HDR10',sizeBytes:209715200,videoCodec:'HEVC'}},
-            {url:'https://video.example.test/small.mp4',format:'mp4',label:'Reported SDR',technical:{hdr:'SDR',sizeBytes:104857600}},
+            {url:'https://video.example.test/small.mp4',format:'mp4',label:'Reported SDR',technical:{width:1280,height:720,hdr:'SDR',sizeBytes:104857600}},
             {url:'https://video.example.test/unknown.mp4',format:'mp4',label:'HDR in label only'}
           ]}}));
         await page.evaluate(()=>{
@@ -368,6 +368,13 @@ async function main() {
         await page.locator('.b111-source-size').selectOption('known');
         assert.equal(await shown.count(),2);
         await page.locator('.b38-clear').click();
+        assert.equal(await shown.count(),3);
+        await page.locator('.b112-source-cap').selectOption('1080');
+        assert.equal(await shown.count(),1);
+        assert.match(await shown.first().innerText(),/Reported SDR/);
+        await page.locator('.b112-source-cap').selectOption('2160');
+        assert.equal(await shown.count(),2);
+        await page.locator('.b112-source-cap').selectOption('');
         assert.equal(await shown.count(),3);
         await page.locator('.b104-source-hdr').selectOption('hdr');
         const cards=page.locator('.b24-online-results button');
