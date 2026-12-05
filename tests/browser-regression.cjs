@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta109-cinema-platform-2';
+const BUILD_MARKER = 'beta110-unified-cinema-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -440,7 +440,7 @@ async function main() {
           assert.equal(await page.locator('#b23PreviewTitle').textContent(),'Fixture Movie');
           assert.match(await page.locator('#b23PreviewFacts').textContent(),/2026.*8.1/);
           assert.equal(await page.locator('#b23PreviewDesc').textContent(),'Описание фильма');
-          assert.match(await page.locator('#b23FocusPreview').evaluate(e=>e.style.getPropertyValue('--cinema-preview-backdrop')),/film-backdrop.jpg/);
+          await page.waitForFunction(()=>document.querySelector('#b23FocusPreview').style.getPropertyValue('--cinema-preview-backdrop').includes('film-backdrop.jpg'));
           assert.equal(await page.locator('#b23PreviewActions').isVisible(),false);
           await page.keyboard.press('ArrowUp');
           assert.equal(await page.evaluate(()=>document.activeElement.id),'b23PreviewOpen');
@@ -455,6 +455,41 @@ async function main() {
         }finally{await app.close()}
       });
     }
+
+    await run('Cinema backdrop skips intermediate focus and ignores stale image loads',async()=>{
+      const app=await openApp({autoSync:false}),{page}=app;
+      try{
+        const images=await page.evaluate(()=>{
+          const requests=[];
+          window.__fixtureBackdropRequests=requests;
+          window.Image=class {decode(){return new Promise(resolve=>requests.push({url:this.src,resolve}))}};
+          return requests.length;
+        });
+        assert.equal(images,0);
+        const select=url=>page.evaluate(value=>updateCinemaBackdrop(document.querySelector('#b23FocusPreview'),value),url);
+        const host=page.locator('#b23FocusPreview');
+        await host.waitFor();
+        const origin='https://image.tmdb.org/t/p/w1280/';
+        const first=origin+'first.jpg', skipped=origin+'skipped.jpg', final=origin+'final.jpg';
+        await page.route(origin+'*',route=>route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(ROOT,'icon-180.png'))}));
+        await select(first);
+        await page.waitForFunction(()=>window.__fixtureBackdropRequests.length===1);
+        await page.evaluate(([skip,last])=>{
+          const host=document.querySelector('#b23FocusPreview');
+          updateCinemaBackdrop(host,skip);updateCinemaBackdrop(host,last);
+        },[skipped,final]);
+        await page.waitForFunction(()=>window.__fixtureBackdropRequests.length===2);
+        assert.deepEqual(await page.evaluate(()=>window.__fixtureBackdropRequests.map(row=>row.url)),[first,final]);
+        assert.equal(await host.getAttribute('data-backdrop-ready'),null);
+        await page.evaluate(()=>window.__fixtureBackdropRequests[1].resolve());
+        const applied=()=>host.evaluate(node=>node.style.getPropertyValue('--cinema-preview-backdrop'));
+        assert.match(await applied(),/final.jpg/);
+        await page.evaluate(()=>window.__fixtureBackdropRequests[0].resolve());
+        assert.match(await applied(),/final.jpg/);
+        await select('');
+        assert.equal(await applied(),'');
+      }finally{await app.close()}
+    });
 
     await run('Discovery appends a deduplicated page and restores filters, cards and focus from detail',async()=>{
       const app=await openApp({autoSync:false}),{page}=app;

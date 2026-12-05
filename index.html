@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta109-cinema-platform-2">
-<title>Watchlist Beta 109</title>
+<meta name="watchlist-build" content="beta110-unified-cinema-1">
+<title>Watchlist Beta 110</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -300,6 +300,9 @@ html.tvx-frozen body>main,html.tvx-frozen body>.desktop-side,html.tvx-frozen bod
 /* Cinema Home. Artwork stays decorative and the same three controls handle all cards. */
 #b23FocusPreview{position:relative;isolation:isolate;overflow:hidden;grid-template-columns:minmax(0,1fr) clamp(106px,21%,174px);align-items:center;min-height:188px;margin-block:12px;padding:clamp(16px,3vw,34px);background:#121824;color:#f8fafc;border-color:#323b4d}
 #b23FocusPreview::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(13,19,30,.96) 6%,rgba(13,19,30,.89) 48%,rgba(13,19,30,.36)),var(--cinema-preview-backdrop,none) center 36%/cover}
+#b23FocusPreview::before{opacity:0;transition:opacity 180ms ease-out}
+#b23FocusPreview[data-backdrop-ready]::before{opacity:1}
+@media(prefers-reduced-motion:reduce){#b23FocusPreview::before{transition:none}}
 #b23FocusPreview .cinema-preview-copy{min-width:0;max-width:760px}
 #b23PreviewTitle{font-size:clamp(23px,3.8vw,52px);letter-spacing:-.025em}
 #b23PreviewFacts{margin:8px 0;color:#e3cda4;font-weight:650}
@@ -5378,7 +5381,7 @@ function openTorrentCatalogSettings(backFn){
 }
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
-  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 109 · Cinema & Providers</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
+  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 110 · Cinema & Providers</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
 }
 
 function addedItemFromTmdb(x){
@@ -9321,17 +9324,34 @@ function cinemaPreviewSelection(card){
     backdrop:enrichedDetailMedia(details||item).backdrop,posterStyle:poster,
     episode:target?.kind==='episode'?episodeCode(target.seasonNumber,target.episodeNumber):''};
 }
-let cinemaPreviewActive=null;
+let cinemaPreviewActive=null,cinemaBackdropUrl='',cinemaBackdropTimer=null;
+function updateCinemaBackdrop(host,url){
+  if(url===cinemaBackdropUrl)return;
+  cinemaBackdropUrl=url;
+  clearTimeout(cinemaBackdropTimer);
+  delete host.dataset.backdropReady;
+  host.style.removeProperty('--cinema-preview-backdrop');
+  if(!url)return;
+  cinemaBackdropTimer=setTimeout(()=>{
+    const image=new Image();
+    image.src=url;
+    image.decode().then(()=>{
+      if(cinemaBackdropUrl!==url||host.hidden)return;
+      host.style.setProperty('--cinema-preview-backdrop',`url("${url}")`);
+      host.dataset.backdropReady='';
+    }).catch(()=>{});
+  },90);
+}
 function b23CRefreshPreview(preferred){
   const host=$('#b23FocusPreview');if(!host||currentView!=='home')return;
   const layout=b23CLayout();b23CApplyLayout();
-  if(!layout.preview){cinemaPreviewActive=null;return;}
+  if(!layout.preview){cinemaPreviewActive=null;updateCinemaBackdrop(host,'');return;}
   const cards=b23CVisibleCards(),focused=document.activeElement?.closest?.('.media-card');
   const selected=[preferred,focused].filter(card=>cards.includes(card)).map(cinemaPreviewSelection).find(Boolean);
   const preview=selected||cards.map(cinemaPreviewSelection).find(value=>value?.key===host.dataset.previewKey)||
     cards.map(cinemaPreviewSelection).find(Boolean);
   cinemaPreviewActive=preview||null;host.hidden=!preview;
-  if(!preview){delete host.dataset.previewKey;host.style.removeProperty('--cinema-preview-backdrop');return;}
+  if(!preview){delete host.dataset.previewKey;updateCinemaBackdrop(host,'');return;}
   host.dataset.previewKey=preview.key;
   const item=preview.item,runtime=item&&b16Duration(item),personal=item&&b20Rating(item);
   const facts=[preview.media==='tv'?'Сериал':'Фильм',preview.episode,preview.year,
@@ -9347,8 +9367,7 @@ function b23CRefreshPreview(preferred){
   $('#b23PreviewActions').hidden=!item;
   const art=$('#b23PreviewArt'),poster=preview.poster? `url("${preview.poster}")`:preview.posterStyle||'';
   art.style.backgroundImage=layout.light?'':poster;art.hidden=layout.light||!poster;
-  if(preview.backdrop&&!layout.light)host.style.setProperty('--cinema-preview-backdrop',`url("${preview.backdrop}")`);
-  else host.style.removeProperty('--cinema-preview-backdrop');
+  updateCinemaBackdrop(host,layout.light?'':preview.backdrop||'');
 }
 function b23CSetupPreview(){
   const host=$('#b23FocusPreview'),home=$('#view-home');if(!host||!home)return;
@@ -9402,7 +9421,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta109-cinema-platform-2',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta110-unified-cinema-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>
