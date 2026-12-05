@@ -7,7 +7,11 @@
   const rail=document.querySelector('.desktop-side'), header=document.querySelector('.top'), tools=document.querySelector('.top-tools');
   if (!rail || !header || !tools || typeof tvDirectionalCandidate!=='function' || typeof tvCarouselNeighbor!=='function' || typeof isTvEditable!=='function') return 'unsupported TV layout';
   const root=document.documentElement;
-  root.classList.add('wl28-tv');const versionLabel=document.querySelector('.top .brand .title');if(versionLabel)versionLabel.textContent='Watchlist 109 · STAGING';
+  root.classList.add('wl28-tv');
+  const versionLabel=document.querySelector('.top .brand .title');
+  const build=document.querySelector('meta[name="watchlist-build"]')?.content;
+  const version=build?.match(/^beta([0-9]{2,3})-/)?.[1];
+  if(versionLabel)versionLabel.textContent=(version?'Watchlist '+version:'Watchlist')+' · STAGING';
   const style=document.createElement('style'); style.id='watchlist28-style';
   style.textContent=`
   html.wl28-tv{--wl28-rail:clamp(120px,13vw,190px);--wl28-head:58px;scroll-padding-top:calc(var(--wl28-head) + 10px);scroll-padding-bottom:16px;scroll-behavior:auto!important}

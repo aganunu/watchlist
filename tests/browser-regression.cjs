@@ -430,6 +430,7 @@ async function main() {
           },session(USERS.normal));
           const patch=fs.readFileSync(path.join(ROOT,'android/app/src/main/assets/beta28-tv-layout.js'),'utf8');
           assert.equal(await page.evaluate(patch),'installed');
+          assert.equal(await page.locator('.top .brand .title').textContent(),'Watchlist '+BUILD_MARKER.match(/^beta([0-9]+)-/)[1]+' '+String.fromCharCode(183)+' STAGING');
           const poster=page.locator('#b102-open-popularFilms-80201');
           await poster.waitFor();
           await page.locator('#b102-open-popularShows-80202').waitFor();

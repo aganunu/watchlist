@@ -40,6 +40,15 @@ public final class MainActivity extends Activity {
     private boolean handoff, tv;
     private boolean bundled;
     private final PosterLoader posters=new PosterLoader();
+    private String stagingAppTitle() {
+        try {
+            String version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+            return version==null?"Watchlist · STAGING":"Watchlist "+version+" · STAGING";
+        } catch (android.content.pm.PackageManager.NameNotFoundException error) {
+            return "Watchlist · STAGING";
+        }
+    }
+
     private static String webViewVersion() {
         if (android.os.Build.VERSION.SDK_INT < 26) return "не указана";
         android.content.pm.PackageInfo info = WebView.getCurrentWebViewPackage();
@@ -74,7 +83,7 @@ public final class MainActivity extends Activity {
         patch=basePatch==null||layoutPatch==null?null:(playbackAdapter==null?"":playbackAdapter+";\n")+basePatch+";\n"+layoutPatch;
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.rgb(16,21,26));
         LinearLayout top = new LinearLayout(this); top.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this); title.setText("Watchlist 109 · STAGING"); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
+        TextView title = new TextView(this); title.setText(stagingAppTitle()); title.setTextColor(Color.WHITE); title.setPadding(dp(12),0,dp(8),0);
         top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         sample = new Button(this);sample.setId(View.generateViewId()); sample.setText("Медиа / APK"); sample.setOnClickListener(v -> showTests()); top.addView(sample);
         reload = new Button(this);reload.setId(View.generateViewId()); reload.setText("Обновить страницу"); reload.setOnClickListener(v -> {if(bundled&&!"index.html".equals(StreamPolicy.bundledAsset(web.getUrl(),"GET")))web.loadUrl(home());else web.reload();}); top.addView(reload);
@@ -409,7 +418,7 @@ public final class MainActivity extends Activity {
             else if(w==3)confirmPlayback(TORRENT,"auto",false);
             else if(w==4)startActivity(new Intent(this,UpdateActivity.class));
             else if(w==6)web.reload();
-            else new AlertDialog.Builder(this).setTitle("Watchlist 109 Staging").setMessage("Android "+android.os.Build.VERSION.RELEASE+" · Android TV: "+(tv?"да":"нет")+"\nВеб-часть: "+(bundled&&"index.html".equals(StreamPolicy.bundledAsset(web.getUrl(),"GET"))?"встроенная Beta 109":"опубликованный staging (не Beta 109)")+"\n"+posters.diagnostic()+"\nAndroid System WebView: "+webViewVersion()+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
+            else new AlertDialog.Builder(this).setTitle(stagingAppTitle()).setMessage("Android "+android.os.Build.VERSION.RELEASE+" · Android TV: "+(tv?"да":"нет")+"\nВеб-часть: "+(bundled&&"index.html".equals(StreamPolicy.bundledAsset(web.getUrl(),"GET"))?"встроенная в APK":"опубликованный STAGING")+"\n"+posters.diagnostic()+"\nAndroid System WebView: "+webViewVersion()+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
         }).setNegativeButton("Назад",null).show();
     }
     private void confirmPlayback(String url,String format,boolean stopWebPlayer){
