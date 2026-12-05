@@ -28,3 +28,39 @@ Windows acceptance ran the official hash-verified MatriX.152 against two permitt
 | P1 | Native Media3 | Existing supported quality, audio/subtitles, scaling, speed and episode handoffs retained. Beta 112 adds the sleep timer. Next evaluate frame-rate matching, HDR/Dolby Vision, codecs and licences, accelerated seek, source thumbnails, intro/end markers, episode picker, PiP, external player and Android file/magnet intents. |
 | P2 | Cinema UI and Search | Keep one primary TV focus stop per item. Next evaluate voice, actor and plot search against TMDB capabilities, in-app trailers, recommendation refinements, compact catalogue/media details, long-OK actions and phone views. |
 | P2 | Other media | Evaluate separate opt-in licensed IPTV/M3U/XMLTV with guide/favorites/fallback and SMB/DLNA/WebDAV for personal media. No unlicensed source or implicit network discovery. |
+
+## Cloud development candidate
+
+The online picker refreshes from the current provider configuration when reopened
+with expired results. Refresh keeps keyboard focus and accepts one request at a
+time. Responses from an older lookup cannot replace the cache after a newer
+online or Torznab lookup, and a response from superseded provider settings cannot
+select a source. The picker continues to show partial results while providers
+respond independently.
+
+On Android, a short press retains the configured seek step. Holding a hardware
+rewind or fast-forward key, or Left/Right with the TV controls hidden, repeats a
+seek at most once per 400 ms and increases it to 2× and then 4×. The visible
+controller still receives D-pad navigation, and repeat seeks require seekable
+media with a known duration.
+
+### Build TorrServer for Android acceptance
+
+Use a separate checkout at [MatriX.152](https://github.com/YouROK/TorrServer/tree/cfefc6c99699471d96d781fe3a3e30f300fc56a5),
+Go 1.25.7 and the Linux x86-64 Android NDK r27 (27.0.12077973).
+The build uses the committed upstream Web UI assets and checks the Go module
+versions against the upstream module files. It packages neither the engine
+nor the source in the app.
+
+```bash
+GO_BIN=/path/to/go bash tools/build_torrserver_android.sh \
+  /path/to/TorrServer /path/to/android-ndk-r27 /path/to/new-output
+(cd /path/to/new-output && sha256sum -c SHA256SUMS)
+```
+
+The output contains ARMv7 and ARM64 executables, hashes, upstream tracked
+sources and the upstream licence. These are acceptance artifacts. Before APK
+distribution, verify reproducibility, prepare complete corresponding source
+and notices for the chosen distribution, then validate execution inside the app
+sandbox, authenticated private loopback access, child shutdown and restart,
+cache eviction, and resource usage on physical Android devices.

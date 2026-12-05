@@ -11,6 +11,11 @@ public final class NativePlaybackPolicyTest {
         check(NativePlaybackPolicy.sleepExpired(sleep,sleep),"sleep expiry occurs exactly at deadline");
         check(NativePlaybackPolicy.sleepDeadline(2000,0)==0&&!NativePlaybackPolicy.sleepExpired(0,2000),"sleep timer can be cancelled");
         check(NativePlaybackPolicy.sleepDeadline(2000,1)==0,"unrecognised timer duration ignored");
+        check(NativePlaybackPolicy.seekRepeatMultiplier(399,400)==0,"brief hold cannot repeat");
+        check(NativePlaybackPolicy.seekRepeatMultiplier(3000,399)==0,"repeat requests are throttled");
+        check(NativePlaybackPolicy.seekRepeatMultiplier(400,400)==1,"repeat starts at the configured step");
+        check(NativePlaybackPolicy.seekRepeatMultiplier(1200,400)==2,"hold accelerates after 1.2 seconds");
+        check(NativePlaybackPolicy.seekRepeatMultiplier(60000,400)==4,"hold acceleration is capped");
         var b=new NativePlaybackPolicy.BufferMonitor();
         check(!b.observe(1000,34000,34000),"initial buffer starts timer");
         check(!b.observe(20999,34000,34000),"before stall threshold");

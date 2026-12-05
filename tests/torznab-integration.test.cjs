@@ -21,3 +21,17 @@ test('health endpoint is explicit and capabilities do not imply playback',()=>{a
 test('partial Torznab responses are not cached; explicit refresh bypasses a healthy cache',async()=>{ctx.b25Owner=()=> 'retry-account';let calls=0,partial=true;ctx.fetch=async()=>{calls++;return new Response(JSON.stringify({version:1,entries:[pending],diagnostics:[{id:'one',status:'ok',count:1},...(partial?[{id:'two',status:'unavailable',count:0}]:[])]}),{headers:{'content-type':'application/json'}})};await ctx.b109TorrentCatalogue(url,{target});await ctx.b109TorrentCatalogue(url,{target});a.equal(calls,2);partial=false;await ctx.b109TorrentCatalogue(url,{target});await ctx.b109TorrentCatalogue(url,{target});a.equal(calls,3);await ctx.b109TorrentCatalogue(url,{target,fresh:true});a.equal(calls,4);});
 
 test('failed explicit refresh invalidates prior healthy torrent cache',async()=>{ctx.b25Owner=()=> 'retry-fail-account';let calls=0,partial=false;ctx.fetch=async()=>{calls++;return new Response(JSON.stringify({version:1,entries:[pending],diagnostics:[{id:'one',status:partial?'unavailable':'ok',count:1}]}),{headers:{'content-type':'application/json'}})};await ctx.b109TorrentCatalogue(url,{target});partial=true;await ctx.b109TorrentCatalogue(url,{target,fresh:true});await ctx.b109TorrentCatalogue(url,{target});a.equal(calls,3);});
+
+test('a late Torznab response cannot overwrite a newer catalogue',async()=>{
+  ctx.b25Owner=()=> 'race-account';
+  const response=title=>new Response(JSON.stringify({version:1,entries:[{...pending,title}]}),{headers:{'content-type':'application/json'}});
+  let finishOld;
+  ctx.fetch=()=>new Promise(resolve=>{finishOld=()=>resolve(response('Old fixture'))});
+  const pendingLookup=ctx.b109TorrentCatalogue(url,{target});
+  ctx.fetch=async()=>response('Fresh fixture');
+  await ctx.b109TorrentCatalogue(url,{target,fresh:true});
+  finishOld();
+  a.equal((await pendingLookup)[0].title,'Old fixture');
+  ctx.fetch=async()=>{a.fail('Expected the refreshed catalogue in cache')};
+  a.equal((await ctx.b109TorrentCatalogue(url,{target}))[0].title,'Fresh fixture');
+});

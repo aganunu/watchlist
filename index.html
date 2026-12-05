@@ -7377,6 +7377,7 @@ function b106LookupAll(endpoints,target,fetcher,signal,onProgress=null,{fresh=fa
     {load:(ep,t,f,s,options)=>b106Lookup(ep,t,f,s,{...options,fresh}),name:b106ProviderName,commons:commons&&b113CommonsEnabled(target)});
 }
 const b108OnlineCache=new Map();
+const b108OnlineRequests=new Map();
 let b108DetailSources=null;
 function b108CancelDetailSources(){
   b108DetailSources?.controller.abort();b108DetailSources=null;
@@ -7389,17 +7390,29 @@ function b108CachedOnline(target,endpoints){
   return cached?.expires>now&&cached.result.observed.every(row=>row.expiresAt==null||row.expiresAt>now+5000)?cached.result:null;
 }
 async function b108LookupOnline(endpoints,target,signal,onProgress=null,{prefetch=false,fresh=false}={}){
+  if(signal.aborted)throw new DOMException('Запрос отменён','AbortError');
   const key=b108OnlineKey(target,endpoints),cached=fresh?null:b108CachedOnline(target,endpoints);
   if(fresh||!prefetch)b108OnlineCache.delete(key);
-  if(cached&&!signal.aborted){onProgress?.(cached,cached.total);return cached}
-  const result=await b106LookupAll(endpoints,target,globalThis.fetch,signal,onProgress,{fresh,commons:true});
-  if(prefetch&&!signal.aborted&&key===b108OnlineKey(target,b24Endpoints())&&!result.failed){
-    if(b108OnlineCache.size>=12)b108OnlineCache.delete(b108OnlineCache.keys().next().value);
-    b108OnlineCache.set(key,{expires:Date.now()+15000,result});
+  if(cached){onProgress?.(cached,cached.total);return cached}
+  const request=Symbol();
+  b108OnlineRequests.set(key,request);
+  try{
+    const result=await b106LookupAll(endpoints,target,globalThis.fetch,signal,onProgress,{fresh,commons:true});
+    if(signal.aborted)throw new DOMException('Запрос отменён','AbortError');
+    const now=Date.now();
+    if(prefetch&&b108OnlineRequests.get(key)===request&&key===b108OnlineKey(target,b24Endpoints())&&!result.failed&&
+      result.observed.every(row=>row.expiresAt==null||row.expiresAt>now+5000)){
+      b108OnlineCache.delete(key);
+      if(b108OnlineCache.size>=12)b108OnlineCache.delete(b108OnlineCache.keys().next().value);
+      b108OnlineCache.set(key,{expires:now+15000,result});
+    }
+    return result;
+  }finally{
+    if(b108OnlineRequests.get(key)===request)b108OnlineRequests.delete(key);
   }
-  return result;
 }
 const b109TorrentCache=new Map();
+const b109TorrentRequests=new Map();
 function b110TorrentEndpoint(url,target){
   const u=new URL(B25Catalog.endpoint(url));
   if(!u.pathname.endsWith('/torznab/v1/catalog.json'))return url;
@@ -7412,12 +7425,21 @@ async function b109TorrentCatalogue(url,{signal,fresh=false,target}={}){
   if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
   if(!fresh&&cached?.until>Date.now())return cached.rows;
   if(fresh)b109TorrentCache.delete(key);
-  const rows=await B25Catalog.fetchCatalog(endpoint,{signal});
-  if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
-  if(url===b80CatalogSetting()&&owner===b25Owner()&&!(rows.diagnostics||[]).some(row=>['failed','partial'].includes(row.status))){
-    b109TorrentCache.delete(key);b109TorrentCache.set(key,{rows,until:Date.now()+30000});if(b109TorrentCache.size>8)b109TorrentCache.delete(b109TorrentCache.keys().next().value);
+  const request=Symbol();
+  b109TorrentRequests.set(key,request);
+  try{
+    const rows=await B25Catalog.fetchCatalog(endpoint,{signal});
+    if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
+    if(b109TorrentRequests.get(key)===request&&url===b80CatalogSetting()&&owner===b25Owner()&&
+      !(rows.diagnostics||[]).some(row=>['failed','partial'].includes(row.status))){
+      b109TorrentCache.delete(key);
+      b109TorrentCache.set(key,{rows,until:Date.now()+30000});
+      if(b109TorrentCache.size>8)b109TorrentCache.delete(b109TorrentCache.keys().next().value);
+    }
+    return rows;
+  }finally{
+    if(b109TorrentRequests.get(key)===request)b109TorrentRequests.delete(key);
   }
-  return rows;
 }
 function b108DetailProviderJobs(target,settings,signal,report,{fresh=false}={}){
   const {endpoints,home,profiles,torrCatalogue}=settings,key=playbackProgressKey(target);
@@ -7779,7 +7801,7 @@ function b45BindSourceHealth(){
 function b24MountOnline(target,pane,backFn,allowAuto){
   pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label class="b103-source-search">Поиск версии<input type="search" class="b103-source-query" placeholder="Например, 1080p или русский" autocomplete="off"></label><label>Профиль качества<select class="b112-source-cap"><option value="">Все варианты</option><option value="480">Экономия · до 480p</option><option value="720">До 720p</option><option value="1080">До 1080p</option><option value="2160">До 4K</option></select></label><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label><label>Формат<select class="b38-format"></select></label><label>Каталог<select class="b45-provider"></select></label><label>Порядок<select class="b35-online-order"><option value="preferred">По предпочтениям</option><option value="resolution">Выше разрешение</option><option value="smallest">Ниже разрешение</option><option value="size">Меньше файл</option></select></label><label>Размер файла<select class="b111-source-size"><option value="">Любой</option><option value="150">До 150 МиБ</option><option value="700">До 700 МиБ</option><option value="2048">До 2 ГиБ</option><option value="4096">До 4 ГиБ</option><option value="known">Размер известен</option></select></label><label>Динамический диапазон<select class="b104-source-hdr"><option value="">Любой</option><option value="hdr">Только с указанным HDR</option><option value="SDR">Только с указанным SDR</option></select></label></div><p class="b16-muted b38-summary" role="status" aria-live="polite"></p><button type="button" class="small-btn b38-clear" hidden>Сбросить фильтры</button> <button type="button" class="small-btn b39-forget" hidden>Забыть последний источник</button><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><ul class="b103-catalog-health" aria-label="Результаты по поставщикам" hidden></ul><button type="button" class="small-btn b24-online-refresh">Обновить источники</button> <button type="button" class="small-btn b115-open-check" hidden>Найти доступное качество</button> <button type="button" class="small-btn b117-open-cancel" hidden>Отменить проверку</button> <button type="button" class="small-btn b117-open-play" hidden>Смотреть проверенный вариант</button><p class="b115-open-status" role="status" hidden></p>';
   const q=s=>pane.querySelector(s),results=q('.b24-online-results'),status=q('.b24-online-status'),refresh=q('.b24-online-refresh');
-  const owner=organizerOwner();let generation=0,controller=null,started=false,allRows=[];
+  const owner=organizerOwner();let generation=0,controller=null,started=false,allRows=[],lookupKey=null,expiredRows=false;
   const preferenceKey='watchlist_online_filters_v1',record=b16Load(preferenceKey,{});
   const preferred=b38OnlinePrefs(record);let interacted=false;
   const openCheck=q('.b115-open-check'),openStatus=q('.b115-open-status'),openCancel=q('.b117-open-cancel'),openPlay=q('.b117-open-play');
@@ -7837,10 +7859,11 @@ function b24MountOnline(target,pane,backFn,allowAuto){
   };
   order.value=preferred.order;
   const persist=()=>b16Save(preferenceKey,preferred);
-  function cancel(){generation++;controller?.abort();controller=null;refresh.disabled=false;resetOpenProbe();}
+  function cancel(){generation++;controller?.abort();controller=null;refresh.removeAttribute('aria-disabled');resetOpenProbe();}
   function openSource(r,autoplay=false){
     if(!visible())return;
     if(!autoplay)interacted=true;
+    if(lookupKey!==b108OnlineKey(target,b24Endpoints())){status.textContent='Подключения изменились. Обновите источники.';return}
     if(!allRows.includes(r)){status.textContent='Список изменился. Выберите источник заново.';return}
     const safe=B24Online.row(r,r.provider);
     if(!safe){status.textContent='Срок ссылки истёк. Обновите источники.';return}
@@ -7916,25 +7939,29 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     if(preferences.endpoint&&row.providerEndpoint!==preferences.endpoint)return;
     if(allRows.includes(row))openSource(row,true);
   }
-  async function load({auto=false,fresh=false}={}){if(!visible())return;started=true;cancel();const request=generation;controller=new AbortController();const local=controller;const alive=()=>visible()&&generation===request&&!local.signal.aborted;const built=B24Online.openFilms(target);reportCatalogs();updateRows(built);
+  async function load({auto=false,fresh=false}={}){if(!visible())return;started=true;expiredRows=false;cancel();const request=generation;controller=new AbortController();const local=controller;const alive=()=>visible()&&generation===request&&!local.signal.aborted;const built=B24Online.openFilms(target),ep=b24Endpoints();lookupKey=b108OnlineKey(target,ep);reportCatalogs();updateRows(built);
     if(!B24Online.identity(target)){status.textContent='Для поиска нужна подтверждённая карточка TMDB.';controller=null;return}
-    const ep=b24Endpoints();if(!ep.length&&!b113CommonsEnabled(target)){status.textContent=built.length?'Найден открытый фильм. Наличие видео в сети проверяется при запуске.':'Для этой позиции нет встроенного источника. Подключите свой каталог или используйте другие вкладки.';controller=null;maybeAuto(built,auto);return}
-    const signature=JSON.stringify(ep);
-    const stillConfigured=()=>alive()&&signature===JSON.stringify(b24Endpoints());
-    refresh.disabled=true;status.textContent='Поиск онлайн-источников…';
-    try{const query=fresh?(callback=>b106LookupAll(ep,target,globalThis.fetch,local.signal,callback,{fresh:true,commons:true})):(callback=>b108LookupOnline(ep,target,local.signal,callback));
-    const result=await query((partial,settled)=>{
+    if(!ep.length&&!b113CommonsEnabled(target)){status.textContent=built.length?'Найден открытый фильм. Наличие видео в сети проверяется при запуске.':'Для этой позиции нет встроенного источника. Подключите свой каталог или используйте другие вкладки.';controller=null;maybeAuto(built,auto);return}
+    const signature=lookupKey;
+    const stillConfigured=()=>alive()&&signature===b108OnlineKey(target,b24Endpoints());
+    refresh.setAttribute('aria-disabled','true');status.textContent='Поиск онлайн-источников…';
+    try{const result=await b108LookupOnline(ep,target,local.signal,(partial,settled)=>{
       if(!stillConfigured())return;reportCatalogs(partial.reports);if(settled===partial.total)return;
       const some=B24Online.merge([...built,...partial.observed]);updateRows(some);status.textContent='Проверено каталогов: '+settled+' из '+partial.total+'. Найдено: '+some.length+'.';
-    });if(!stillConfigured()){if(alive())status.textContent='Подключения изменились. Обновите источники.';return}reportCatalogs(result.reports);const all=B24Online.merge([...built,...result.observed]);updateRows(all);status.textContent=all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.'+
+    },{fresh});if(!stillConfigured()){if(alive()){reportCatalogs();updateRows(built);status.textContent='Подключения изменились. Обновите источники.'}return}reportCatalogs(result.reports);const all=B24Online.merge([...built,...result.observed]);updateRows(all);status.textContent=all.length?'Найдено источников: '+all.length+'. Доступность проверяется при запуске.'+
       (result.failed?' Недоступно каталогов: '+result.failed+' из '+result.total+'. Показаны полученные варианты.':''):
       b100NoSourcesMessage(result.failed,result.total);maybeAuto(all,auto,result.failed)}
     catch(_){if(alive())status.textContent='Каталог не ответил или вернул неверные данные. Можно повторить поиск или выбрать другой источник.'}
-    finally{if(generation===request){refresh.disabled=false;controller=null}}
+    finally{if(generation===request){refresh.removeAttribute('aria-disabled');controller=null}}
   }
-  refresh.onclick=()=>load({fresh:true});
-  b37RegisterSourcePane(pane,()=>{if(!visible())return Infinity;const live=b37LiveRows(allRows);if(live.length!==allRows.length){updateRows(live);if(!controller)status.textContent=live.length?'Некоторые ссылки истекли. Доступных вариантов: '+live.length+'.':'Срок ссылок истёк. Обновите источники.'}return b37NextExpiry(live)});
-  return {show(auto=false){if(!started)load({auto});else restoreRemembered(allRows);b37ScheduleSourcePanes()},hide(){resetOpenProbe();if(controller){cancel();started=false}b37ScheduleSourcePanes()}};
+  refresh.onclick=()=>{if(!controller)load({fresh:true})};
+  b37RegisterSourcePane(pane,()=>{if(!visible())return Infinity;const live=b37LiveRows(allRows);if(live.length!==allRows.length){expiredRows=true;updateRows(live);if(!controller)status.textContent=live.length?'Некоторые ссылки истекли. Доступных вариантов: '+live.length+'.':'Срок ссылок истёк. Обновите источники.'}return b37NextExpiry(live)});
+  return {show(auto=false){
+    if(!started)load({auto});
+    else if(expiredRows||allRows.length!==b37LiveRows(allRows).length||lookupKey!==b108OnlineKey(target,b24Endpoints()))load({fresh:true});
+    else restoreRemembered(allRows);
+    b37ScheduleSourcePanes();
+  },hide(){resetOpenProbe();if(controller){cancel();started=false}b37ScheduleSourcePanes()}};
 }
 
 

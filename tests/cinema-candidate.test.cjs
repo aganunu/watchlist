@@ -40,7 +40,7 @@ test('aborted refresh cannot populate the result cache',async()=>{
   const {ctx,calls}=fixture(),controller=new AbortController();controller.abort();
   await assert.rejects(ctx.b108LookupOnline([endpoint],movie,controller.signal,null,{prefetch:true,fresh:true}),{name:'AbortError'});
   const result=await ctx.b108LookupOnline([endpoint],movie,new AbortController().signal,null,{prefetch:true});
-  assert.equal(result.rows.length,1);assert.equal(calls.length,2);
+  assert.equal(result.rows.length,1);assert.equal(calls.length,1);
 });
 test('fresh option is propagated to both online and torrent jobs; partial providers are not healthy',async()=>{
   let calls=[];
@@ -52,4 +52,19 @@ test('fresh option is propagated to both online and torrent jobs; partial provid
   const jobs=ctx.b108DetailProviderJobs(movie,{endpoints:[endpoint],home:'',profiles:{},torrCatalogue:'https://catalog.example/list.json'},new AbortController().signal,()=>{},{fresh:true});
   const result=await Promise.all(jobs.map(x=>x.run()));
   assert.deepEqual(calls,[['online',true],['torrent',true]]);assert.equal(result[1].failed,true);
+});
+
+test('a late detail prefetch cannot repopulate the cache after a chooser refresh',async()=>{
+  const {ctx}=fixture(),signal=new AbortController().signal;
+  let finishOld;
+  const old=ctx.b106LookupAll;
+  ctx.b106LookupAll=(...args)=>new Promise(resolve=>{finishOld=()=>resolve(old(...args))});
+  const pending=ctx.b108LookupOnline([endpoint],movie,signal,null,{prefetch:true});
+  ctx.b106LookupAll=old;
+  const refreshed=await ctx.b108LookupOnline([endpoint],movie,signal,null,{fresh:true});
+  finishOld();
+  const stale=await pending;
+  const next=await ctx.b108LookupOnline([endpoint],movie,signal);
+  assert.notEqual(stale.rows[0].url,refreshed.rows[0].url);
+  assert.notEqual(next.rows[0].url,stale.rows[0].url);
 });

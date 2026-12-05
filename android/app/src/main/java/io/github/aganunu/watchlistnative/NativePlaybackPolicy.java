@@ -95,7 +95,13 @@ public final class NativePlaybackPolicy {
             default:return "Запрос видео прерван. Проверьте сеть или выберите другой источник.";
         }
     }
-    /** A stall is a lack of observable advancement, not proof of network failure. */
+    /** Apply at most one repeated seek every 400 ms and cap acceleration at 4×. */
+    public static int seekRepeatMultiplier(long heldMs,long sinceLastSeekMs) {
+        if(heldMs<400||sinceLastSeekMs<400)return 0;
+        if(heldMs>=2400)return 4;
+        return heldMs>=1200?2:1;
+    }
+
     public static long sleepDeadline(long now, int minutes) {
         return now>=0 && (minutes==15 || minutes==30 || minutes==60) ? now+minutes*60_000L : 0;
     }
@@ -104,6 +110,7 @@ public final class NativePlaybackPolicy {
         return deadline>0 && now>=deadline;
     }
 
+    /** A stall is a lack of observable advancement, not proof of network failure. */
     public static final class BufferMonitor {
         private boolean started;
         private long last,position,buffered;

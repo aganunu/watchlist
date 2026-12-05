@@ -45,7 +45,7 @@ public final class PlayerActivity extends Activity {
     private boolean hasPrevious,hasNext,autoNext,returning;
     private LinearLayout top;
     private boolean controllerVisible;
-    private final java.util.Set<Integer> consumedTransportKeys=new java.util.HashSet<>();
+    private final java.util.Map<Integer,Long> consumedTransportKeys=new java.util.HashMap<>();
     private String stream, format;
     private boolean builtIn, tv;
     private long position, lastDuration;
@@ -275,19 +275,37 @@ public final class PlayerActivity extends Activity {
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
         int key=event.getKeyCode();
-        if(event.getAction()==KeyEvent.ACTION_UP&&consumedTransportKeys.remove(key))return true;
+        if(event.getAction()==KeyEvent.ACTION_UP&&consumedTransportKeys.remove(key)!=null)return true;
         if(event.getAction()!=KeyEvent.ACTION_DOWN||player==null||failed||returning)return super.dispatchKeyEvent(event);
-        if(consumedTransportKeys.contains(key))return true;
         boolean hiddenDpad=tv&&!controllerVisible;
         int command=key==KeyEvent.KEYCODE_MEDIA_REWIND||hiddenDpad&&key==KeyEvent.KEYCODE_DPAD_LEFT?
             Player.COMMAND_SEEK_BACK:key==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD||hiddenDpad&&key==KeyEvent.KEYCODE_DPAD_RIGHT?
             Player.COMMAND_SEEK_FORWARD:hiddenDpad&&(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER)?
             Player.COMMAND_PLAY_PAUSE:Player.COMMAND_INVALID;
-        if(!player.isCommandAvailable(command))return super.dispatchKeyEvent(event);
-        consumedTransportKeys.add(key);
-        if(command==Player.COMMAND_SEEK_BACK)player.seekBack();
-        else if(command==Player.COMMAND_SEEK_FORWARD)player.seekForward();
-        else{player.setPlayWhenReady(!player.getPlayWhenReady());view.showController();}
+        Long last=consumedTransportKeys.get(key);
+        long now=event.getEventTime();
+        if(event.getRepeatCount()==0){
+            consumedTransportKeys.remove(key);
+            if(!player.isCommandAvailable(command))return super.dispatchKeyEvent(event);
+            consumedTransportKeys.put(key,now);
+            if(command==Player.COMMAND_SEEK_BACK)player.seekBack();
+            else if(command==Player.COMMAND_SEEK_FORWARD)player.seekForward();
+            else{player.setPlayWhenReady(!player.getPlayWhenReady());view.showController();}
+            return true;
+        }
+        if(last==null)return super.dispatchKeyEvent(event);
+        boolean back=command==Player.COMMAND_SEEK_BACK;
+        if((back||command==Player.COMMAND_SEEK_FORWARD)&&player.isCommandAvailable(command)&&
+                player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)&&player.getDuration()>0){
+            long multiplier=NativePlaybackPolicy.seekRepeatMultiplier(now-event.getDownTime(),now-last);
+            if(multiplier>0){
+                consumedTransportKeys.put(key,now);
+                long step=multiplier*(back?player.getSeekBackIncrement():player.getSeekForwardIncrement());
+                long at=player.getCurrentPosition();
+                long requested=Math.max(0,Math.min(player.getDuration(),at+(back?-step:step)));
+                if(requested!=at)player.seekTo(requested);
+            }
+        }
         return true;
     }
     private android.content.SharedPreferences playbackSettings(){return getSharedPreferences("native_player_preferences",MODE_PRIVATE);}
@@ -644,7 +662,7 @@ public final class PlayerActivity extends Activity {
     @Override public void onBackPressed(){finishWithProgress();}
     @Override protected void onStart(){super.onStart();initialize();}
     @Override protected void onResume(){super.onResume();remoteActive=true;}
-    @Override protected void onPause(){remoteActive=false;remoteBusy=false;remoteEpoch++;awaitingPlay=0;remoteReceipt=null;checkpoint(false);writeJournal(true);super.onPause();}
+    @Override protected void onPause(){consumedTransportKeys.clear();remoteActive=false;remoteBusy=false;remoteEpoch++;awaitingPlay=0;remoteReceipt=null;checkpoint(false);writeJournal(true);super.onPause();}
     @Override protected void onStop(){release();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);checkpoint(false);out.putLong("position",position);out.putBoolean("playWhenReady",player==null?playWhenReady:player.getPlayWhenReady());out.putBoolean("ready",ready);out.putBoolean("ended",ended);out.putLong("duration",lastDuration);out.putBoolean("deliberate",deliberate);out.putBoolean("journaled",journaled);}
     @Override protected void onDestroy(){release();super.onDestroy();}
