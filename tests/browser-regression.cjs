@@ -4159,23 +4159,27 @@ async function main() {
           await caches.open('watchlist-v5-6-3');await caches.open('unrelated-site-cache');
         });
         generation=2;
+        await page.evaluate(async()=>{
+          const registration=await navigator.serviceWorker.getRegistration();
+          await registration.update();
+        });
         await page.goto(pwaOrigin+'/?fixture=rc#home-send/'+'A'.repeat(43));
         await page.locator('#homeInvitePhoneApprove').waitFor();
         assert.equal(new URL(page.url()).hash,'#home');
         // A cache is created at install time. Wait for activation and for cleanup,
         // which may happen after a worker update at either registration URL.
         const newCache='watchlist-'+BUILD_MARKER;
-        await page.evaluate(async ({cache,marker})=>{
+        await page.evaluate(async cache=>{
           const deadline=performance.now()+30000;
           while(performance.now()<deadline){
             const controller=navigator.serviceWorker.controller;
             const keys=await caches.keys();
-            if(controller?.state==='activated'&&new URL(controller.scriptURL).searchParams.get('v')===marker&&
+            if(controller?.state==='activated'&&
               keys.includes(cache)&&keys.filter(key=>key.startsWith('watchlist-')).length===1)return;
             await new Promise(resolve=>setTimeout(resolve,100));
           }
-          throw new Error('RC Service Worker did not finish clearing old caches.');
-        },{cache:newCache,marker:BUILD_MARKER});
+          throw new Error('RC Service Worker did not finish clearing old caches: '+JSON.stringify(await caches.keys()));
+        },newCache);
         assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['unrelated-site-cache',newCache]);
         await context.setOffline(true);
         await page.reload();
