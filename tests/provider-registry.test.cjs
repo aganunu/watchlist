@@ -53,7 +53,8 @@ test('verifies ES256 and exact episode identity using existing catalogue index',
   assert.equal(f.invalidations(),1);
   assert.equal(f.eval("B24Online.openFilms({kind:'episode',mediaType:'tv',tmdbId:123,seasonNumber:2,episodeNumber:2}).length"),1);
   assert.equal(f.eval("B24Online.openFilms({kind:'episode',mediaType:'tv',tmdbId:123,seasonNumber:2,episodeNumber:3}).length"),0);
-  assert.equal(f.eval('b120ManagedFilms().length'),7);
+  assert.equal(f.eval('b120ManagedFilms().length'),10);
+  assert.ok(f.eval('b120ManagedFilms().some(film=>film.id===253777)'));
 });
 
 test('rejects older, corrupt, expired and unlicensed updates while retaining the last authenticated revision',async()=>{
@@ -72,7 +73,7 @@ test('rejects older, corrupt, expired and unlicensed updates while retaining the
   const f=fixture({initial:expired,network:signRegistry(8)});
   await f.eval('b120ProviderRefresh()');
   assert.equal(f.eval('b120Registry'),null);
-  assert.equal(f.eval('b120ManagedFilms().length'),7);
+  assert.equal(f.eval('b120ManagedFilms().length'),10);
   assert.equal(f.stored(),expired);
 });
 
@@ -82,7 +83,18 @@ test('rolls content back only as a later signed revision',async()=>{
   assert.equal(f.eval('b120Registry.revision'),9);
   assert.equal(f.eval('b120Registry.entries.size'),0);
   assert.equal(f.eval('b120Registry.commons'),true);
-  assert.equal(f.eval('b120ManagedFilms().length'),7);
+  assert.equal(f.eval('b120ManagedFilms().length'),10);
+});
+
+test('stores bounded skip marks only with the verified exact rendition',async()=>{
+  const marks={intro:{startMs:15000,endMs:65000},credits:{startMs:200000,endMs:1000000}};
+  const f=fixture({network:signRegistry(2,{providers:[{id:'open-episodes',name:'Open episodes',items:[{
+    ...licensed,sources:[{...licensed.sources[0],segments:marks}]
+  }]}]})});
+  await f.eval('b120ProviderRefresh()');
+  const found=f.eval("b120SignedRows({media:'tv',tmdbId:123,season:2,episode:2},'open-episodes')[0]?.segments");
+  assert.deepEqual(JSON.parse(JSON.stringify(found)),{intro:marks.intro});
+  assert.equal(f.eval("b120SignedRows({media:'tv',tmdbId:123,season:2,episode:3},'open-episodes').length"),0);
 });
 
 test('device ranking keeps unknown sources and adapts to decoder, language and data saving',()=>{

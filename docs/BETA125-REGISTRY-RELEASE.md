@@ -29,3 +29,15 @@ node tools/prepare-provider-release.cjs staging-public.json payload-v2.json stag
 - [The Daily Dweebs](https://commons.wikimedia.org/wiki/File:The_Daily_Dweebs_-_Blender_Open_Movie-full_movie.webm)
 - [Coffee Run](https://commons.wikimedia.org/wiki/File:Coffee_Run_-_Blender_Open_Movie-full_movie.webm)
 - [Wing It!](https://commons.wikimedia.org/wiki/File:WING_IT%21_-_Blender_Open_Movie-full_movie.webm)
+
+## Beta 140 — пробный выпуск в локальный каталог
+
+Выполните `prepare-provider-release.cjs` и `install-provider-release.cjs` с временной локальной папкой вместо веб-каталога. Сверьте SHA‑256 публикуемого `registry.json` с `release.json`. Подпишите следующий выпуск и повторите установку с тем же публичным конфигом. При повреждении активной копии на хосте установщик сверяет последний подписанный архив и восстанавливает его из идентичного выпуска либо принимает следующий подписанный выпуск. Более старая версия отклоняется. Проверки подписи, канала, архива и восстановления выполняет `node --test tests/provider-registry.test.cjs` на временных файлах.
+
+Для источника с подтверждёнными редактором временами можно добавить `"segments":{"intro":{"startMs":15000,"endMs":65000},"credits":{"startMs":1230000,"endMs":1320000}}`. Времена привязаны к точной версии файла. Android показывает пункт в меню «Видео» только внутри диапазона, допускающего перемотку. Конец титров должен попадать в последние 15 секунд файла. Пустые и недопустимые метки пропускаются. Для первого физического теста подготовьте подписанный пример с известными временными отметками.
+
+Добавлены WebM-версии 480p. Для каждого файла получен HTTP 206 и проверена сигнатура контейнера.
+
+- [Caminandes: Llama Drama, CC BY 3.0](https://commons.wikimedia.org/wiki/File:Caminandes-_Llama_Drama_-_Short_Movie.ogv)
+- [Sprite Fright, CC BY 4.0](https://commons.wikimedia.org/wiki/File:Sprite_Fright_-_Blender_Open_Movie-full_movie.webm)
+- [Charge, CC BY 4.0](https://commons.wikimedia.org/wiki/File:Charge_-_Blender_Open_Movie-full_movie.webm)

@@ -18,7 +18,8 @@ function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
 
 $bundlePath = (Resolve-Path -LiteralPath $Bundle).Path
 if ((Get-FileHash -LiteralPath $bundlePath -Algorithm SHA256).Hash -ne $Sha256) { throw 'Bundle SHA-256 mismatch.' }
-$repo = (Resolve-Path -LiteralPath $HomeRepo).Path
+$repo = Invoke-Checked git @('-C', (Resolve-Path -LiteralPath $HomeRepo).Path, 'rev-parse', '--show-toplevel')
+$repo = [IO.Path]::GetFullPath($repo)
 $head = Invoke-Checked git @('-C', $repo, 'rev-parse', 'HEAD')
 Invoke-Checked git @('-C', $repo, 'bundle', 'verify', $bundlePath)
 $source = 'refs/heads/codex/beta112-120-native-cinema'
@@ -33,9 +34,16 @@ if (Test-Path -LiteralPath $ReportDirectory) { throw 'Choose a new report direct
 $null = New-Item -ItemType Directory -Path $ReportDirectory
 $integration = Join-Path $ReportDirectory 'integration.txt'
 @("Home HEAD $head", "Imported HEAD $candidate", "Bundle SHA-256 $Sha256", 'Home status:') | Set-Content -Encoding UTF8 $integration
-Invoke-Checked git @('-C', $repo, 'status', '--short', '--branch') | Add-Content -Encoding UTF8 $integration
+Invoke-Checked git @('--no-optional-locks', '-C', $repo, 'status', '--short', '--branch') | Add-Content -Encoding UTF8 $integration
 Invoke-Checked git @('-C', $repo, 'log', '--left-right', '--oneline', "$head...$candidate") | Add-Content -Encoding UTF8 $integration
-# Evaluate committed history only. Preserve staged, unstaged and untracked changes in the home tree.
+$base = Invoke-Checked git @('-C', $repo, 'merge-base', $head, $candidate)
+$incoming = @(Invoke-Checked git @('-C', $repo, 'diff', '--name-only', $base, $candidate))
+$local = @(Invoke-Checked git @('-C', $repo, 'diff', '--name-only', 'HEAD')) +
+    @(Invoke-Checked git @('-C', $repo, 'ls-files', '--others', '--exclude-standard'))
+$overlap = @($local | Where-Object { $incoming -contains $_ } | Sort-Object -Unique)
+@('Uncommitted paths overlapping incoming changes:', $overlap) | Add-Content -Encoding UTF8 $integration
+if ($overlap.Count) { Write-Warning "Local uncommitted changes overlap incoming paths. See $integration." }
+# Test committed history while preserving staged, unstaged and untracked changes.
 & git -C $repo merge-tree --write-tree $head $candidate | Add-Content -Encoding UTF8 $integration
 $mergeResult = $LASTEXITCODE
 if ($mergeResult -gt 1) { throw "Git merge preview failed. See $integration. Git 2.38+ is required." }
