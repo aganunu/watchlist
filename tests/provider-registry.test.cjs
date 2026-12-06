@@ -100,3 +100,36 @@ test('device ranking keeps unknown sources and adapts to decoder, language and d
   assert.equal(rank(rows,{connection:{saveData:true,downlink:1.4},device})[0].label,'economical');
   assert.equal(rank(rows,{connection:{downlink:30},device:{hdr:true,heights:{hevc:2160}}})[0].label,'4K HDR');
 });
+
+test('signed refresh is scoped to the same provider and episode and excludes bundled URLs',async()=>{
+  const f=fixture({network:signRegistry(2)});
+  await f.eval('b120ProviderRefresh()');
+  assert.equal(f.eval("b120SignedRows({media:'tv',tmdbId:123,season:2,episode:2},'open-episodes').length"),1);
+  assert.equal(f.eval("b120SignedRows({media:'tv',tmdbId:123,season:2,episode:3},'open-episodes').length"),0);
+  assert.equal(f.eval("b120SignedRows({media:'tv',tmdbId:123,season:2,episode:2},'other-provider').length"),0);
+  assert.equal(f.eval("B24Online.openFilms({kind:'movie',mediaType:'movie',tmdbId:9761})[0].managedProvider"),undefined);
+});
+
+test('native shell embeds only endpoint and public key with a distinct staging cache namespace',t=>{
+  const os=require('node:os'),path=require('node:path');
+  const {buildStaging}=require('../tools/build_staging.cjs');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'watchlist-registry-'));
+  const configPath=path.join(temp,'config.json');
+  const existing=process.env.WATCHLIST_PROVIDER_REGISTRY_CONFIG;
+  t.after(()=>{
+    if(existing===undefined)delete process.env.WATCHLIST_PROVIDER_REGISTRY_CONFIG;
+    else process.env.WATCHLIST_PROVIDER_REGISTRY_CONFIG=existing;
+    fs.rmSync(temp,{recursive:true,force:true});
+  });
+  fs.writeFileSync(configPath,JSON.stringify(config));
+  process.env.WATCHLIST_PROVIDER_REGISTRY_CONFIG=configPath;
+  buildStaging(path.join(temp,'output'),'sb_publishable_local_fixture','',{native:true});
+  const shell=fs.readFileSync(path.join(temp,'output','index.html'),'utf8');
+  const rule=JSON.parse(shell.match(/id="watchlist-provider-registry">([^<]+)<\/script>/)[1]);
+  assert.equal(rule.url,config.url);
+  assert.equal(rule.publicKey.x,config.publicKey.x);
+  assert.equal(rule.publicKey.d,undefined);
+  assert.match(shell,/'watchlist_staging_b120_registry'/);
+  fs.writeFileSync(configPath,JSON.stringify({...config,publicKey:key.privateKey.export({format:'jwk'})}));
+  assert.throws(()=>buildStaging(path.join(temp,'invalid'),'sb_publishable_local_fixture','',{native:true}),/public key/);
+});

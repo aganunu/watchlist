@@ -3586,7 +3586,10 @@ const playbackSourceResolvers=new Map([
   ['torrserver',async(ref,target)=>b25Resolve(ref,target)],
   ['online-provider',async(ref,target)=>{
     if(ref.targetKey!==playbackProgressKey(target))throw new PlaybackSourceUnavailable('Источник относится к другой позиции.');
-    const safe=B24Online.row(ref,ref.provider);if(!safe)throw new PlaybackSourceUnavailable('Ссылка недоступна или срок действия истёк. Обновите онлайн-источники.');
+    const current=ref.managedProvider?b120SignedRows(B24Online.identity(target),ref.managedProvider).find(row=>
+      row.url===ref.url&&row.format===ref.format&&row.quality===ref.quality&&row.audio===ref.audio):ref;
+    const safe=B24Online.row(current,ref.provider);
+    if(!safe)throw new PlaybackSourceUnavailable('Ссылка недоступна или срок действия истёк. Обновите онлайн-источники.');
     const resolved=await playbackSourceResolvers.get('user-url')(safe);
     return safe.seekPreview?{...resolved,seekPreview:safe.seekPreview}:resolved;
   }],
@@ -4139,7 +4142,9 @@ function handlePlayerBackendError(request,error){
   }
   destroyActivePlayerMedia();renderPlayerFailure(error);
 }
-function refreshableOnlineSource(ref){return ref?.kind==='online-provider'&&!!ref.providerEndpoint&&b24Endpoints().includes(ref.providerEndpoint)}
+function refreshableOnlineSource(ref){
+  return ref?.kind==='online-provider'&&!!(ref.managedProvider||ref.providerEndpoint&&b24Endpoints().includes(ref.providerEndpoint));
+}
 async function refreshFailedOnlineSource(status){
   const ref=activePlaybackSourceRef,target=activePlaybackTarget,attempt=playerAttempt,revision=playerRequestToken,owner=organizerOwner();
   if(!target||!refreshableOnlineSource(ref)||playerSourceRefresh)return;
@@ -4150,7 +4155,11 @@ async function refreshFailedOnlineSource(status){
   const refresh=$('#playerRefreshSource');
   if(refresh)refresh.disabled=true;
   try{
-    const rows=await b106Lookup(ref.providerEndpoint,target,globalThis.fetch,request.signal,{keepExpired:true,fresh:true});
+    let rows;
+    if(ref.managedProvider){
+      await b120ProviderRefresh({fresh:true});
+      rows=b120SignedRows(B24Online.identity(target),ref.managedProvider);
+    }else rows=await b106Lookup(ref.providerEndpoint,target,globalThis.fetch,request.signal,{keepExpired:true,fresh:true});
     if(!active())return;
     const updated=B24Online.replacement(rows,ref);
     if(!updated){status.textContent='Прежняя версия недоступна или неоднозначна. Выберите источник заново.';return}
@@ -7453,7 +7462,7 @@ const B120Registry=(()=>{
       const licenses=new Map(licensed.map(item=>[item.target.tmdbId,item.license]));
       for(const [key,item] of parsed){
         if(!item.sources.length)throw Error('No valid managed rendition');
-        entries.set(key,[...entries.get(key)||[],...item.sources]);
+        entries.set(key,[...entries.get(key)||[],...item.sources.map(source=>({...source,managedProvider:id}))]);
         if(item.target.media==='movie'&&!films.has(item.target.tmdbId)){
           films.set(item.target.tmdbId,{id:item.target.tmdbId,title:item.title,original_title:item.originalTitle||item.title,
             year:item.year,aliases:[],description:'Открытый фильм · '+name,license:licenses.get(item.target.tmdbId)});
@@ -7485,7 +7494,12 @@ function b120ManagedCatalogue(){
 }
 function b120ManagedRows(identity){
   const key=JSON.stringify(identity),active=b120ManagedCatalogue();
-  return [...active.entries.get(key)||[],...(active===b120EmbeddedCatalogue?[]:b120EmbeddedCatalogue.entries.get(key)||[])];
+  const builtIn=(b120EmbeddedCatalogue.entries.get(key)||[]).map(({managedProvider,...row})=>row);
+  return active===b120EmbeddedCatalogue?builtIn:[...active.entries.get(key)||[],...builtIn];
+}
+function b120SignedRows(identity,provider){
+  if(!identity||!(b120Registry?.expiresAt>Date.now()))return [];
+  return (b120Registry.entries.get(JSON.stringify(identity))||[]).filter(row=>row.managedProvider===provider);
 }
 function b120ManagedFilms(){
   const active=b120ManagedCatalogue();
@@ -7507,10 +7521,10 @@ function b120ActivateRegistry(value){
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible')b120ProviderRefresh();
 });
-function b120ProviderRefresh(){
+function b120ProviderRefresh({fresh=false}={}){
   if(b120RegistryJob)return b120RegistryJob;
   const config=document.getElementById('watchlist-provider-registry');
-  if(!config||Date.now()-b120LastRegistryCheck<30*60000)return Promise.resolve();
+  if(!config||Date.now()-b120LastRegistryCheck<(fresh?10000:30*60000))return Promise.resolve();
   b120LastRegistryCheck=Date.now();
   b120RegistryJob=(async()=>{
     const {url,publicKey}=JSON.parse(config.textContent);
@@ -8065,7 +8079,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     if(!allRows.includes(r)){status.textContent='Список изменился. Выберите источник заново.';return}
     const safe=B24Online.row(r,r.provider);
     if(!safe){status.textContent='Срок ссылки истёк. Обновите источники.';return}
-    choosePlaybackPosition(target,{kind:'online-provider',targetKey:playbackProgressKey(target),...safe,providerEndpoint:r.providerEndpoint},backFn,{autoplay});
+    choosePlaybackPosition(target,{kind:'online-provider',targetKey:playbackProgressKey(target),...safe,providerEndpoint:r.providerEndpoint,managedProvider:r.managedProvider},backFn,{autoplay});
   }
   function render(rows){
     const focus=keys.get(document.activeElement),last=b34SuccessfulOnline.get(memoryKey)||rememberedPersistent,provider=b34ProviderPrefs().endpoint;

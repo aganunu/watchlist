@@ -1921,7 +1921,7 @@ async function main() {
       try{
         const attrs=await app.page.evaluate(async()=>{
           let offer,complete;
-          window.watchlistNativeOffer=(value,callback)=>{offer=value;complete=callback;return true};
+          window.watchlistNativeOffer=(value,callback)=>{offer=value;complete=callback;window.fixtureNativeEpisodes=callback;return true};
           await startPlayer(window.fixtureEpisode,{kind:'user-url',url:'https://media.example.test/series.mp4',format:'mp4'});
           await complete({episodeAction:'next',ready:true,positionMs:43000,durationMs:120000});
           return {next:offer.next,previous:offer.previous,label:document.querySelector('#playbackSetupTarget')?.textContent};
@@ -1929,6 +1929,13 @@ async function main() {
         assert.equal(attrs.next,true);
         assert.equal(attrs.previous,false);
         assert.match(attrs.label,/S01E03/);
+        await app.page.evaluate(async()=>{
+          await startPlayer(window.fixtureEpisode,{kind:'user-url',url:'https://media.example.test/series.mp4',format:'mp4'});
+          await window.fixtureNativeEpisodes({episodeAction:'episodes',ready:true,positionMs:46000,durationMs:120000});
+        });
+        await app.page.locator('#playerEpisodeList [aria-current="true"]').waitFor();
+        assert.equal(await app.page.locator('#playerEpisodeList [aria-current="true"]').getAttribute('data-episode'),String(await app.page.evaluate(()=>fixtureEpisode.episodeNumber)));
+        assert.equal(await app.page.evaluate(()=>playbackProgressForTarget(fixtureEpisode).currentTime),46);
       }finally{await app.close()}
     });
 

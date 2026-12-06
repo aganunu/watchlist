@@ -18,7 +18,7 @@ const STORAGE_KEYS=new Set([
   'watchlist_native_reset_v1','watchlist_search_keyboard','watchlist_theme','watchlist_visual_layout',
   'watchlist_b16_shelves','watchlist_b16_search_history:','watchlist_b18_filters',
   'watchlist_b19_collections:','watchlist_b20:','watchlist_b23_auto_next','watchlist_b23_experience',
-  'watchlist_b23_external_hidden:','watchlist_b23_source_format','watchlist_b24_provider_endpoint','watchlist_b106_providers','watchlist_b113_commons',
+  'watchlist_b23_external_hidden:','watchlist_b23_source_format','watchlist_b24_provider_endpoint','watchlist_b106_providers','watchlist_b113_commons','watchlist_b120_registry',
   'watchlist_online_filters_v1','watchlist_b39_source_memory_v1','watchlist_b80_torrent_catalog','watchlist_b25_torrserver','watchlist_b25_profiles',
   'watchlist_b252_player_mode','watchlist_b34_provider_preferences','watchlist_trusted_receiver_v1:',
 ]);
