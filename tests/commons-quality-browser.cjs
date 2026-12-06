@@ -15,6 +15,7 @@ const executable=[process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,'C:\\Program F
  const p=await browser.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.setContent('<main id="modalBg"><fieldset id="pane"></fieldset></main>');
  await p.addScriptTag({content:[core,sourceCap,onlineKey].join('\n')+'\n'+`
+ Object.defineProperty(navigator,'connection',{value:{effectiveType:'4g',downlink:10,saveData:false}});
  let calls=[],launched=[],hold=false,pending=[];const target={kind:'movie',mediaType:'movie',tmdbId:891761};
  let endpoints=[],b109ProviderRevision=0,finishLookup,lookups=0;
  const b106LegacyEndpoints=()=>[],b24Endpoints=()=>endpoints,organizerOwner=()=> 'fixture',b16Load=(_k,d)=>d,b16Save=()=>true;
