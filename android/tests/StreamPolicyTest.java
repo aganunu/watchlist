@@ -63,6 +63,14 @@ public class StreamPolicyTest {
         check(StreamPolicy.validatePlayback("https://server.local/v.mp4")==null,"reject local name");
         check(StreamPolicy.validatePlayback("file:///sdcard/video.mp4")==null,"reject file URI");
         check(StreamPolicy.validatePlayback("intent://example.com/x")==null,"reject arbitrary intent");
+        String engine=url.replace("http://127.0.0.1:8090","https://watchlist-engine.invalid").replace(".mp4",".mkv");
+        check(engine.equals(StreamPolicy.validatePlayback(engine)),"embedded MKV route");
+        check(StreamPolicy.mediaRequestAllowed(engine, engine),"allow exact embedded Range resource");
+        check(!StreamPolicy.mediaRequestAllowed(engine, engine.replace("index=2","index=3")),"reject another embedded file");
+        check(!StreamPolicy.mediaRequestAllowed(engine, url),"reject embedded-to-external transition");
+        check(StreamPolicy.validatePlayback(engine.replace("/stream/","/torrents/"))==null,"reject embedded API as media");
+        check(StreamPolicy.validatePlayback(engine+"&save")==null,"reject embedded write flag");
+        check(StreamPolicy.validatePlayback(engine.replace(".invalid/",".invalid:443/"))==null,"reject virtual host alias");
         check("hls".equals(StreamPolicy.normalizeFormat("hls")),"HLS explicit format");
         check("auto".equals(StreamPolicy.normalizeFormat("unexpected")),"unknown format fallback");
         System.out.println("RESULT: "+count+" checks passed");

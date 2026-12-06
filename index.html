@@ -2457,7 +2457,7 @@ function playbackSafeUrl(value){
   return parsed.toString();
 }
 function playbackDirectType(url,format='auto'){
-  if(format==='mp4')return 'video/mp4';if(format==='webm')return 'video/webm';
+  if(format==='mp4')return 'video/mp4';if(format==='webm')return 'video/webm';if(format==='mkv')return 'video/x-matroska';
   const path=new URL(url).pathname.toLowerCase();if(path.endsWith('.webm'))return 'video/webm';return 'video/mp4';
 }
 function isAutoplayRestriction(error){return error?.name==='NotAllowedError'||/autoplay|user (gesture|interaction)|not allowed.*play|play.*not allowed/i.test(error?.message||'')}
@@ -4096,6 +4096,7 @@ async function startPlayer(target,sourceRef,decision={mode:'fresh'},recoveryPosi
       if(request!==playerRequestToken||attempt.phase!=='loading')return;
       attempt.b252Stage='attach';
       if(await offerNativePlayback(source,target,attempt,b252Options))return;
+      if(B25Torr.embedded(b25Refs.get(sourceRef)?.server))throw new PlaybackSourceUnavailable('Для встроенного TorrServer нужен Media3. Повторите запуск.');
       if(attempt.b252Engine==='html5'){
         if(decision.mode==='fresh')attempt.decision={...decision,autoplay:true};
         startNativeLocalFile(null,request,source);addLoadingOverlay();return;
@@ -7468,7 +7469,7 @@ function b108DetailProviderJobs(target,settings,signal,report,{fresh=false}={}){
       const [catalogue,server]=await Promise.allSettled([catalogueJob,serverJob]);
       const entries=catalogue.status==='fulfilled'?catalogue.value:saved;
       const found=server.status==='fulfilled'?server.value:null;
-      const exact=B25Catalog.candidates(target,entries,found?.rows||[],{gst:!!found?.diag.gst});
+      const exact=B25Catalog.candidates(target,entries,found?.rows||[],{gst:!!(found?.diag.gst||found?.diag.native)});
       return {count:exact.filter(row=>row.ready).length,candidates:exact.length,
         catalogueReports:entries.diagnostics||[],failed:catalogue.status==='rejected'||(entries.diagnostics||[]).some(row=>['failed','partial'].includes(row.status))||(B25Profiles.candidates(profiles).length>0&&!found),needsServer:!B25Profiles.candidates(profiles).length};
     }}
@@ -8022,10 +8023,16 @@ function b18SourceMode(count,connected){return count>0||connected?'home':'url'}
 // Beta25 A: read-only TorrServer connection. No account data, no remote indexers.
 const B25Torr=(()=>{
   const HASH=/^[0-9a-f]{40}$/i, FORMATS={mp4:'mp4',m4v:'mp4',webm:'webm',mkv:'hls'};
+  const ENGINE='https://watchlist-engine.invalid';
+  const embedded=value=>value===ENGINE||value===ENGINE+'/';
   function localHost(host){return ['127.0.0.1','localhost','[::1]'].includes(host)}
   function privateHost(host){const a=host.split('.');if(a.length!==4||!a.every(x=>/^\d{1,3}$/.test(x)&&Number(x)<=255))return false;const [x,y]=a.map(Number);return x===10||x===172&&y>=16&&y<=31||x===192&&y===168}
   function remoteHost(host){return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(host)&&!/^\d+(?:\.\d+)*$/.test(host)&&!host.endsWith('.localhost')&& !host.endsWith('.local')}
   function base(value='http://127.0.0.1:8090'){
+    if(embedded(value)){
+      if(typeof globalThis.watchlistEmbeddedTorrRequest!=='function')throw Error('Встроенный TorrServer недоступен.');
+      return ENGINE;
+    }
     const u=new URL(value);if(!['http:','https:'].includes(u.protocol)||!(localHost(u.hostname)||privateHost(u.hostname)||u.protocol==='https:'&&remoteHost(u.hostname))||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error('Нужен адрес своего TorrServer: localhost, частный IPv4 или доверенный HTTPS-домен без пути и параметров.');return u.origin;
   }
   function isRemote(value){const host=new URL(base(value)).hostname;return !localHost(host)&&!privateHost(host)}
@@ -8034,9 +8041,9 @@ const B25Torr=(()=>{
   function file(value){if(!value||!Number.isSafeInteger(value.id)||value.id<1||typeof value.path!=='string'||value.path.length>1024||/[\u0000-\u001f]/.test(value.path))return null;const name=value.path.split(/[\\/]/).pop(),ext=name.split('.').pop().toLowerCase();if(!Object.hasOwn(FORMATS,ext)||!name.includes('.'))return null;return {id:value.id,name,ext,format:FORMATS[ext],length:Number.isSafeInteger(value.length)&&value.length>=0?value.length:null}}
   function normalize(rows){if(!Array.isArray(rows)||rows.length>500)throw Error('Некорректный список раздач.');const seen=new Set(),out=[];for(const row of rows){if(!row||typeof row.hash!=='string'||!HASH.test(row.hash))continue;const id=hash(row.hash);if(seen.has(id))continue;seen.add(id);let source=Array.isArray(row.file_stats)?row.file_stats:[];if(!source.length&&typeof row.data==='string'&&row.data.length<=262144){try{const cached=JSON.parse(row.data)?.TorrServer?.Files;if(Array.isArray(cached))source=cached}catch(_){}}const ids=new Set(),files=[];for(const v of source.slice(0,2000)){const f=file(v);if(f&&!ids.has(f.id)){ids.add(f.id);files.push(f)}}out.push({hash:id,title:String(row.title||row.name||'').slice(0,200),files,status:String(row.stat_string||'').slice(0,100),peers:count(row.active_peers),seeds:count(row.connected_seeders),metrics:{loaded_size:row.loaded_size,torrent_size:row.torrent_size,download_speed:row.download_speed,preloaded_bytes:row.preloaded_bytes,preload_size:row.preload_size}})}return out}
   function count(v){return Number.isSafeInteger(v)&&v>=0?v:null}
-  function source(server,rows,torrentHash,fileId,{gst=false,audio=null}={}){const b=base(server),h=hash(torrentHash);const t=rows.find(x=>x.hash===h),f=t?.files.find(x=>x.id===fileId);if(!f)throw Error('Файл не найден в выбранной раздаче.');if(f.ext==='mkv'){if(!gst)throw Error('Для MKV требуется проверенный GStreamer.');const u=new URL(`/gst/${h}/master.m3u8`,b);u.searchParams.set('index',String(f.id));if(audio!==null){if(!Number.isSafeInteger(audio)||audio<0||audio>1024)throw Error('Некорректная аудиодорожка.');u.searchParams.set('audio',String(audio))}return {kind:'user-url',url:u.href,format:'hls'}}if(audio!==null)throw Error('Выбор дорожки через GStreamer доступен для MKV.');const u=new URL('/stream/'+encodeURIComponent(f.name),b);u.searchParams.set('link',h);u.searchParams.set('index',String(f.id));return {kind:'user-url',url:u.href+'&play',format:f.format}}
-  async function read(server,path,{fetcher=globalThis.fetch,signal,body,limit=2*1024*1024,timeout=8000}={}){const ctl=new AbortController(),abort=()=>ctl.abort();if(signal?.aborted)throw Error('Запрос отменён.');signal?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,timeout);try{const r=await fetcher(base(server)+path,{method:body?'POST':'GET',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:ctl.signal});if(!r.ok)throw Error(`TorrServer HTTP ${r.status}`);const reader=r.body?.getReader();if(!reader)throw Error('Пустой ответ TorrServer.');let n=0,s='';const decoder=new TextDecoder();try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>limit)throw Error('Ответ TorrServer слишком большой.');s+=decoder.decode(value,{stream:true})}return s+decoder.decode()}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}}
-  async function diagnose(server,opts={}){const version=(await read(server,'/echo',{...opts,limit:1024})).trim();if(!/^MatriX[.\w-]{1,60}$/i.test(version))throw Error('Сервер не идентифицирован как TorrServer.');let gst=false,gstVersion=null;try{const data=JSON.parse(await read(server,'/gst/echo',{...opts,limit:16384}));gst=data.gstreamer?.works===true&&data.gstreamer?.available===true;gstVersion=gst?String(data.gstreamer.version||'').slice(0,40):null}catch(e){if(opts.signal?.aborted)throw e}return {version,gst,gstVersion}}
+  function source(server,rows,torrentHash,fileId,{gst=false,audio=null}={}){const b=base(server),h=hash(torrentHash);const t=rows.find(x=>x.hash===h),f=t?.files.find(x=>x.id===fileId);if(!f)throw Error('Файл не найден в выбранной раздаче.');if(f.ext==='mkv'&&!embedded(b)){if(!gst)throw Error('Для MKV требуется проверенный GStreamer.');const u=new URL(`/gst/${h}/master.m3u8`,b);u.searchParams.set('index',String(f.id));if(audio!==null){if(!Number.isSafeInteger(audio)||audio<0||audio>1024)throw Error('Некорректная аудиодорожка.');u.searchParams.set('audio',String(audio))}return {kind:'user-url',url:u.href,format:'hls'}}if(audio!==null)throw Error('Выбор дорожки через GStreamer доступен для MKV.');const u=new URL('/stream/'+encodeURIComponent(f.name),b);u.searchParams.set('link',h);u.searchParams.set('index',String(f.id));return {kind:'user-url',url:u.href+'&play',format:embedded(b)&&f.ext==='mkv'?'mkv':f.format}}
+  async function read(server,path,{fetcher=globalThis.fetch,signal,body,limit=2*1024*1024,timeout=8000}={}){const ctl=new AbortController(),abort=()=>ctl.abort();if(signal?.aborted)throw Error('Запрос отменён.');signal?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,timeout);try{const origin=base(server);if(embedded(origin))return await globalThis.watchlistEmbeddedTorrRequest(path,body,limit,timeout,ctl.signal);const r=await fetcher(origin+path,{method:body?'POST':'GET',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:ctl.signal});if(!r.ok)throw Error(`TorrServer HTTP ${r.status}`);const reader=r.body?.getReader();if(!reader)throw Error('Пустой ответ TorrServer.');let n=0,s='';const decoder=new TextDecoder();try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>limit)throw Error('Ответ TorrServer слишком большой.');s+=decoder.decode(value,{stream:true})}return s+decoder.decode()}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}}
+  async function diagnose(server,opts={}){const version=(await read(server,'/echo',{...opts,limit:1024,...(embedded(server)?{timeout:10000}:{})})).trim();if(!/^MatriX[.\w-]{1,60}$/i.test(version))throw Error('Сервер не идентифицирован как TorrServer.');if(embedded(server))return {version,gst:false,gstVersion:null,native:true};let gst=false,gstVersion=null;try{const data=JSON.parse(await read(server,'/gst/echo',{...opts,limit:16384}));gst=data.gstreamer?.works===true&&data.gstreamer?.available===true;gstVersion=gst?String(data.gstreamer.version||'').slice(0,40):null}catch(e){if(opts.signal?.aborted)throw e}return {version,gst,gstVersion}}
   async function list(server,opts={}){return normalize(JSON.parse(await read(server,'/torrents',{...opts,body:{action:'list'}})))}
   function matchFile(rows,torrentHash,expected){
     const h=hash(torrentHash),torrent=rows.find(row=>row.hash===h);
@@ -8072,7 +8079,7 @@ const B25Torr=(()=>{
   async function preload(server,rows,torrentHash,fileId,opts={}){const h=hash(torrentHash),f=rows.find(t=>t.hash===h)?.files.find(f=>f.id===fileId);if(!f)throw Error('Файл не найден.');const u=new URL('/stream/'+encodeURIComponent(f.name),base(server));u.searchParams.set('link',h);u.searchParams.set('index',String(f.id));return read(server,u.pathname+u.search+'&preload',{...opts,timeout:65000,limit:16384})}
   function normalizeProbe(raw){if(!raw||!Array.isArray(raw.Tracks)||raw.Tracks.length>256)throw Error('Некорректный ответ анализа видео.');const seen=new Set(),tracks=[];for(const t of raw.Tracks){if(!t||!['audio','video','subtitle'].includes(t.Type)||!Number.isSafeInteger(t.Index)||t.Index<0||t.Index>1024)continue;const key=t.Type+':'+t.Index;if(seen.has(key))continue;seen.add(key);const label=v=>typeof v==='string'?v.slice(0,100):'';tracks.push({type:t.Type,index:t.Index,language:label(t.Language),title:label(t.Title),codec:label(t.Codec),width:count(t.Width),height:count(t.Height),channels:count(t.Channels)})}return {container:typeof raw.Container==='string'?raw.Container.slice(0,120):'',tracks}}
   async function probe(server,rows,torrentHash,fileId,opts={}){const h=hash(torrentHash),f=rows.find(t=>t.hash===h)?.files.find(f=>f.id===fileId);if(!f||f.ext!=='mkv')throw Error('Анализ GStreamer доступен для выбранного MKV.');return normalizeProbe(JSON.parse(await read(server,`/gst/${h}/probe?index=${f.id}`,{...opts,timeout:45000,limit:262144})))}
-  return Object.freeze({base,isLan,isRemote,normalizeProbe,probe,normalize,source,diagnose,list,matchFile,awaitFiles,add,magnet,isOpenFilm,exactOpen,OPEN_LINK,preload});
+  return Object.freeze({base,embedded,ENGINE,isLan,isRemote,normalizeProbe,probe,normalize,source,diagnose,list,matchFile,awaitFiles,add,magnet,isOpenFilm,exactOpen,OPEN_LINK,preload});
 })();
 
 
@@ -8080,15 +8087,19 @@ const B25Torr=(()=>{
 // Device-local connection policy. Only explicitly verified origins participate.
 const B25Profiles=(()=>{
   const Torr=B25Torr;
-  const modes=['auto','local','home','remote','online'], slots=['local','home','remote'];
-  function slot(value){const url=Torr.base(value);return Torr.isLan(url)?'home':Torr.isRemote(url)?'remote':'local'}
+  const modes=['auto','local','home','remote','online','embedded'], slots=['local','home','remote'];
+  function slot(value){const url=Torr.base(value);if(Torr.embedded(url))return 'embedded';return Torr.isLan(url)?'home':Torr.isRemote(url)?'remote':'local'}
   function normalize(raw,legacy=''){
     const result={mode:modes.includes(raw?.mode)?raw.mode:'auto',local:'',home:'',remote:''};
+    if(raw?.embedded===true)result.embedded=true;
     if(raw&&typeof raw==='object')for(const k of slots){try{if(raw[k]&&slot(raw[k])===k)result[k]=Torr.base(raw[k])}catch(_){}}
-    else if(legacy){try{const k=slot(legacy);result[k]=Torr.base(legacy)}catch(_){}}
+    else if(legacy){try{const k=slot(legacy);if(slots.includes(k))result[k]=Torr.base(legacy)}catch(_){}}
     return result;
   }
-  function candidates(raw){const p=normalize(raw);return p.mode==='online'?[]:p.mode==='auto'?slots.map(k=>p[k]).filter(Boolean):[p[p.mode]].filter(Boolean)}
+  function candidates(raw){const p=normalize(raw);const embedded=p.embedded===true?[Torr.ENGINE]:[];
+    if(p.mode==='embedded')return embedded;
+    if(p.mode==='auto')return [...slots.map(k=>p[k]).filter(Boolean),...embedded];
+    return p.mode==='online'?[]:[p[p.mode]].filter(Boolean)}
   async function find(raw,{signal,diagnose=Torr.diagnose,list=Torr.list,valid=()=>true}={}){
     const check=()=>{if(signal?.aborted||!valid())throw Error('Подключение изменилось или запрос отменён.');};
     for(const server of candidates(raw)){check();try{const diag=await diagnose(server,{signal});check();const rows=await list(server,{signal});check();return {server,diag,rows}}catch(e){check()}}
@@ -8322,14 +8333,18 @@ const B25_SERVER_KEY='watchlist_b25_torrserver';
 const b25Refs=new WeakMap();
 const B25_PROFILE_KEY='watchlist_b25_profiles';
 let b25ActiveServer='';
-function b25Profiles(){return B25Profiles.normalize(b16Load(B25_PROFILE_KEY,null),b16Load(B25_SERVER_KEY,''))}
-function b25SaveProfiles(value){const ok=b16Save(B25_PROFILE_KEY,B25Profiles.normalize(value));if(ok)b25ActiveServer='';return ok}
+function b25Profiles(){
+  const profile=B25Profiles.normalize(b16Load(B25_PROFILE_KEY,null),b16Load(B25_SERVER_KEY,''));
+  if(typeof globalThis.watchlistEmbeddedTorrRequest==='function')profile.embedded=true;
+  return profile;
+}
+function b25SaveProfiles(value){const ok=b16Save(B25_PROFILE_KEY,B25Profiles.normalize({...value,embedded:false}));if(ok)b25ActiveServer='';return ok}
 function b25Server(){const list=B25Profiles.candidates(b25Profiles());return list.includes(b25ActiveServer)?b25ActiveServer:list[0]||''}
 function b25Owner(){return organizerOwner()||'local'}
 function b25Ref(target,server,rows,torrent,file,gst,audio=null){
   const key=playbackProgressKey(target);if(!key||server!==b25Server())throw Error('Подключение изменилось.');
   const source=B25Torr.source(server,rows,torrent.hash,file.id,{gst,audio});const ref=Object.freeze({kind:'torrserver',format:source.format,targetKey:key});
-  b25Refs.set(ref,{source,server,owner:b25Owner(),key,rows,torrent,file,gst,audio});return ref;
+  b25Refs.set(ref,{source,server,owner:b25Owner(),key,rows,torrent,file,gst:gst&&!B25Torr.embedded(server),audio});return ref;
 }
 function b25Resolve(ref,target){const v=b25Refs.get(ref);if(!v||v.key!==playbackProgressKey(target)||v.server!==b25Server()||v.owner!==b25Owner())throw new PlaybackSourceUnavailable('Подключение TorrServer изменилось. Выберите источник заново.');return playbackSourceResolvers.get('user-url')(v.source)}
 function b25Watch(root,alive,stop,{suspend}={}){
@@ -8443,9 +8458,10 @@ function b252TryFallback(request){
   const position=playerRecoveryPosition(a);startPlayer(target,ref,a.decision,position,{engine:next,skipPreload:true,fallback:true});return true;
 }
 
+function b25SupportsMkv(diag){return !!(diag?.native||diag?.gst)}
 function b25OpenSettings(backFn=()=>openTechPanel()){
-  openSubModal('TorrServer',`<p class="b16-muted">Каждое устройство настраивается отдельно. Для Android/TV с установленным TorrServe используйте localhost. На iPhone PWA не запускает TorrServer сама. Онлайн-режим не требует сервера.</p><label>Режим<select id="b25Mode"><option value="auto">Автоматический</option><option value="local">Локальный TorrServer</option><option value="home">Домашний сервер</option><option value="remote">Защищённый внешний сервер</option><option value="online">Только онлайн (без TorrServer)</option></select></label><button type="button" class="small-btn" id="b25SaveMode">Сохранить режим</button><p class="b16-muted">Авто проверяет только сохранённые серверы: локальный → домашний → внешний. При сбое доступна вкладка «Онлайн». Не переключает активное видео между серверами.</p><label>Плеер TorrServer<select id="b252PlayerMode"><option value="auto">Авто (Android: HTML5 для MP4/WebM)</option><option value="html5">HTML5 (MP4/WebM)</option><option value="vidstack">Vidstack</option></select></label><p class="b16-muted" id="b252PlayerStatus" role="status">HLS всегда использует совместимый встроенный плеер.</p><label>Настраиваемый сервер<select id="b25Slot"><option value="local">На этом устройстве</option><option value="home">Домашний</option><option value="remote">Внешний HTTPS</option></select></label><label>Адрес<input type="url" id="b25Address" autocomplete="off" spellcheck="false"></label><label class="b251-consent"><input type="checkbox" id="b25LanConsent"> Это мой доверенный сервер. Для внешнего адреса доступ ограничен приватной VPN/сетью; не открываю TorrServer публично.</label><div class="b25-actions"><button type="button" class="small-btn gold" id="b25Connect">Проверить и подключить</button><button type="button" class="small-btn" id="b25Disconnect">Удалить выбранный сервер</button></div><p id="b25SettingsStatus" role="status"></p><p class="b16-muted">Внешний сервер требует действительного HTTPS и сетевого ограничения доступа. Авторизация API паролем или токеном пока не поддерживается. Не отключайте защиту сервера.</p>`,backFn);
-  const input=$('#b25Address'),status=$('#b25SettingsStatus'),connect=$('#b25Connect'),disconnect=$('#b25Disconnect'),mode=$('#b25Mode'),slot=$('#b25Slot'),consent=$('#b25LanConsent');const initial=b25Profiles();mode.value=initial.mode;slot.value=initial.mode==='auto'?B25Profiles.slots.find(k=>initial[k])||'local':initial.mode==='online'?'local':initial.mode;
+  openSubModal('TorrServer',`<p class="b16-muted">Каждое устройство настраивается отдельно. Для Android/TV с установленным TorrServe используйте localhost. На iPhone PWA не запускает TorrServer сама. Онлайн-режим не требует сервера.</p><label>Режим<select id="b25Mode"><option value="auto">Автоматический</option><option value="local">Локальный TorrServer</option><option value="home">Домашний сервер</option><option value="remote">Защищённый внешний сервер</option><option value="online">Только онлайн (без TorrServer)</option></select></label><button type="button" class="small-btn" id="b25SaveMode">Сохранить режим</button><p class="b16-muted">Авто проверяет в порядке: сохранённый локальный → домашний → внешний → встроенный, если он входит в APK. При сбое доступна вкладка «Онлайн». Не переключает активное видео между серверами.</p><label>Плеер TorrServer<select id="b252PlayerMode"><option value="auto">Авто (Android: HTML5 для MP4/WebM)</option><option value="html5">HTML5 (MP4/WebM)</option><option value="vidstack">Vidstack</option></select></label><p class="b16-muted" id="b252PlayerStatus" role="status">HLS всегда использует совместимый встроенный плеер.</p><label>Настраиваемый сервер<select id="b25Slot"><option value="local">На этом устройстве</option><option value="home">Домашний</option><option value="remote">Внешний HTTPS</option></select></label><label>Адрес<input type="url" id="b25Address" autocomplete="off" spellcheck="false"></label><label class="b251-consent"><input type="checkbox" id="b25LanConsent"> Это мой доверенный сервер. Для внешнего адреса доступ ограничен приватной VPN/сетью; не открываю TorrServer публично.</label><div class="b25-actions"><button type="button" class="small-btn gold" id="b25Connect">Проверить и подключить</button><button type="button" class="small-btn" id="b25Disconnect">Удалить выбранный сервер</button></div><p id="b25SettingsStatus" role="status"></p><p class="b16-muted">Внешний сервер требует действительного HTTPS и сетевого ограничения доступа. Авторизация API паролем или токеном пока не поддерживается. Не отключайте защиту сервера.</p>`,backFn);
+  const input=$('#b25Address'),status=$('#b25SettingsStatus'),connect=$('#b25Connect'),disconnect=$('#b25Disconnect'),mode=$('#b25Mode'),slot=$('#b25Slot'),consent=$('#b25LanConsent');const initial=b25Profiles();if(initial.embedded)mode.add(new Option('Встроенный TorrServer (Media3)','embedded'));mode.value=initial.mode==='embedded'&&!initial.embedded?'auto':initial.mode;slot.value=initial.mode==='auto'?B25Profiles.slots.find(k=>initial[k])||'local':B25Profiles.slots.includes(initial.mode)?initial.mode:'local';
   let ctl=null;const owner=b25Owner(),alive=()=>input.isConnected&&!input.closest('#modalBg')?.classList.contains('hidden')&&b25Owner()===owner;const stop=()=>{ctl?.abort();ctl=null;connect.disabled=false};b25Watch(input,alive,stop);
   function showSlot(){stop();const k=slot.value,p=b25Profiles();input.value=p[k]||(k==='local'?'http://127.0.0.1:8090':'');input.placeholder=k==='remote'?'https://…':k==='home'?'http://192.168.…:8090':'http://127.0.0.1:8090';consent.checked=false;consent.disabled=k==='local';consent.closest('label').hidden=k==='local';status.textContent=p[k]?'Адрес сохранён. Нажмите для проверки.':'Не подключён.'}
   const playerMode=$('#b252PlayerMode');playerMode.value=b252Mode();playerMode.onchange=()=>{const saved=b16Save(B252_PLAYER_KEY,B252Playback.mode(playerMode.value));if(!saved)playerMode.value=b252Mode();$('#b252PlayerStatus').textContent=saved?'Плеер сохранён на устройстве.':'Не удалось сохранить настройку.'};
@@ -8538,7 +8554,7 @@ function b25MountTorrent(target,pane,backFn){
         const exact=files.find(file=>B25Torr.exactOpen(target,t,file));
         title.textContent=t.title||'Раздача';
         meta.textContent=[`Выбрать файл · ${files.length}`,exact?'Есть точное совпадение':'',t.peers===null?'':'Пиры: '+t.peers].filter(Boolean).join(' · ');
-        button.onclick=()=>{if(alive()&&diag&&server===b25Server()&&!ctl)openTorrentFileChoice(target,t,files,{server,gst:diag.gst,backFn})};
+        button.onclick=()=>{if(alive()&&diag&&server===b25Server()&&!ctl)openTorrentFileChoice(target,t,files,{server,gst:b25SupportsMkv(diag),backFn})};
         continue;
       }
       const [f]=files;
@@ -8546,7 +8562,7 @@ function b25MountTorrent(target,pane,backFn){
       title.textContent=f.name;
       meta.textContent=[exact?'Точное совпадение · открытый фильм':t.title,f.format.toUpperCase(),f.length===null?'':(f.length/1048576).toFixed(1)+' МиБ',
         t.seeds===null?'':'Сиды: '+t.seeds,t.peers===null?'':'Пиры: '+t.peers].filter(Boolean).join(' · ');
-      button.disabled=f.ext==='mkv'&&!diag.gst;
+      button.disabled=f.ext==='mkv'&&!b25SupportsMkv(diag);
       if(button.disabled)meta.textContent+=' · нужен GStreamer';
       button.onclick=()=>{
         if(!alive()||!diag||server!==b25Server()||ctl)return;
@@ -8563,7 +8579,7 @@ function b25MountTorrent(target,pane,backFn){
       const updated=await B25Torr.list(server,{signal:req.signal});if(!current(req))return;
       rows=updated;const match=B25Torr.matchFile(rows,torrent.hash,file);
       if(!match){status.textContent='Файл изменился или исчез. Выберите его заново.';return}
-      const ref=b25Ref(target,server,rows,match.torrent,match.file,diag.gst);
+      const ref=b25Ref(target,server,rows,match.torrent,match.file,b25SupportsMkv(diag));
       end(req,{redraw:false});choosePlaybackPosition(target,ref,backFn);
     }catch(_){if(current(req))status.textContent='Не удалось подтвердить выбранный файл. Проверьте TorrServer.'}
     finally{end(req)}
@@ -8589,14 +8605,14 @@ function b25MountTorrent(target,pane,backFn){
           status.textContent=result.state==='pending'?'Раздача добавлена, но видеофайлы пока не подтверждены. Обновите список позднее.':'Сервер подтвердил добавление, но список недоступен. Обновите его перед повтором.';return;
         }
       }
-      if(current(req))status.textContent=`${diag.version} · Раздач: ${rows.length}. GStreamer: ${diag.gst?'доступен':'не подтверждён'}.`;
+      if(current(req))status.textContent=`${diag.version} · Раздач: ${rows.length} · ${diag.native?'встроенный Media3':diag.gst?'GStreamer':'без GStreamer'}`;
     }catch(e){if(current(req)){diag=null;rows=[];status.textContent=link?'Не удалось подтвердить добавление. Обновите список перед повтором.':'Не удалось получить список. Проверьте TorrServer и разрешение локальной сети.';root.replaceChildren()}}
     finally{end(req)}
   }
   refresh.onclick=()=>run();filter.oninput=draw;q('.b25-settings').onclick=()=>{if(alive())b25OpenSettings(()=>openPlaybackSourceSetup(target,{backFn}))};add.onclick=()=>{if(!alive()||ctl)return;let link;try{link=B25Torr.magnet(magnet.value)}catch(e){status.textContent=e.message;return}if(confirm('Добавить раздачу в TorrServer? Используйте только контент, на который у вас есть права. Торрент-клиент может обмениваться данными с другими участниками.'))run(link)};openAdd.hidden=!B25Torr.isOpenFilm(target);openAdd.onclick=()=>{if(alive()&&!ctl&&confirm('Добавить открытый фильм Blender Foundation в TorrServer?'))run(B25Torr.OPEN_LINK)};
-  catalog=b25MountCatalog(target,pane,{snapshot:()=>({rows,diag,busy:!!ctl}),chooseFile:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:diag.gst}).find(v=>v.chooseFile&&v.hash===c.hash);if(match)openTorrentFileChoice(target,match.torrent,match.torrent.files.slice(0,100),{server,gst:diag.gst,backFn})},select:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:diag.gst}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)verifySelection(match.torrent,match.file)},add:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:diag.gst}).find(v=>!v.torrent&&v.compatible&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)run(B25Torr.isOpenFilm(target)&&match.hash==='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c'?B25Torr.OPEN_LINK:B25Catalog.magnet(match),match.hash)},preload:async c=>{
+  catalog=b25MountCatalog(target,pane,{snapshot:()=>({rows,diag,busy:!!ctl}),chooseFile:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.chooseFile&&v.hash===c.hash);if(match)openTorrentFileChoice(target,match.torrent,match.torrent.files.slice(0,100),{server,gst:b25SupportsMkv(diag),backFn})},select:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)verifySelection(match.torrent,match.file)},add:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>!v.torrent&&v.compatible&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)run(B25Torr.isOpenFilm(target)&&match.hash==='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c'?B25Torr.OPEN_LINK:B25Catalog.magnet(match),match.hash)},preload:async c=>{
     if(!alive()||ctl||!diag||server!==b25Server()||resumablePlaybackProgress(target))return;
-    const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:diag.gst}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(!match)return;
+    const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(!match)return;
     const req=begin('preload'),monitor=new AbortController();let timer=null;
     const abortMonitor=()=>{clearTimeout(timer);monitor.abort()};req.signal.addEventListener('abort',abortMonitor,{once:true});
     status.textContent='Подготавливаю начало видео…';catalog.draw();
@@ -8639,7 +8655,7 @@ function b25MountCatalog(target,pane,{snapshot,select,chooseFile,add,refresh,pre
   function button(label,fn,disabled=false){const b=document.createElement('button');b.type='button';b.className='small-btn';b.textContent=label;b.disabled=disabled;b.onclick=fn;return b}
   function draw(){if(!alive())return;const snap=snapshot();
     const audio=q('.b65-torrent-audio'),size=q('.b65-torrent-size'),ready=q('.b65-torrent-ready'),previousAudio=audio.value;
-    const total=B25Catalog.candidates(target,b25CatalogEntries(),snap.rows,{sort:q('.b25-sort').value,gst:!!snap.diag?.gst});
+    const total=B25Catalog.candidates(target,b25CatalogEntries(),snap.rows,{sort:q('.b25-sort').value,gst:b25SupportsMkv(snap.diag)});
     const options=b65TorrentAudioOptions(total);
     // Preserve a previously chosen filter even if its metadata temporarily disappears.
     const values=previousAudio&&!options.includes(previousAudio)?[...options,previousAudio]:options;

@@ -199,11 +199,11 @@ public final class PlayerActivity extends Activity {
     }
     private void initialize(){
         if(player!=null || stream==null)return;
-        failed=false;attemptReady=false;bufferMonitor.reset();retry.setVisibility(View.GONE);webFallback.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText(builtIn?"Media3 · встроенный MP4":StreamPolicy.validate(stream)!=null?"Media3 · локальный TorrServer":"Media3 · HTTPS");updateOverlay();
+        failed=false;attemptReady=false;bufferMonitor.reset();retry.setVisibility(View.GONE);webFallback.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText(builtIn?"Media3 · встроенный MP4":embeddedEngine!=null?"Media3 · встроенный TorrServer":StreamPolicy.validate(stream)!=null?"Media3 · локальный TorrServer":"Media3 · HTTPS");updateOverlay();
         final int generation=++mediaGeneration;
         final NativePlaybackPolicy.ResourceLength size="hls".equals(format)?null:new NativePlaybackPolicy.ResourceLength();
         androidx.media3.datasource.DataSource.Factory data = builtIn ?
-            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(stream,size,message->handler.post(()->{if(generation==mediaGeneration)trace(message);}));
+            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(embeddedEngine,stream,size,message->handler.post(()->{if(generation==mediaGeneration)trace(message);}));
         rateLimitWaitUntil=0;retryAvailableAt=0;updateRetryButton(0);
         DefaultMediaSourceFactory mediaFactory=new DefaultMediaSourceFactory(data).setLoadErrorHandlingPolicy(
             new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(){
@@ -235,7 +235,7 @@ public final class PlayerActivity extends Activity {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,"off".equals(subtitles)).build());
         player.setPlaybackSpeed(playbackSettings().getFloat("speed",1f));
         view.setPlayer(player);
-        trace("source="+(builtIn?"bundled":StreamPolicy.validate(stream)!=null?"torrserver":"https")
+        trace("source="+(builtIn?"bundled":embeddedEngine!=null?"embedded-torrserver":StreamPolicy.validate(stream)!=null?"torrserver":"https")
             +" target="+(journalTarget==null?"none":"verified")+" format="+
             ("hls".equals(format)||"mp4".equals(format)||"webm".equals(format)?format:"auto"));
         player.addListener(new Player.Listener(){
@@ -264,7 +264,7 @@ public final class PlayerActivity extends Activity {
                     retryAvailableAt=now+Math.min(Long.MAX_VALUE-now,Math.max(2000,failure.retryAfterMs));
                     updateRetryButton(now);
                 }
-                checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Источник: "+(builtIn?"встроенное видео":StreamPolicy.validate(stream)!=null?"TorrServer":String.valueOf(android.net.Uri.parse(stream).getHost()))+"\nОшибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")\n"+playbackErrorAdvice(error));retry.setVisibility(View.VISIBLE);if((failure==null||failure.http!=429)&&getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
+                checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Источник: "+(builtIn?"встроенное видео":embeddedEngine!=null?"встроенный TorrServer":StreamPolicy.validate(stream)!=null?"TorrServer":String.valueOf(android.net.Uri.parse(stream).getHost()))+"\nОшибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")\n"+playbackErrorAdvice(error));retry.setVisibility(View.VISIBLE);if(embeddedEngine==null&&(failure==null||failure.http!=429)&&getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
             }
         });
         MediaItem.Builder media=new MediaItem.Builder().setUri(stream).setMediaMetadata(new MediaMetadata.Builder().setTitle(mediaTitle).setSubtitle(mediaLabel).build());
@@ -660,10 +660,25 @@ public final class PlayerActivity extends Activity {
         finish();
     }
     @Override public void onBackPressed(){finishWithProgress();}
-    @Override protected void onStart(){super.onStart();initialize();}
+    private EmbeddedTorrServer embeddedEngine;
+    @Override protected void onStart(){
+        super.onStart();
+        if (StreamPolicy.embeddedPath(stream) != null) {
+            embeddedEngine = EmbeddedTorrServer.get(this);
+            embeddedEngine.retain();
+        }
+        initialize();
+    }
     @Override protected void onResume(){super.onResume();remoteActive=true;}
     @Override protected void onPause(){consumedTransportKeys.clear();remoteActive=false;remoteBusy=false;remoteEpoch++;awaitingPlay=0;remoteReceipt=null;checkpoint(false);writeJournal(true);super.onPause();}
-    @Override protected void onStop(){release();super.onStop();}
+    @Override protected void onStop(){
+        release();
+        if (embeddedEngine != null) {
+            embeddedEngine.release();
+            embeddedEngine = null;
+        }
+        super.onStop();
+    }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);checkpoint(false);out.putLong("position",position);out.putBoolean("playWhenReady",player==null?playWhenReady:player.getPlayWhenReady());out.putBoolean("ready",ready);out.putBoolean("ended",ended);out.putLong("duration",lastDuration);out.putBoolean("deliberate",deliberate);out.putBoolean("journaled",journaled);}
     @Override protected void onDestroy(){release();super.onDestroy();}
 }

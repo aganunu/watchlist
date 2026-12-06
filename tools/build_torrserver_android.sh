@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Build the pinned upstream executable for Android acceptance. Outputs stay outside the APK.
+# Build the pinned upstream executable for Android acceptance. Pass --embedded to build the APK engine.
 set -euo pipefail
 
 source_commit=cfefc6c99699471d96d781fe3a3e30f300fc56a5
 go_version=go1.25.7
 ndk_revision=27.0.12077973
 
+embedded=false
+if [[ ${1:-} == --embedded ]]; then
+    embedded=true
+    shift
+fi
 if [[ $# != 3 ]]; then
-    echo "Usage: GO_BIN=/path/to/go bash $0 TORRSERVER_CHECKOUT ANDROID_NDK NEW_OUTPUT_DIR" >&2
+    echo "Usage: GO_BIN=/path/to/go bash $0 [--embedded] TORRSERVER_CHECKOUT ANDROID_NDK NEW_OUTPUT_DIR" >&2
     exit 2
 fi
 
@@ -43,6 +48,13 @@ git -C "$checkout" archive --format=tar --prefix=TorrServer-MatriX.152/ "$source
     gzip -n > "$staging/TorrServer-MatriX.152-source.tar.gz"
 tar -xzf "$staging/TorrServer-MatriX.152-source.tar.gz" -C "$scratch"
 src="$scratch/TorrServer-MatriX.152"
+if "$embedded"; then
+    patch_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/torrserver-watchlist.patch"
+    git -C "$src" apply "$patch_file"
+    cp "$patch_file" "$staging/"
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+        -C "$scratch" -cf - TorrServer-MatriX.152 | gzip -n > "$staging/TorrServer-MatriX.152-source.tar.gz"
+fi
 cp "$src/LICENSE" "$staging/LICENSE"
 cd "$src/server"
 
@@ -60,6 +72,10 @@ build arm64-v8a arm64 '' aarch64-linux-android21-clang
 
 cd "$staging"
 sha256sum TorrServer-armeabi-v7a TorrServer-arm64-v8a TorrServer-MatriX.152-source.tar.gz LICENSE > SHA256SUMS
-printf 'TorrServer %s\nGo %s\nAndroid NDK %s\n' "$source_commit" "$go_version" "$ndk_revision" > BUILD-INFO
+if "$embedded"; then
+    sha256sum torrserver-watchlist.patch >> SHA256SUMS
+    printf 'Watchlist embedded build\n' > BUILD-INFO
+fi
+printf 'TorrServer %s\nGo %s\nAndroid NDK %s\n' "$source_commit" "$go_version" "$ndk_revision" >> BUILD-INFO
 mv -T -- "$staging" "$output"
 printf 'Built Android acceptance artifacts in %s\n' "$output"

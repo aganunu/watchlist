@@ -1,6 +1,33 @@
 (function () {
   'use strict';
   if (window.watchlistNativeOffer) return;
+  const engine = window.WatchlistTorrTransport;
+  if (engine && document.documentElement.dataset.watchlistEmbeddedEngine === 'true') {
+    const requests = new Map();
+    engine.onmessage = event => {
+      try {
+        const {id, data} = JSON.parse(event.data);
+        requests.get(id)?.(data);
+      } catch (_) {}
+    };
+    window.watchlistEmbeddedTorrRequest = (path, body, limit, timeout, signal) =>
+      new Promise((resolve, reject) => {
+        if (signal.aborted) { reject(new DOMException('Запрос отменён', 'AbortError')); return; }
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          n => n.toString(16).padStart(2, '0')).join('');
+        const finish = data => {
+          requests.delete(id);
+          signal.removeEventListener('abort', abort);
+          if (typeof data === 'string') resolve(data);
+          else reject(new Error('Встроенный TorrServer недоступен.'));
+        };
+        const abort = () => finish(null);
+        requests.set(id, finish);
+        signal.addEventListener('abort', abort, {once:true});
+        try { engine.postMessage(JSON.stringify({id, path, body, limit, timeout})); }
+        catch (_) { finish(null); }
+      });
+  }
   let pending = null;
   let backup = null;
   const backupFormats = new Set(['watchlist-full-backup', 'watchlist-device-preferences']);

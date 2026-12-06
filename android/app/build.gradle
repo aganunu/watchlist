@@ -14,6 +14,7 @@ android {
 }
 dependencies {
     implementation 'androidx.core:core:1.9.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'androidx.media3:media3-exoplayer:1.5.1'
     implementation 'androidx.media3:media3-ui:1.5.1'
     implementation 'com.android.tools.build:apksig:8.7.3'
@@ -45,4 +46,67 @@ if (watchlistBundle.isPresent()) {
     }
     android.sourceSets.main.assets.srcDir(bundle)
     tasks.named('preBuild').configure { dependsOn('prepareWatchlistNativeAssets') }
+}
+
+def torrServer = providers.gradleProperty('watchlistTorrServer')
+if (torrServer.isPresent()) {
+    if (!watchlistBundle.isPresent()) throw new GradleException('Embedded TorrServer requires -PwatchlistBundle.')
+    def source = file(torrServer.get())
+    def nativeFiles = layout.buildDirectory.dir('generated/watchlistEngineLibs')
+    def licenseFiles = layout.buildDirectory.dir('generated/watchlistEngineAssets')
+    def artifacts = ['TorrServer-armeabi-v7a', 'TorrServer-arm64-v8a',
+                     'TorrServer-MatriX.152-source.tar.gz', 'LICENSE', 'torrserver-watchlist.patch']
+    tasks.register('verifyWatchlistEngine') {
+        inputs.dir(source)
+        inputs.file(rootProject.file('../tools/torrserver-watchlist.patch'))
+        doLast {
+            if (!(new File(source, 'BUILD-INFO').text.startsWith('Watchlist embedded build\n'))) {
+                throw new GradleException('Build TorrServer with tools/build_torrserver_android.sh --embedded.')
+            }
+            def hashes = new File(source, 'SHA256SUMS').readLines().collectEntries {
+                def fields = it.split(/\s+/, 2)
+                [(fields[1]): fields[0]]
+            }
+            artifacts.each { name ->
+                def digest = java.security.MessageDigest.getInstance('SHA-256')
+                new File(source, name).withInputStream { input ->
+                    byte[] buffer = new byte[65536]
+                    int count
+                    while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count)
+                }
+                if (hashes[name] != digest.digest().encodeHex().toString()) {
+                    throw new GradleException("TorrServer checksum mismatch for " + name)
+                }
+            }
+            if (!java.util.Arrays.equals(new File(source, 'torrserver-watchlist.patch').bytes,
+                                         rootProject.file('../tools/torrserver-watchlist.patch').bytes)) {
+                throw new GradleException('Rebuild TorrServer with the current Watchlist patch.')
+            }
+        }
+    }
+    tasks.register('prepareWatchlistEngineLibs', Sync) {
+        dependsOn('verifyWatchlistEngine')
+        for (String abi : ['armeabi-v7a', 'arm64-v8a']) {
+            from(new File(source, 'TorrServer-' + abi)) {
+                into abi
+                rename { 'libwatchlist_torrserver.so' }
+            }
+        }
+        into nativeFiles
+    }
+    tasks.register('prepareWatchlistEngineNotices', Sync) {
+        dependsOn('verifyWatchlistEngine')
+        from(source) {
+            include 'LICENSE', 'BUILD-INFO', 'SHA256SUMS', 'torrserver-watchlist.patch'
+            into 'torrserver'
+        }
+        into licenseFiles
+    }
+    android.sourceSets.main.jniLibs.srcDir(nativeFiles)
+    android.sourceSets.main.assets.srcDir(licenseFiles)
+    android.packaging.jniLibs.useLegacyPackaging = true
+    android.packaging.jniLibs.keepDebugSymbols.add('**/libwatchlist_torrserver.so')
+    tasks.named('preBuild').configure {
+        dependsOn('prepareWatchlistEngineLibs', 'prepareWatchlistEngineNotices')
+    }
 }

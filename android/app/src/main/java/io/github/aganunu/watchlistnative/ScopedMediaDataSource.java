@@ -28,6 +28,7 @@ final class ScopedMediaDataSource extends BaseDataSource {
         }
     }
     private final String source;
+    private final EmbeddedTorrServer engine;
     private final java.util.function.Consumer<String> trace;
     private final NativePlaybackPolicy.ResourceLength resourceLength;
     private HttpURLConnection connection;
@@ -36,9 +37,10 @@ final class ScopedMediaDataSource extends BaseDataSource {
     private boolean started;
     private long remaining;
 
-    ScopedMediaDataSource(String source,NativePlaybackPolicy.ResourceLength resourceLength,java.util.function.Consumer<String> trace) {
+    ScopedMediaDataSource(EmbeddedTorrServer engine,String source,NativePlaybackPolicy.ResourceLength resourceLength,java.util.function.Consumer<String> trace) {
         super(true);
         this.source = source;
+        this.engine = engine;
         this.trace = trace;
         this.resourceLength=resourceLength;
     }
@@ -50,10 +52,11 @@ final class ScopedMediaDataSource extends BaseDataSource {
         }
         transferInitializing(spec);
         try {
-            connection = (HttpURLConnection) new URL(spec.uri.toString()).openConnection();
+            connection = engine == null ? (HttpURLConnection) new URL(spec.uri.toString()).openConnection()
+                : engine.mediaConnection(spec.uri.toString());
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(25000);
-            connection.setReadTimeout(StreamPolicy.validate(source) != null ? 120000 : 30000);
+            connection.setReadTimeout(engine != null || StreamPolicy.validate(source) != null ? 120000 : 30000);
             connection.setRequestProperty("Accept-Encoding","identity");
             if (spec.position > 0 || spec.length != C.LENGTH_UNSET) {
                 String end = spec.length == C.LENGTH_UNSET ? "" : Long.toString(Math.addExact(spec.position,spec.length-1));

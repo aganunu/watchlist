@@ -9,3 +9,27 @@ test('abort and config change prevent probing another endpoint',async()=>{const 
 test('remote is HTTPS DNS only, no credentials, token, custom path',()=>{a.equal(p.slot(remote),'remote');for(const v of ['http://public.example','https://8.8.8.8','https://x:y@private.example','https://private.example/?token=x','https://private.example/api','https://a.local'])a.throws(()=>t.base(v));a.deepEqual(p.candidates({mode:'remote',remote:local}),[])});
 test('a removed profile cannot be resurrected from legacy storage',()=>{a.deepEqual(p.candidates(p.normalize({mode:'auto',local:''},local)),[])});
 test('remote stream uses exactly configured TLS origin',()=>{const h='a'.repeat(40),rows=t.normalize([{hash:h,file_stats:[{id:2,path:'x.mp4'}]}]);const s=t.source(remote,rows,h,2);a.equal(new URL(s.url).origin,remote);a.equal(s.format,'mp4')});
+
+
+test('bundled shell uses only the native bridge and keeps external profiles available', async()=>{
+  const fs=require('node:fs'),vm=require('node:vm');
+  const html=fs.readFileSync(require('node:path').join(__dirname,'../../index.html'),'utf8');
+  const code=html.slice(html.indexOf('const B25Torr='),html.indexOf('// Beta25 D/E/G'));
+  const calls=[];
+  const context=vm.createContext({URL,AbortController,setTimeout,clearTimeout,fetch:()=>a.fail('network fetch'),
+    watchlistEmbeddedTorrRequest:async(path,body)=>{
+      calls.push(path);
+      if(path==='/echo')return 'MatriX.152';
+      a.equal(body.action,'list');
+      return JSON.stringify([{hash:'a'.repeat(40),file_stats:[{id:2,path:'Episode.mkv'}]}]);
+    }});
+  const [core,profiles]=vm.runInContext(code+'\n[B25Torr,B25Profiles]',context);
+  a.deepEqual([...profiles.candidates({...raw,embedded:true})],[local,home,remote,core.ENGINE]);
+  a.deepEqual([...profiles.candidates({mode:'online',embedded:true})],[]);
+  const found=await profiles.find({mode:'embedded',embedded:true});
+  a.equal(found.diag.native,true);
+  a.equal(core.source(found.server,found.rows,'a'.repeat(40),2).format,'mkv');
+  a.deepEqual(calls,['/echo','/torrents']);
+  delete context.watchlistEmbeddedTorrRequest;
+  a.throws(()=>core.base(core.ENGINE));
+});

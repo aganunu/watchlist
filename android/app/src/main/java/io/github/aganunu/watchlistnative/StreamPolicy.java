@@ -7,6 +7,7 @@ import java.util.Locale;
 
 /** No generic intent parsing: accept only the existing Watchlist direct-stream contract. */
 public final class StreamPolicy {
+    static final String ENGINE = "https://watchlist-engine.invalid";
     public static final String HOME = "https://aganunu.github.io/watchlist-staging/";
     public static final String NATIVE_HOME = HOME + "index.html?watchlist-native=29";
     public static String bundledAsset(String value,String method) {
@@ -45,6 +46,9 @@ public final class StreamPolicy {
     }
     /** Explicitly confirmed remote media only; no generic intents or cleartext LAN expansion. */
     public static String validatePlayback(String value) {
+        if (value != null && value.startsWith(ENGINE + "/")) {
+            return embeddedPath(value) == null ? null : value;
+        }
         String local=validate(value); if(local!=null)return local;
         if(value==null || value.length()>4096 || value.indexOf('\\')>=0 || value.codePoints().anyMatch(c->c<32 || c==127))return null;
         try {
@@ -52,11 +56,13 @@ public final class StreamPolicy {
             if(!"https".equalsIgnoreCase(u.getScheme()) || host==null || u.getRawUserInfo()!=null || u.getRawFragment()!=null || (u.getPort()!=-1 && u.getPort()!=443))return null;
             // Hostnames only; explicit private/literal addresses are not enabled for remote playback.
             host=host.toLowerCase(Locale.ROOT);
+            if ("watchlist-engine.invalid".equals(host)) return null;
             if(!host.matches("[a-z0-9][a-z0-9.-]*\\.[a-z][a-z0-9-]*") || host.endsWith(".local") || host.endsWith(".localhost") || host.endsWith(".internal"))return null;
             return u.toASCIIString();
         }catch(Exception e){return null;}
     }
     public static boolean mediaRequestAllowed(String source,String request) {
+        if (embeddedPath(source) != null) return source.equals(request);
         if(validatePlayback(source)==null||request==null||request.length()>8192||
            request.indexOf('\\')>=0||request.codePoints().anyMatch(Character::isISOControl))return false;
         try{
@@ -77,7 +83,19 @@ public final class StreamPolicy {
     public static String normalizeFormat(String value) {
         return "hls".equals(value)||"mp4".equals(value)||"webm".equals(value)?value:"auto";
     }
+    static String embeddedPath(String value) {
+        if (value == null || !value.startsWith(ENGINE + "/stream/") || value.length() > 4096) return null;
+        String path = value.substring(ENGINE.length());
+        // Apply the same file and exact query grammar as the external progressive route.
+        if (validateStream("http://127.0.0.1:8090" + path, true) == null) return null;
+        return path;
+    }
+
     public static String validate(String value) {
+        return validateStream(value, false);
+    }
+
+    private static String validateStream(String value, boolean embedded) {
         if (value == null || value.length() > 4096 || value.indexOf(';') >= 0) return null;
         try {
             URI u = URI.create(value);
@@ -87,7 +105,7 @@ public final class StreamPolicy {
             if (path == null || !path.startsWith("/stream/") || path.length() <= 8) return null;
             String file = path.substring(8);
             if (file.contains("/") || file.contains("\\") || file.contains("%") || file.contains(";") || file.codePoints().anyMatch(c -> c < 32 || c == 127)) return null;
-            if (!file.toLowerCase(Locale.ROOT).matches(".+\\.(mp4|webm|mkv)")) return null;
+            if (!file.toLowerCase(Locale.ROOT).matches(embedded ? ".+\\.(mp4|m4v|webm|mkv)" : ".+\\.(mp4|webm|mkv)")) return null;
             String raw = u.getRawQuery(); if (raw == null) return null;
             Map<String,String> q = new HashMap<>();
             for (String part : raw.split("&", -1)) {

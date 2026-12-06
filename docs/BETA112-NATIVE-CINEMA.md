@@ -64,3 +64,25 @@ distribution, verify reproducibility, prepare complete corresponding source
 and notices for the chosen distribution, then validate execution inside the app
 sandbox, authenticated private loopback access, child shutdown and restart,
 cache eviction, and resource usage on physical Android devices.
+
+
+## Сборка APK со встроенным движком
+
+Экспериментальная сборка использует upstream MatriX.152 и [патч Watchlist](../tools/torrserver-watchlist.patch). Gradle проверяет артефакты обоих ABI, архив исходников и совпадение патча. Android устанавливает исполняемый PIE в собственный каталог нативных библиотек приложения. Имя libwatchlist_torrserver.so позволяет штатной установке Android извлечь его с исполняемыми правами.
+
+На Linux x86-64 с инструментами из предыдущего раздела выполните:
+
+~~~bash
+GO_BIN=/path/to/go bash tools/build_torrserver_android.sh --embedded /path/to/TorrServer /path/to/android-ndk-r27 /path/to/engine-output
+(cd /path/to/engine-output && sha256sum -c SHA256SUMS)
+WATCHLIST_STAGING_PUBLISHABLE_KEY=sb_publishable_local_fixture node tools/build_staging.cjs /path/to/local-native-shell --native
+(cd android && ./gradlew :app:assembleDebug -PwatchlistBundle=/path/to/local-native-shell -PwatchlistTorrServer=/path/to/engine-output)
+~~~
+
+Значение sb_publishable_local_fixture предназначено для локальной проверки без облачного входа. APK имеет отладочную подпись. Перед распространением APK подготовьте комплект GPL-3.0 с полным соответствующим исходным кодом движка, точными версиями зависимостей, патчем, скриптом сборки и уведомлениями. Папка engine-output содержит исходники закреплённого upstream с применённым патчем. Зависимости Go загружаются по go.mod и go.sum.
+
+В APK с поддерживаемым WebView режим «Встроенный TorrServer (Media3)» доступен в настройках TorrServer. В «Автоматическом» режиме проверяются сохранённые внешние профили, затем встроенный. «Только онлайн» пропускает движок. Воспроизведение требует доступного источника и пиров либо веб-сида. Домашний сервер для этого режима не нужен.
+
+Первый запрос запускает дочерний процесс и проверяет точный ответ /echo. Следующий запрос восстанавливает завершившийся процесс. Простой в 90 секунд без запросов и открытого Media3 завершает движок. При гибели родительского процесса дочерний завершится по EOF выделенного канала stdin. HTTP и peer слушают 127.0.0.1 на отдельных портах. Секрет HTTP живёт в нативном процессе и передаётся дочернему процессу отдельно для каждого запуска. WebView получает ограниченные ответы и идентификаторы. Media3 делает Range напрямую через нативный транспорт. MKV передаётся прогрессивно в Media3. Доступность дорожек зависит от декодеров устройства. Внешний TorrServer продолжает работать по прежнему контракту.
+
+Данные раздач хранятся в приватном каталоге приложения. Дисковый кэш видеофрагментов отключён. Кэш фрагментов в RAM составляет 32 МиБ на малопамятном устройстве или 64 МиБ на остальных и применяется к раздаче. GOMEMLIMIT 96/160 МиБ — мягкий ориентир Go. Общий RSS и потребление энергии требуют измерений. Для приёмки нужны установка на ARMv7 и ARM64, воспроизведение двух эпизодов, перемотка, принудительное завершение и восстановление процесса, работа внешнего сервера рядом со встроенным и проверка поведения после Back и длительной паузы.

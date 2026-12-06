@@ -39,6 +39,11 @@ public final class MainActivity extends Activity {
     private Button sample,reload;
     private boolean handoff, tv;
     private boolean bundled;
+    private EmbeddedTorrServer engine;
+    private boolean engineBridge;
+    private static final java.util.concurrent.ThreadPoolExecutor ENGINE_REQUESTS =
+        new java.util.concurrent.ThreadPoolExecutor(4, 4, 20, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.ArrayBlockingQueue<>(4));
     private final PosterLoader posters=new PosterLoader();
     private String stagingAppTitle() {
         try {
@@ -130,6 +135,7 @@ public final class MainActivity extends Activity {
         if(bundled)ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return artworkOrBundle(request);}
         });
+        installEngineBridge();
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
                 return artworkOrBundle(request);
@@ -162,7 +168,8 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(!StreamPolicy.trustedPage(url)||!StreamPolicy.trustedPage(view.getUrl())||patch==null)return;
-                view.evaluateJavascript("document.documentElement.dataset.watchlistNativeApp='true';document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
+                boolean embedded = engineBridge && "index.html".equals(StreamPolicy.bundledAsset(url, "GET"));
+                view.evaluateJavascript("document.documentElement.dataset.watchlistEmbeddedEngine='"+embedded+"';document.documentElement.dataset.watchlistNativeApp='true';document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
                     patchStatus="\"installed\"".equals(result)||"\"already installed\"".equals(result)?"активны":"не активны: "+result;
                     if(tv&&"активны".equals(patchStatus)){top.setVisibility(View.GONE);web.requestFocus();}
                     deliverNativeJournal();
@@ -177,6 +184,40 @@ public final class MainActivity extends Activity {
         if(state==null || web.restoreState(state)==null) web.loadUrl(home());
         if(tv)sample.requestFocus();else web.requestFocus();
     }
+    private void installEngineBridge() {
+        if (!bundled || !androidx.webkit.WebViewFeature.isFeatureSupported(
+                androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        engine = EmbeddedTorrServer.get(this);
+        if (!engine.available()) return;
+        androidx.webkit.WebViewCompat.addWebMessageListener(web, "WatchlistTorrTransport",
+            Collections.singleton("https://aganunu.github.io"), (view, message, origin, mainFrame, reply) -> {
+                if (!mainFrame || view != web ||
+                        !"index.html".equals(StreamPolicy.bundledAsset(view.getUrl(), "GET"))) return;
+                String value = message.getData();
+                if (value == null || value.length() > 12000) return;
+                try {
+                    JSONObject request = new JSONObject(value);
+                    String id = request.getString("id");
+                    if (!id.matches("[0-9a-f]{32}")) return;
+                    int generation = pageGeneration;
+                    ENGINE_REQUESTS.execute(() -> {
+                        String data = null;
+                        try { data = engine.request(request); } catch (Exception unavailable) {}
+                        final String result = data;
+                        runOnUiThread(() -> {
+                            if (view == web && generation == pageGeneration) {
+                                try {
+                                    reply.postMessage(new JSONObject().put("id", id)
+                                        .put("data", result == null ? JSONObject.NULL : result).toString());
+                                } catch (org.json.JSONException | IllegalStateException ignored) {}
+                            }
+                        });
+                    });
+                } catch (org.json.JSONException | java.util.concurrent.RejectedExecutionException ignored) {}
+            });
+        engineBridge = true;
+    }
+
     private String home(){return bundled?StreamPolicy.NATIVE_HOME:StreamPolicy.HOME;}
     private WebResourceResponse artworkOrBundle(WebResourceRequest request){
         WebResourceResponse local=bundledResponse(request);
@@ -277,7 +318,10 @@ public final class MainActivity extends Activity {
                 if(value==null||value.length()>12000)throw new IllegalArgumentException();
                 JSONObject data=new JSONObject(value);
                 String valid=StreamPolicy.validatePlayback(data.optString("url"));
-                if(valid==null)throw new IllegalArgumentException();
+                if (valid == null || StreamPolicy.embeddedPath(valid) != null &&
+                        (!engineBridge || !"index.html".equals(StreamPolicy.bundledAsset(page, "GET")))) {
+                    throw new IllegalArgumentException();
+                }
                 long position=data.optLong("positionMs",0);
                 if(position<0||position>604800000L)throw new IllegalArgumentException();
                 String title=data.optString("title"),label=data.optString("label");
@@ -422,7 +466,7 @@ public final class MainActivity extends Activity {
         }).setNegativeButton("Назад",null).show();
     }
     private void confirmPlayback(String url,String format,boolean stopWebPlayer){
-        String safe=StreamPolicy.validatePlayback(url);if(safe==null||handoff||isFinishing())return;
+        String safe=StreamPolicy.validatePlayback(url);if(safe==null||StreamPolicy.embeddedPath(safe)!=null||handoff||isFinishing())return;
         handoff=true;
         String host=Uri.parse(safe).getHost();
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Нативный плеер Watchlist")

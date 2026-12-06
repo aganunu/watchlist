@@ -1,0 +1,112 @@
+diff --git a/server/cmd/main.go b/server/cmd/main.go
+index 663f607..74ac7c7 100644
+--- a/server/cmd/main.go
++++ b/server/cmd/main.go
+@@ -7,6 +7,7 @@ package main
+ 
+ import (
+ 	"context"
++	"io"
+ 	"net"
+ 	"os"
+ 	"path/filepath"
+@@ -67,7 +68,15 @@ func (args) Version() string {
+ var params args
+ 
+ func main() {
+-	runtime.GOMAXPROCS(runtime.NumCPU())
++	if os.Getenv("WATCHLIST_TORRSERVER_TOKEN") != "" {
++		// The parent holds the anonymous pipe open for the life of this child.
++		go func() {
++			_, _ = io.Copy(io.Discard, os.Stdin)
++			os.Exit(0)
++		}()
++	} else {
++		runtime.GOMAXPROCS(runtime.NumCPU())
++	}
+ 
+ 	arg.MustParse(&params)
+ 
+@@ -97,7 +106,9 @@ func main() {
+ 	docs.SwaggerInfo.Version = version.Version
+ 
+ 	// Simple Usage:
+-	dnsResolve()
++	if os.Getenv("WATCHLIST_TORRSERVER_TOKEN") == "" {
++		dnsResolve()
++	}
+ 
+ 	// Advanced Usage:
+ 	// config := DNSConfig{
+diff --git a/server/server.go b/server/server.go
+index 2b72016..203bbea 100644
+--- a/server/server.go
++++ b/server/server.go
+@@ -28,6 +28,23 @@ func Start() error {
+ 	if err := settings.InitSets(settings.Args.RDB, settings.Args.SearchWA); err != nil {
+ 		return err
+ 	}
++	if os.Getenv("WATCHLIST_TORRSERVER_TOKEN") != "" {
++		sets := settings.BTsets
++		sets.CacheSize = 64 * 1024 * 1024
++		if os.Getenv("WATCHLIST_LOW_MEMORY") == "1" {
++			sets.CacheSize = 32 * 1024 * 1024
++		}
++		sets.UseDisk = false
++		sets.EnableDLNA = false
++		sets.EnableBonjour = false
++		sets.EnableLPD = false
++		sets.DisableUPNP = true
++		sets.DisableUpload = true
++		sets.RetrackersMode = 0
++		sets.EnableRutorSearch = false
++		sets.EnableTorznabSearch = false
++		sets.ConnectionsLimit = 25
++	}
+ 	// https checks
+ 	if settings.Args.Ssl {
+ 		// set settings ssl enabled
+diff --git a/server/web/server.go b/server/web/server.go
+index 2498bb3..e0ad18d 100644
+--- a/server/web/server.go
++++ b/server/web/server.go
+@@ -2,9 +2,11 @@ package web
+ 
+ import (
+ 	"crypto/tls"
++	"crypto/subtle"
+ 	"fmt"
+ 	"net"
+ 	"net/http"
++	"os"
+ 	"sort"
+ 	"time"
+ 
+@@ -79,7 +81,10 @@ func Start() error {
+ 		log.TLogln("BTS.Connect() error!", err)
+ 		return err
+ 	}
+-	rutor.Start()
++	token := os.Getenv("WATCHLIST_TORRSERVER_TOKEN")
++	if token == "" {
++		rutor.Start()
++	}
+ 
+ 	gin.SetMode(gin.ReleaseMode)
+ 
+@@ -97,6 +102,15 @@ func Start() error {
+ 	}
+ 
+ 	route := gin.New()
++	if token != "" {
++		route.Use(func(c *gin.Context) {
++			if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Watchlist-Engine")), []byte(token)) != 1 {
++				c.AbortWithStatus(http.StatusUnauthorized)
++				return
++			}
++			c.Next()
++		})
++	}
+ 	route.Use(log.WebLogger(), waf.WAF(), gin.Recovery(), cors.New(corsCfg), location.Default())
+ 	auth.SetupAuth(route)
+ 
