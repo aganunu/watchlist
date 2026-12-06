@@ -10,13 +10,14 @@ import org.json.JSONObject;
 
 /** Run against a disposable emulator with the staging APK copied to cache/updater_fixture.apk. */
 public final class UpdateVerifierFixture extends Instrumentation {
-    private boolean remoteFixture, embeddedFixture;
+    private boolean remoteFixture, embeddedFixture, episodeFixture;
     private String torrentFixture;
     @Override public void onCreate(Bundle options){
         super.onCreate(options);
         final String mode=options==null?"":options.getString("fixture","");
         remoteFixture=true;
         switch(mode){
+            case "episode-journal":episodeFixture=true;remoteFixture=false;break;
             case "embedded-engine":embeddedFixture=true;remoteFixture=false;break;
             case "dpad":break;
             case "torrent-dpad":torrentFixture=options.getString("torrent","");break;
@@ -34,6 +35,12 @@ public final class UpdateVerifierFixture extends Instrumentation {
     @Override public void onStart(){
         Bundle report=new Bundle();
         try{
+            if(episodeFixture){
+                EpisodeJournalFixture.run(getTargetContext());
+                report.putString("stream","\nPASS: episode journal isolation, reopen, progress and stale receipt\n");
+                finish(android.app.Activity.RESULT_OK,report);
+                return;
+            }
             if(embeddedFixture){
                 EmbeddedEngineFixture.run(getTargetContext());
                 report.putString("stream","\nPASS: Android embedded engine, loopback auth, crash restart and idle reclaim\n");
