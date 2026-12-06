@@ -122,12 +122,12 @@ final class EmbeddedTorrServer {
                 "--torrentaddr", "127.0.0.1:" + peer, "--path", state.getAbsolutePath());
             builder.directory(state);
             builder.redirectErrorStream(true);
-            builder.redirectOutput(ProcessBuilder.Redirect.to(new File("/dev/null")));
             builder.environment().put("WATCHLIST_TORRSERVER_TOKEN", token);
             builder.environment().put("WATCHLIST_LOW_MEMORY", lowMemory ? "1" : "0");
             builder.environment().put("GOMEMLIMIT", lowMemory ? "96MiB" : "160MiB");
             builder.environment().put("GOMAXPROCS", "2");
             child = builder.start();
+            drainOutput(child);
             long deadline = SystemClock.elapsedRealtime() + 7000;
             while (running(child) && SystemClock.elapsedRealtime() < deadline) {
                 HttpURLConnection probe = connection("/echo", 350);
@@ -147,6 +147,19 @@ final class EmbeddedTorrServer {
             retryAt = SystemClock.elapsedRealtime() + 3000;
             throw new IOException("Engine startup failed");
         }
+    }
+
+    private static void drainOutput(Process process) {
+        Thread drain = new Thread(() -> {
+            try (InputStream output = process.getInputStream()) {
+                byte[] buffer = new byte[8192];
+                while (output.read(buffer) != -1) {
+                    // Engine messages can contain source locators. Discard them.
+                }
+            } catch (IOException ignored) {}
+        }, "watchlist-torrserver-output");
+        drain.setDaemon(true);
+        drain.start();
     }
 
     private HttpURLConnection connection(String path, int timeout) throws IOException {
