@@ -492,6 +492,8 @@ public final class PlayerActivity extends Activity {
                     dialog.dismiss();
                 }).show();
         });
+        labels.add("Поток и кадры");
+        actions.add(()->showFrameDiagnostics(media));
         Format video=media.getVideoFormat(),audio=media.getAudioFormat();
         String info=(video==null?"":video.width>0&&video.height>0?video.width+" × "+video.height:"")+
             (video!=null&&video.sampleMimeType!=null?" · "+video.sampleMimeType:"")+
@@ -507,6 +509,27 @@ public final class PlayerActivity extends Activity {
             .setItems(labels.toArray(new String[0]),(dialog,which)->{if(player==media)actions.get(which).run();})
             .setNegativeButton("Закрыть",null).show();
     }
+    private void showFrameDiagnostics(ExoPlayer media) {
+        if(player!=media)return;
+        StringBuilder report=new StringBuilder();
+        Format video=media.getVideoFormat();
+        if(video!=null&&Float.isFinite(video.frameRate)&&video.frameRate>0)
+            report.append("Частота потока: ").append(String.format(java.util.Locale.ROOT,"%.2f",video.frameRate)).append(" кадр/с\n");
+        android.view.Display display=getWindowManager().getDefaultDisplay();
+        report.append("Частота дисплея: ").append(String.format(java.util.Locale.ROOT,"%.2f",display.getRefreshRate())).append(" Гц\n");
+        android.view.Display.HdrCapabilities hdr=display.getHdrCapabilities();
+        if(hdr!=null)report.append("HDR-режимов дисплея: ").append(hdr.getSupportedHdrTypes().length).append('\n');
+        androidx.media3.exoplayer.DecoderCounters counters=media.getVideoDecoderCounters();
+        if(counters!=null){
+            counters.ensureUpdated();
+            report.append("Кадров выведено: ").append(counters.renderedOutputBufferCount)
+                .append("\nКадров пропущено: ").append(counters.droppedBufferCount)
+                .append("\nМаксимум пропусков подряд: ").append(counters.maxConsecutiveDroppedBufferCount);
+        }else report.append("Статистика декодера пока недоступна.");
+        new android.app.AlertDialog.Builder(this).setTitle("Поток и кадры").setMessage(report)
+            .setPositiveButton("Закрыть",null).show();
+    }
+
     private String playbackErrorAdvice(PlaybackException error){
         boolean refresh=getIntent().getBooleanExtra("refreshOnRetry",false);
         ScopedMediaDataSource.Failure failure=transportFailure(error);

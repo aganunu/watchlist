@@ -202,8 +202,11 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 `;
   style.textContent+=`
 /* Readable shelf metadata and compact configuration on a remote-controlled screen. */
-.wl28-tv #b16Shelves .carousel{grid-auto-columns:clamp(128px,13.4vw,202px);gap:12px}
-.wl28-tv #b16Shelves .media-card>.poster{max-height:43vh}
+.wl28-tv #b16Shelves .carousel{grid-auto-columns:clamp(116px,12.2vw,176px);gap:10px}
+.wl28-tv[data-poster-size="small"] #b16Shelves .carousel{grid-auto-columns:clamp(100px,10.8vw,146px)}
+.wl28-tv[data-poster-size="large"] #b16Shelves .carousel{grid-auto-columns:clamp(128px,13.4vw,202px)}
+.wl28-tv #b16Shelves .media-card>.poster{max-height:36vh}
+.wl28-tv[data-poster-size="large"] #b16Shelves .media-card>.poster{max-height:42vh}
 .wl28-tv #b16Shelves .media-card.continue-card>.poster{aspect-ratio:4/5;max-height:34vh}
 .wl28-tv #b16Shelves .media-card>.poster:not([style*="background-image"]){background:linear-gradient(145deg,#293747,#182028 60%,#12191f)}
 .wl28-tv #b16Shelves .media-card:focus-within{outline:3px solid #ffdb66;outline-offset:-3px}

@@ -44,7 +44,8 @@ public final class MainActivity extends Activity {
     private static final java.util.concurrent.ThreadPoolExecutor ENGINE_REQUESTS =
         new java.util.concurrent.ThreadPoolExecutor(4, 4, 20, java.util.concurrent.TimeUnit.SECONDS,
             new java.util.concurrent.ArrayBlockingQueue<>(4));
-    private final PosterLoader posters=new PosterLoader();
+    private PosterLoader posters;
+    private long startedAt, webReadyMs=-1;
     private String stagingAppTitle() {
         try {
             String version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
@@ -78,6 +79,9 @@ public final class MainActivity extends Activity {
     private static final String HLS="https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        startedAt = android.os.SystemClock.elapsedRealtime();
+        android.app.ActivityManager manager = getSystemService(android.app.ActivityManager.class);
+        posters = new PosterLoader(manager != null && (manager.isLowRamDevice() || manager.getMemoryClass() <= 192));
         playbackJournal=new PlaybackJournal(this);
         UiModeManager mode=(UiModeManager)getSystemService(Context.UI_MODE_SERVICE);
         tv=mode!=null&&mode.getCurrentModeType()==Configuration.UI_MODE_TYPE_TELEVISION;
@@ -132,9 +136,8 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
-        if(bundled)ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
-            @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return artworkOrBundle(request);}
-        });
+        if(bundled)ServiceWorkerController.getInstance().setServiceWorkerClient(
+            new NativeBundleWorker(getApplicationContext().getAssets(),posters));
         installEngineBridge();
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
@@ -188,9 +191,16 @@ public final class MainActivity extends Activity {
                         } catch (Exception unknown) {}
                     }, "watchlist-decoder-profile").start();
                 }
+                final int evaluatedGeneration = pageGeneration;
                 view.evaluateJavascript("document.documentElement.dataset.watchlistEmbeddedEngine='"+embedded+"';document.documentElement.dataset.watchlistNativeApp='true';document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
+                    if(view!=web||evaluatedGeneration!=pageGeneration)return;
                     patchStatus="\"installed\"".equals(result)||"\"already installed\"".equals(result)?"активны":"не активны: "+result;
                     if(tv&&"активны".equals(patchStatus)){top.setVisibility(View.GONE);web.requestFocus();}
+                    if(webReadyMs<0&&"активны".equals(patchStatus)){
+                        webReadyMs=android.os.SystemClock.elapsedRealtime()-startedAt;
+                        if((getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)
+                            android.util.Log.i("WatchlistStartup","shellReadyMs="+webReadyMs+" bundled="+bundled);
+                    }
                     deliverNativeJournal();
                 });
             }
@@ -239,18 +249,32 @@ public final class MainActivity extends Activity {
 
     private String home(){return bundled?StreamPolicy.NATIVE_HOME:StreamPolicy.HOME;}
     private WebResourceResponse artworkOrBundle(WebResourceRequest request){
-        WebResourceResponse local=bundledResponse(request);
+        WebResourceResponse local=bundled?bundledResponse(getAssets(),request):null;
         return local!=null?local:posters.intercept(request);
     }
-    private WebResourceResponse bundledResponse(WebResourceRequest request){
-        if(!bundled)return null;
+
+    private static final class NativeBundleWorker extends ServiceWorkerClient {
+        private final android.content.res.AssetManager assets;
+        private final PosterLoader posters;
+
+        NativeBundleWorker(android.content.res.AssetManager assets,PosterLoader posters){
+            this.assets=assets;
+            this.posters=posters;
+        }
+        @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
+            WebResourceResponse local=bundledResponse(assets,request);
+            return local!=null?local:posters.intercept(request);
+        }
+    }
+
+    private static WebResourceResponse bundledResponse(android.content.res.AssetManager assets,WebResourceRequest request){
         String file=StreamPolicy.bundledAsset(request.getUrl().toString(),request.getMethod());
         if(file==null)return null;
         try{
             String type=file.endsWith(".html")?"text/html":file.endsWith(".png")?"image/png":
                 file.endsWith(".webmanifest")?"application/manifest+json":"application/javascript";
             return new WebResourceResponse(type,file.endsWith(".png")?null:"UTF-8",200,"OK",
-                Collections.singletonMap("Cache-Control","no-store"),getAssets().open("native-bundle/"+file));
+                Collections.singletonMap("Cache-Control","no-store"),assets.open("native-bundle/"+file));
         }catch(java.io.IOException e){return null;}
     }
     private String readPatch(String name){
@@ -481,7 +505,7 @@ public final class MainActivity extends Activity {
             else if(w==3)confirmPlayback(TORRENT,"auto",false);
             else if(w==4)startActivity(new Intent(this,UpdateActivity.class));
             else if(w==6)web.reload();
-            else new AlertDialog.Builder(this).setTitle(stagingAppTitle()).setMessage("Android "+android.os.Build.VERSION.RELEASE+" · Android TV: "+(tv?"да":"нет")+"\nВеб-часть: "+(bundled&&"index.html".equals(StreamPolicy.bundledAsset(web.getUrl(),"GET"))?"встроенная в APK":"опубликованный STAGING")+"\n"+posters.diagnostic()+"\nAndroid System WebView: "+webViewVersion()+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
+            else new AlertDialog.Builder(this).setTitle(stagingAppTitle()).setMessage("Android "+android.os.Build.VERSION.RELEASE+" · Android TV: "+(tv?"да":"нет")+"\nВеб-часть: "+(bundled&&"index.html".equals(StreamPolicy.bundledAsset(web.getUrl(),"GET"))?"встроенная в APK":"опубликованный STAGING")+"\nГотовность оболочки: "+(webReadyMs>=0?webReadyMs+" мс":"ожидание")+"\n"+posters.diagnostic()+"\nAndroid System WebView: "+webViewVersion()+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
         }).setNegativeButton("Назад",null).show();
     }
     private void confirmPlayback(String url,String format,boolean stopWebPlayer){
@@ -504,5 +528,10 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(web!=null)web.saveState(out);out.putString("nativeRequest",nativeRequest);out.putInt("nativeGeneration",nativeGeneration);}
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();deliverNativeJournal();}
-    @Override protected void onDestroy(){if(nativeOwner.get()==this)nativeOwner.clear();backupRequest=null;pendingBackup=null;finishDocumentSelection(null);if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(posters!=null&&(level==android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL||
+            level>=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))posters.clear();
+    }
+    @Override protected void onDestroy(){if(posters!=null)posters.close();if(nativeOwner.get()==this)nativeOwner.clear();backupRequest=null;pendingBackup=null;finishDocumentSelection(null);if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }
