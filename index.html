@@ -6927,19 +6927,26 @@ function b100OpenRows(id){
     }catch(_){return {kind:signal?.aborted?'cancelled':timed?'timeout':'network'}}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(reader){await reader.cancel().catch(()=>{});reader.releaseLock()}ctl.abort()}
   }
   // Explicit user action only; check no more than three safe, visible variants of this title.
-  function commonsProbeCandidates(rows){
+  function commonsProbeCandidates(rows, connection){
+    const economical=connection?.saveData===true||['slow-2g','2g','3g'].includes(connection?.effectiveType)||
+      Number.isFinite(connection?.downlink)&&connection.downlink>0&&connection.downlink<=1.5;
     const candidates=new Map();
     for(const r of rows||[]){
       if(r?.provider!=='Wikimedia Commons'||r.providerEndpoint||!['mp4','webm'].includes(r.format)||!commonsVideoUrl(r.url,r.format)||!safeAutomaticVersion(r))continue;
       if(!row(r,r.provider))continue;
       if(!candidates.has(r.url))candidates.set(r.url,r);
     }
-    const rank=r=>{const h=Number(r.quality?.match(/^(\d+)p$/)?.[1])||r.technical?.height||0;return h===480?0:h===360?1:h===720?2:h===240?3:h>0&&h<=1080?4:5};
+    const preferred=economical?[360,240,480,160,720]:[480,360,720,240];
+    const rank=r=>{
+      const h=Number(r.quality?.match(/^(\d+)p$/)?.[1])||r.technical?.height||0;
+      const priority=preferred.indexOf(h);
+      return priority>=0?priority:preferred.length+Number(!(h>0&&h<=1080));
+    };
     return [...candidates.values()].sort((a,b)=>rank(a)-rank(b)||Number(b.technical?.videoCodec==='VP8')-Number(a.technical?.videoCodec==='VP8')).slice(0,3);
   }
-  async function commonsProbeVariants(rows,fetcher=globalThis.fetch,signal,{valid=()=>true,onAttempt=null}={}){
+  async function commonsProbeVariants(rows,fetcher=globalThis.fetch,signal,{valid=()=>true,onAttempt=null,connection}={}){
     const attempts=[];const alive=()=>!signal?.aborted&&valid();
-    for(const source of commonsProbeCandidates(rows)){
+    for(const source of commonsProbeCandidates(rows,connection)){
       if(!alive())return {kind:'cancelled',attempts};
       try{onAttempt?.(source,attempts.length+1)}catch(_){}
       const result=await commonsProbe(source,fetcher,signal);
@@ -7816,7 +7823,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     const active=()=>openCtl===local&&visible()&&openCandidates===candidates&&!local.signal.aborted;
     const moveFromCheck=document.activeElement===openCheck;openCheck.disabled=true;openCancel.hidden=false;openStatus.hidden=false;openStatus.textContent='Проверяю доступные версии…';
     if(moveFromCheck)focusTvElement(openCancel);
-    let answer;try{answer=await B24Online.commonsProbeVariants(candidates,globalThis.fetch,local.signal,{valid:active,onAttempt:(row,n)=>{if(active())openStatus.textContent=`Проверка ${n} из ${candidates.length}: ${row.quality||row.format}…`}})}catch(_){answer={kind:'unavailable',attempts:[]}}
+    let answer;try{answer=await B24Online.commonsProbeVariants(candidates,globalThis.fetch,local.signal,{connection:navigator.connection,valid:active,onAttempt:(row,n)=>{if(active())openStatus.textContent=`Проверка ${n} из ${candidates.length}: ${row.quality||row.format}…`}})}catch(_){answer={kind:'unavailable',attempts:[]}}
     if(!active())return;
     const moveFocus=document.activeElement===openCancel;openCtl=null;openCheck.disabled=false;openCancel.hidden=true;
     if(answer.kind==='verified'&&allRows.includes(answer.source)&&candidates.includes(answer.source)){
@@ -7874,7 +7881,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     const focus=keys.get(document.activeElement),last=b34SuccessfulOnline.get(memoryKey)||rememberedPersistent,provider=b34ProviderPrefs().endpoint;
     const remembered=b38LastUsed(allRows,last,b34OnlineVariant);
     const sorted=b38RankRows(B24Online.ordered(rows,b23EFormatPreference()),order.value,remembered?last:null,provider,b34OnlineVariant,b35ResPixels);
-    const candidates=B24Online.commonsProbeCandidates(sorted);
+    const candidates=B24Online.commonsProbeCandidates(sorted,navigator.connection);
     if(candidates.length!==openCandidates.length||candidates.some((r,i)=>r!==openCandidates[i])){
       const moveFocus=[openCheck,openCancel,openPlay].includes(document.activeElement);resetOpenProbe();openCandidates=candidates;
       openCheck.hidden=!openCandidates.length;if(moveFocus)b37FocusSource([openCandidates.length?openCheck:null,refresh,results.firstElementChild].filter(Boolean));

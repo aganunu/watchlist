@@ -75,11 +75,10 @@ cache eviction, and resource usage on physical Android devices.
 ~~~bash
 GO_BIN=/path/to/go bash tools/build_torrserver_android.sh --embedded /path/to/TorrServer /path/to/android-ndk-r27 /path/to/engine-output
 (cd /path/to/engine-output && sha256sum -c SHA256SUMS)
-WATCHLIST_STAGING_PUBLISHABLE_KEY=sb_publishable_local_fixture node tools/build_staging.cjs /path/to/local-native-shell --native
-(cd android && ./gradlew :app:assembleDebug -PwatchlistBundle=/path/to/local-native-shell -PwatchlistTorrServer=/path/to/engine-output)
+python android/build_native.py --torrserver /path/to/engine-output
 ~~~
 
-Значение sb_publishable_local_fixture предназначено для локальной проверки без облачного входа. APK имеет отладочную подпись. Перед распространением APK подготовьте комплект GPL-3.0 с полным соответствующим исходным кодом движка, точными версиями зависимостей, патчем, скриптом сборки и уведомлениями. Папка engine-output содержит исходники закреплённого upstream с применённым патчем. Зависимости Go загружаются по go.mod и go.sum.
+Без файла staging-base.js сборщик создаёт пустую тестовую библиотеку и использует ключ-заглушку для локальной проверки без облачного входа. APK имеет отладочную подпись. Перед распространением APK подготовьте комплект GPL-3.0 с полным соответствующим исходным кодом движка, точными версиями зависимостей, патчем, скриптом сборки и уведомлениями. Папка engine-output содержит исходники закреплённого upstream с применённым патчем. Зависимости Go загружаются по go.mod и go.sum.
 
 В APK с поддерживаемым WebView режим «Встроенный TorrServer (Media3)» доступен в настройках TorrServer. В «Автоматическом» режиме проверяются сохранённые внешние профили, затем встроенный. «Только онлайн» пропускает движок. Воспроизведение требует доступного источника и пиров либо веб-сида. Домашний сервер для этого режима не нужен.
 

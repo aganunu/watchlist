@@ -100,6 +100,14 @@ test('quality probe ranks only safe Wikimedia variants, caps work at three and n
  const answer=await B.commonsProbeVariants(rows,async url=>{calls.push(url);return url.includes('480p')?bytes(header,503):bytes()});
  assert.equal(answer.kind,'verified');assert.equal(answer.source.quality,'360p');assert.equal(answer.attempts.length,2);assert.equal(calls.length,2);
 });
+test('quality probe prioritizes lower data use when the connection reports it',async()=>{
+ const rows=['720p','480p','360p','240p'].map(q=>variant(q));
+ const connection={saveData:true};const requests=[];
+ const chosen=B.commonsProbeCandidates(rows,connection);
+ assert.deepEqual(Array.from(chosen,r=>r.quality),['360p','240p','480p']);
+ const answer=await B.commonsProbeVariants(rows,async url=>{requests.push(url);return bytes()},undefined,{connection});
+ assert.equal(answer.source.quality,'360p');assert.equal(requests.length,1);
+});
 test('quality probe stops after three failures and does not claim playable video',async()=>{
  const rows=['240p','360p','480p','720p'].map(q=>variant(q));let calls=0;
  const result=await B.commonsProbeVariants(rows,async()=>{calls++;return bytes(header,503)});assert.equal(result.kind,'unavailable');assert.equal(result.attempts.length,3);assert.equal(calls,3);assert.equal(result.source,undefined);

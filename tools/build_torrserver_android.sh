@@ -63,7 +63,7 @@ build() {
     env GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 GOOS=android \
         GOARCH="$architecture" GOARM="$arm" CC="$toolchain/$compiler" \
         "$go_bin" build -mod=readonly -trimpath -buildvcs=false -tags=nosqlite \
-        -ldflags '-s -w -checklinkname=0 -X server/version.Version=MatriX.152' \
+        -ldflags '-s -w -checklinkname=0 -X server/version.Version=MatriX.152 -extldflags=-Wl,-z,max-page-size=16384' \
         -o "$staging/TorrServer-$abi" ./cmd
 }
 

@@ -94,17 +94,24 @@ def sign_release(unsigned, destination, sdk, store, env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("base", type=Path)
+    parser.add_argument("base", type=Path, nargs="?", help="Staging fixture. Omit for a local offline test shell.")
+    parser.add_argument("--torrserver", type=Path, help="Verified output of build_torrserver_android.sh --embedded")
     parser.add_argument("--release", action="store_true", help="Sign staging with the approved release certificate")
     options = parser.parse_args()
-    base = options.base.resolve(strict=True)
-    if base.name != "staging-base.js" or base.stat().st_size > 1_000_000:
+    base = options.base.resolve(strict=True) if options.base else None
+    if options.release and base is None:
+        parser.error("--release requires a staging fixture")
+    if options.release and options.torrserver:
+        parser.error("Use a local debug build for the embedded TorrServer candidate.")
+    if base is not None and (base.name != "staging-base.js" or base.stat().st_size > 1_000_000):
         raise SystemExit("Provide the bounded staging-base.js synthetic fixture from the staging repository.")
     env = os.environ.copy()
     store = release_configuration(env) if options.release else None
     if options.release and subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True).strip():
         raise SystemExit("Commit tracked source changes before creating a release-signed APK.")
     build_env = {name: value for name, value in env.items() if name not in SIGNER_ENV}
+    if base is None:
+        build_env["WATCHLIST_STAGING_PUBLISHABLE_KEY"] = "sb_publishable_local_fixture"
     jdk = compatible_java(env)
     sdk = platform_sdk(env)
     env.update(JAVA_HOME=str(jdk), ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk))
@@ -118,9 +125,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="watchlist-native-") as directory:
         bundle = Path(directory)
         subprocess.run(["node", ROOT / "tools" / "build_staging.cjs", bundle, "--native"], cwd=ROOT, env=build_env, check=True)
-        shutil.copyfile(base, bundle / "staging-base.js")
+        if base is not None:
+            shutil.copyfile(base, bundle / "staging-base.js")
         expected_assets = stamp_bundle(bundle, ROOT / "index.html", env["WATCHLIST_STAGING_SOURCE_REF"])
         args = ["--no-daemon", "--console=plain", f"-PwatchlistBundle={bundle}", f":app:assemble{variant}"]
+        if options.torrserver:
+            args.insert(-1, f"-PwatchlistTorrServer={options.torrserver.resolve(strict=True)}")
         runner = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(["gradlew.bat", *args])] if WINDOWS else ["bash", "./gradlew", *args]
         subprocess.run(runner, cwd=ANDROID, env=build_env, check=True)
     output = ANDROID / "app" / "build" / "outputs" / "apk" / variant.lower()

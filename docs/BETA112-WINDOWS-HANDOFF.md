@@ -24,4 +24,4 @@ git log --oneline 4f8216b..import/beta112-120-cloud
 git worktree add ../watchlist-beta112-120 import/beta112-120-cloud
 ~~~
 
-Для автономного APK сначала соберите движок в Linux x86-64 или WSL2. Версии инструментов, параметры сборки и инструкция для тестового запуска приведены в [Beta 112 Native Cinema](BETA112-NATIVE-CINEMA.md). В Windows можно запустить android/gradlew.bat и передать пути к подготовленным каталогам в параметрах -PwatchlistBundle и -PwatchlistTorrServer.
+Для автономного APK сначала соберите движок в Linux x86-64 или WSL2. Версии инструментов, параметры сборки и инструкция для тестового запуска приведены в [Beta 112 Native Cinema](BETA112-NATIVE-CINEMA.md). В Windows запустите `python android/build_native.py --torrserver C:\path\to\engine-output` из импортированной рабочей копии. Для сборки требуются JDK 17 или 21, Node.js, Python и Android SDK 35.

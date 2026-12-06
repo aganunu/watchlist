@@ -1,2 +1,3 @@
 
-tools/torrserver-watchlist.patch -whitespace
+tools/torrserver-watchlist.patch text eol=lf -whitespace
+tools/build_torrserver_android.sh text eol=lf

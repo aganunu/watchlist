@@ -67,6 +67,10 @@ function buildStaging(output, key, sourceRef = '', {native = false} = {}) {
   Object.assign(manifest,{name:'Watchlist STAGING',short_name:'WL Test',id:'./?staging=1',start_url:'./?staging=1',scope:'./'});
   fs.mkdirSync(dest,{recursive:true});
   fs.writeFileSync(path.join(dest,'index.html'),html);
+  if (native && key === 'sb_publishable_local_fixture') {
+    fs.writeFileSync(path.join(dest,'staging-base.js'),
+      'const DATA = {"movies":[],"series":[]};\nconst GENRE_COLORS = {};\n');
+  }
   fs.writeFileSync(path.join(dest,'sw.js'),worker);
   fs.writeFileSync(path.join(dest,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'\n');
   for (const file of FILES) fs.copyFileSync(path.join(ROOT,file),path.join(dest,file));
