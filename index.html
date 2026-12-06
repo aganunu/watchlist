@@ -1470,7 +1470,7 @@ function updateProfile(){
 // Beta 56–65: guest-safe media discovery and explicit source selection.
 // Begin Beta65 pure helpers
 function b65OpenFilmList(){
-  return [
+  const builtIn=[
     {id:10378,title:'Big Buck Bunny',original_title:'Big Buck Bunny',year:2008,aliases:['большой бак банни','биг бак банни','большой кролик'],description:'Открытый короткометражный мультфильм Blender Foundation.'},
     {id:45745,title:'Sintel',original_title:'Sintel',year:2010,aliases:['синтел'],description:'Открытый анимационный фильм Blender Foundation.'},
     {id:133701,title:'Tears of Steel',original_title:'Tears of Steel',year:2012,aliases:['слёзы стали','слезы стали'],description:'Открытый научно-фантастический короткометражный фильм Blender Foundation.'},
@@ -1482,6 +1482,9 @@ function b65OpenFilmList(){
     {id:234,title:'Кабинет доктора Калигари',original_title:'Das Cabinet des Dr. Caligari',year:1920,aliases:['The Cabinet of Dr. Caligari'],description:'Немой фильм Роберта Вине с немецкими интертитрами.',license:'Общественное достояние'},
     {id:653,title:'Носферату. Симфония ужаса',original_title:'Nosferatu, eine Symphonie des Grauens',year:1922,aliases:['Nosferatu','Мурнау'],description:'Немой фильм Фридриха Вильгельма Мурнау. Доступна версия с французскими интертитрами.',license:'CC0 1.0'}
   ];
+  if(typeof b120ManagedFilms!=='function')return builtIn;
+  const ids=new Set(builtIn.map(film=>film.id));
+  return [...builtIn,...b120ManagedFilms().filter(film=>!ids.has(film.id))];
 }
 function b65OpenFilmDetails(media,id){
   if(media!=='movie'||!(typeof id==='number'&&Number.isSafeInteger(id)||typeof id==='string'&&/^[1-9]\d{0,14}$/.test(id)))return null;
@@ -5974,7 +5977,7 @@ $$('[data-type]').forEach(b=>b.onclick=()=>{$$('[data-type]').forEach(x=>x.class
 $$('[data-state]').forEach(b=>b.onclick=()=>{const was=b.classList.contains('active');$$('[data-state]').forEach(x=>x.classList.remove('active'));stateFilter=was?'all':b.dataset.state;if(!was)b.classList.add('active');applyFilters()});
 $$('[data-search-type]').forEach(b=>b.onclick=()=>{$$('[data-search-type]').forEach(x=>x.classList.remove('active'));b.classList.add('active');searchType=b.dataset.searchType;renderSearch()});
 $$('[data-state-go]').forEach(b=>b.addEventListener('click',()=>{stateFilter=b.dataset.stateGo||'all';showView('list');$$('[data-state]').forEach(x=>x.classList.toggle('active',x.dataset.state===stateFilter));applyFilters()}));
-;(async()=>{try{captureDeviceRemoteLink();const invite=takeHomeEngineInviteHash();loadState();cloudSession=await restoreCloudSession();checkHomeEnginePairingAccount();cloudDeviceId=loadCloudDeviceId();BASE=await fetchBase();rebuild();if(cloudAuthRouteBlocked){showView('home',{restore:true,route:false});showCloudAuthStartupNotice();return}appRouteReady=true;applyAppRoute({initial:true});if(cloudAuthStartupNotice)showCloudAuthStartupNotice();else if(invite&&!loadCloudRecoverySession())openHomeEngineAccountPairing(invite);refreshTrustedReceiver();startCloudAutoSync();b80StartArtworkFallback();document.getElementById('b100ArtCheck').onclick=()=>openArtworkDiagnostics();window.watchlistNativeRequestJournal?.()}catch(e){$('#heroCount').textContent='Ошибка загрузки';$('#list').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}})()
+;(async()=>{try{captureDeviceRemoteLink();const invite=takeHomeEngineInviteHash();loadState();cloudSession=await restoreCloudSession();checkHomeEnginePairingAccount();cloudDeviceId=loadCloudDeviceId();BASE=await fetchBase();rebuild();if(cloudAuthRouteBlocked){showView('home',{restore:true,route:false});showCloudAuthStartupNotice();return}appRouteReady=true;applyAppRoute({initial:true});if(cloudAuthStartupNotice)showCloudAuthStartupNotice();else if(invite&&!loadCloudRecoverySession())openHomeEngineAccountPairing(invite);refreshTrustedReceiver();startCloudAutoSync();b80StartArtworkFallback();b120ProviderRefresh();document.getElementById('b100ArtCheck').onclick=()=>openArtworkDiagnostics();window.watchlistNativeRequestJournal?.()}catch(e){$('#heroCount').textContent='Ошибка загрузки';$('#list').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}})()
 // RC5: explicit on-screen search keyboard; no user-agent guesses or password capture.
 const RC5_SEARCH_IDS=new Set(['homeSearch','listSearch','search','manualQuery','tmdbQ','tonightSearch','b19CollectionName','b20Note']);
 const RC5_KEYS={ru:['йцукенгшщзхъ','фывапролджэ','ячсмитьбюё'],en:['qwertyuiop','asdfghjkl','zxcvbnm'],num:['1234567890','-_.:,!?/','@#&()+']};
@@ -6743,7 +6746,7 @@ function b100OpenRows(id){
     const candidates=merge(rows,now).filter(r=>r.format===previous.format&&r.audio===previous.audio&&r.quality===previous.quality&&r.label===previous.label);
     return candidates.length===1?{...candidates[0],provider:previous.provider}:null;
   }
-  function openFilms(t){
+  function builtInFilms(t){
     const id=identity(t);if(id?.media!=='movie')return [];
     const films={
       10378:['c/c0/Big_Buck_Bunny_4K.webm','Big Buck Bunny',2008,'Без диалогов'],
@@ -6779,6 +6782,11 @@ function b100OpenRows(id){
       label:'Big Buck Bunny · MP4',technical:{width:853,height:480,videoCodec:'H.264',audioCodec:'AAC'},
       attribution:'© 2008 Blender Foundation · CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ · https://peach.blender.org/about/'},'W3C / Blender Open Movie'));
     return sources.filter(Boolean);
+  }
+  function openFilms(t){
+    const original=builtInFilms(t);
+    const exact=identity(t);
+    return exact&&typeof b120ManagedRows==='function'?merge([...original,...b120ManagedRows(exact)]):original;
   }
   async function fetchPayload(url,fetcher,signal,{sparql=false,timeout=8000,limit=maxBytes}={}){
     if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
@@ -7047,7 +7055,7 @@ function b100OpenRows(id){
     return row(r,r.provider,now)?r:null;
   }
   function ordered(rows,preferred){return [...rows].sort((a,b)=>Number(b.format===preferred)-Number(a.format===preferred))}
-  return Object.freeze({identity,same,endpoint,endpoints,row,normalize,merge,openFilms,commonsLookup,commonsBrowse,commonsProbe,commonsProbeCandidates,commonsProbeVariants,commonsProbeMessage,lookup,lookupAll,ordered,autoCandidate,replacement,declaration,snapshot,parseSnapshot,safeAutomaticVersion});
+  return Object.freeze({identity,same,endpoint,endpoints,row,normalize,merge,openFilms,commonsLookup,commonsBrowse,commonsProbe,commonsProbeCandidates,commonsProbeVariants,commonsProbeMessage,lookup,lookupAll,ordered,autoCandidate,replacement,declaration,snapshot,parseSnapshot,safeAutomaticVersion,fetchPayload});
 })();
 
 // Beta 24 I/J: device-local catalog management, explicit diagnostics and variant filters.
@@ -7379,11 +7387,147 @@ async function b106Lookup(ep,target,fetcher,signal,{keepExpired=false,fresh=fals
   const rows=catalogue.get(JSON.stringify(id))?.sources||[];
   return keepExpired?rows:B24Online.merge(rows);
 }
-function b113CommonsEnabled(target){return B24Online.identity(target)?.media==='movie'&&b16Load('watchlist_b113_commons',true)!==false}
+function b113CommonsEnabled(target){
+  const managed=typeof b120Registry!=='undefined'&&b120Registry?.expiresAt>Date.now()?b120Registry.commons:true;
+  return managed&&B24Online.identity(target)?.media==='movie'&&b16Load('watchlist_b113_commons',true)!==false;
+}
 function b106LookupAll(endpoints,target,fetcher,signal,onProgress=null,{fresh=false,commons=false}={}){
   return B24Online.lookupAll(endpoints,target,fetcher,signal,onProgress,
     {load:(ep,t,f,s,options)=>b106Lookup(ep,t,f,s,{...options,fresh}),name:b106ProviderName,commons:commons&&b113CommonsEnabled(target)});
 }
+const B120_BUILTIN_PROVIDERS=[{id:'commons-open-films',name:'Wikimedia Commons',items:[
+  {"target":{"media":"movie","tmdbId":9761},"title":"Elephants Dream","year":2006,"license":"CC BY 2.5","sourcePage":"https://commons.wikimedia.org/wiki/File:Elephants_Dream_%282006%29.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/a/a2/Elephants_Dream_%282006%29.webm","format":"webm","quality":"1080p","audio":"English","label":"Elephants Dream","attribution":"Orange Open Movie Team","technical":{"width":1920,"height":1080,"sizeBytes":840078359}}]},
+  {"target":{"media":"movie","tmdbId":253774},"title":"Caminandes: Gran Dillama","year":2013,"license":"CC BY-SA 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/7/7c/Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm","format":"webm","quality":"1080p","audio":"Без диалогов","label":"Caminandes: Gran Dillama","attribution":"Pablo Vazquez, Beorn Leonard and Francesco Siddi","technical":{"width":1920,"height":1080,"sizeBytes":43033601}}]},
+  {"target":{"media":"movie","tmdbId":406956},"title":"Caminandes: Llamigos","year":2016,"license":"CC BY 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm","format":"webm","quality":"1080p","audio":"Без диалогов","label":"Caminandes: Llamigos","attribution":"Blender Foundation","technical":{"width":1920,"height":1080,"sizeBytes":59968030}}]}
+]}];
+const B120Registry=(()=>{
+  const maxBytes=384*1024, lifetime=35*86400000;
+  const mediaHosts=new Set(['upload.wikimedia.org','download.blender.org','media.xiph.org','media.w3.org']);
+  const evidenceHosts=new Set(['commons.wikimedia.org','studio.blender.org','orange.blender.org']);
+  function decode(value,max){
+    if(typeof value!=='string'||!value.length||value.length>Math.ceil(max*4/3)||!/^[A-Za-z0-9_-]+$/.test(value))throw Error('Invalid registry encoding');
+    const data=Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+    if(data.length>max)throw Error('Registry is too large');
+    return data;
+  }
+  function publicUrl(value,hosts){
+    if(typeof value!=='string'||value.length>1000)throw Error('Invalid registry URL');
+    const url=new URL(value);
+    if(url.protocol!=='https:'||url.port||url.username||url.password||url.hash||!hosts.has(url.hostname))throw Error('Unapproved registry origin');
+    return url;
+  }
+  const clean=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n&&!/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(v);
+  function index(providers,online=B24Online){
+    if(!Array.isArray(providers)||providers.length>8)throw Error('Invalid provider list');
+    const seen=new Set(),entries=new Map(),films=new Map();
+    for(const provider of providers){
+      const {id,name,items}=provider||{};
+      if(!/^[a-z][a-z0-9-]{2,47}$/.test(id||'')||seen.has(id)||!clean(name,80)||(!Array.isArray(items)||items.length>300))throw Error('Invalid managed provider');
+      seen.add(id);
+      const licensed=items.map(item=>{
+        if(!clean(item?.title,120)||!Number.isSafeInteger(item.year)||item.year<1870||item.year>2200||
+           !/^(?:Public domain|CC0 1\.0|CC BY(?:-SA)? (?:1\.0|2\.[05]|3\.0|4\.0))$/.test(item.license||'')||
+           !Array.isArray(item.sources)||!item.sources.length||item.sources.length>8)throw Error('Missing licence or media');
+        const evidence=publicUrl(item.sourcePage,evidenceHosts);
+        if(evidence.search)throw Error('Invalid licence evidence');
+        return {...item,sources:item.sources.map(source=>{
+          const media=publicUrl(source?.url,mediaHosts);
+          if(!['mp4','webm'].includes(source.format)||!media.pathname.toLowerCase().endsWith('.'+source.format)||
+             !clean(source.attribution,250))throw Error('Invalid licensed rendition');
+          const attribution=source.attribution+' · '+item.license+' · '+evidence.href;
+          if(attribution.length>250)throw Error('Attribution is too long');
+          return {...source,attribution};
+        })};
+      });
+      const parsed=online.parseSnapshot({version:1,items:licensed},name);
+      const licenses=new Map(licensed.map(item=>[item.target.tmdbId,item.license]));
+      for(const [key,item] of parsed){
+        if(!item.sources.length)throw Error('No valid managed rendition');
+        entries.set(key,[...entries.get(key)||[],...item.sources]);
+        if(item.target.media==='movie'&&!films.has(item.target.tmdbId)){
+          films.set(item.target.tmdbId,{id:item.target.tmdbId,title:item.title,original_title:item.originalTitle||item.title,
+            year:item.year,aliases:[],description:'Открытый фильм · '+name,license:licenses.get(item.target.tmdbId)});
+        }
+      }
+    }
+    return {entries,films};
+  }
+  async function verify(envelope,publicKey,{now=Date.now(),subtle=globalThis.crypto?.subtle,online=B24Online}={}){
+    if(envelope?.alg!=='ES256'||!subtle)throw Error('Registry verification unavailable');
+    const payload=decode(envelope.payload,maxBytes),signature=decode(envelope.signature,64);
+    if(signature.length!==64)throw Error('Invalid registry signature');
+    const key=await subtle.importKey('jwk',publicKey,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+    if(!await subtle.verify({name:'ECDSA',hash:'SHA-256'},key,signature,payload))throw Error('Invalid registry signature');
+    const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(payload));
+    const {schema,revision,issuedAt,expiresAt,commons,providers}=data;
+    if(schema!==1||!Number.isSafeInteger(revision)||revision<1||!Number.isSafeInteger(issuedAt)||
+       !Number.isSafeInteger(expiresAt)||issuedAt>now+5*60000||expiresAt<=issuedAt||
+       expiresAt-issuedAt>lifetime||typeof commons!=='boolean')throw Error('Invalid registry version or validity');
+    return {revision,expiresAt,commons,...index(providers,online)};
+  }
+  return Object.freeze({verify,index});
+})();
+const B120_REGISTRY_KEY='watchlist_b120_registry';
+let b120Registry=null,b120EmbeddedCatalogue=null,b120Expiration=0,b120RegistryJob=null,b120LastRegistryCheck=0;
+function b120ManagedCatalogue(){
+  if(!b120EmbeddedCatalogue)b120EmbeddedCatalogue=B120Registry.index(B120_BUILTIN_PROVIDERS);
+  return b120Registry?.expiresAt>Date.now()?b120Registry:b120EmbeddedCatalogue;
+}
+function b120ManagedRows(identity){
+  const key=JSON.stringify(identity),active=b120ManagedCatalogue();
+  return [...active.entries.get(key)||[],...(active===b120EmbeddedCatalogue?[]:b120EmbeddedCatalogue.entries.get(key)||[])];
+}
+function b120ManagedFilms(){
+  const active=b120ManagedCatalogue();
+  return [...new Map([...b120EmbeddedCatalogue.films,...active.films]).values()];
+}
+function b120ActivateRegistry(value){
+  if(value.expiresAt<=Date.now()||value.revision<=(b120Registry?.revision||0))return;
+  b120Registry=value;
+  clearTimeout(b120Expiration);
+  const expire=()=>{
+    if(b120Registry!==value)return;
+    const remaining=value.expiresAt-Date.now();
+    if(remaining>0){b120Expiration=setTimeout(expire,Math.min(remaining,2147483647));return}
+    b109InvalidateProviders();
+  };
+  b120Expiration=setTimeout(expire,Math.min(value.expiresAt-Date.now(),2147483647));
+  b109InvalidateProviders();
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible')b120ProviderRefresh();
+});
+function b120ProviderRefresh(){
+  if(b120RegistryJob)return b120RegistryJob;
+  const config=document.getElementById('watchlist-provider-registry');
+  if(!config||Date.now()-b120LastRegistryCheck<30*60000)return Promise.resolve();
+  b120LastRegistryCheck=Date.now();
+  b120RegistryJob=(async()=>{
+    const {url,publicKey}=JSON.parse(config.textContent);
+    const readAccepted=async()=>{
+      const cached=b16Load(B120_REGISTRY_KEY,null);
+      if(!cached)return 0;
+      try{
+        const prior=await B120Registry.verify(cached,publicKey);
+        b120ActivateRegistry(prior);
+        return prior.revision;
+      }catch(_){return 0}
+    };
+    await readAccepted();
+    const envelope=await B24Online.fetchPayload(url,globalThis.fetch,undefined,{limit:530*1024});
+    const next=await B120Registry.verify(envelope,publicKey);
+    const accept=async()=>{
+      const floor=Math.max(await readAccepted(),b120Registry?.revision||0);
+      if(next.revision<=floor||next.expiresAt<=Date.now())return;
+      b16Save(B120_REGISTRY_KEY,envelope);
+      b120ActivateRegistry(next);
+    };
+    if(globalThis.navigator?.locks)await navigator.locks.request(B120_REGISTRY_KEY,accept);
+    else await accept();
+  })().catch(()=>{}).finally(()=>{b120RegistryJob=null});
+  return b120RegistryJob;
+}
+
 const b108OnlineCache=new Map();
 const b108OnlineRequests=new Map();
 let b108DetailSources=null;

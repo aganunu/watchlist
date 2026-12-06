@@ -28,6 +28,19 @@ function isolateStorageKeys(html){
     STORAGE_KEYS.has(key)?"'watchlist_staging_"+key.slice('watchlist_'.length)+"'":literal);
 }
 
+function registryElement(configFile) {
+  if (!configFile) return '';
+  const {url,publicKey}=JSON.parse(fs.readFileSync(configFile,'utf8'));
+  const endpoint=new globalThis.URL(url);
+  if(endpoint.protocol!=='https:'||endpoint.port||endpoint.username||endpoint.password||endpoint.hash||endpoint.search||
+     !/^[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*$/.test(endpoint.hostname)||endpoint.hostname.endsWith('.local')||
+     publicKey?.kty!=='EC'||publicKey.crv!=='P-256'||'d' in publicKey||
+     ![publicKey.x,publicKey.y].every(value=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value)))
+    throw new Error('Invalid HTTPS endpoint or P-256 public key for the provider registry.');
+  const config={url:endpoint.href,publicKey:{kty:'EC',crv:'P-256',x:publicKey.x,y:publicKey.y}};
+  return '<script type="application/json" id="watchlist-provider-registry">'+JSON.stringify(config).replaceAll('<','\\u003c')+'</script>\n';
+}
+
 function buildStaging(output, key, sourceRef = '', {native = false} = {}) {
   if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key || '')) throw new Error('Set WATCHLIST_STAGING_PUBLISHABLE_KEY.');
   if (sourceRef && !/^[a-f0-9]{40}$/.test(sourceRef)) throw new Error('Unexpected staging source ref.');
@@ -43,7 +56,7 @@ function buildStaging(output, key, sourceRef = '', {native = false} = {}) {
     .replace(/const SUPABASE_URL='[^']+',SUPABASE_KEY='[^']+';/,`const SUPABASE_URL='${URL}',SUPABASE_KEY='${key}';`)
     .replace(/CLOUD_RECOVERY_REDIRECT='[^']+'/,`CLOUD_RECOVERY_REDIRECT='${APP_URL}'`)
     .replaceAll("sw.js?v="+marker,"sw.js?v="+MARKER)
-    .replace('<head>','<head>\n<meta name="watchlist-source-sha256" content="'+crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,'index.html'))).digest('hex')+'">\n<meta name="robots" content="noindex, nofollow">'+
+    .replace('<head>','<head>\n'+registryElement(process.env.WATCHLIST_PROVIDER_REGISTRY_CONFIG)+'<meta name="watchlist-source-sha256" content="'+crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,'index.html'))).digest('hex')+'">\n<meta name="robots" content="noindex, nofollow">'+
       (sourceRef?`\n<meta name="watchlist-source-ref" content="${sourceRef}">`:''))
     .replace('<body>',native?'<body>':'<body>\n<aside style="padding:8px 12px;background:#78350f;color:white">Watchlist Beta 112 · STAGING · только тестовые данные</aside>')
     .replace('<script>','<script>\nif(location.href.startsWith("https://aganunu.github.io/")&&!location.pathname.startsWith("/watchlist-staging/"))throw new Error("Staging page served outside its assigned path");');
