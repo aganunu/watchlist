@@ -17,6 +17,7 @@ function check(label,condition){assert.ok(condition,label);console.log('PASS '+l
  await page.evaluate(source=>{
  const script=document.createElement('script');script.textContent=`
  const SUPABASE_URL='https://wrzzovcutvugibduwwjm.supabase.co',SUPABASE_KEY='fixture-publishable';
+ const LOCAL_NATIVE_CLOUD_FIXTURE=false;
  let cloudSession=null,calls=[],last='',directMode='fail',directCalls=0,held=[];
  const B100Artwork={last:''},$=s=>document.querySelector(s),loadCloudRecoverySession=()=>null,loadCloudSession=()=>null;
  function b100ArtRecord(field,status){B100Artwork.last=status;last=status}
