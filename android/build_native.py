@@ -73,7 +73,7 @@ def release_configuration(env, root=ROOT):
     return store
 
 
-def sign_release(unsigned, destination, sdk, store, env):
+def sign_release(unsigned, destination, sdk, store, env, *, acceptance=False, instrumentation=False):
     tools = sdk / "build-tools" / "35.0.0"
     apksigner = tools / ("apksigner.bat" if WINDOWS else "apksigner")
     with tempfile.TemporaryDirectory(prefix="verified-", dir=destination.parent) as temp:
@@ -88,8 +88,21 @@ def sign_release(unsigned, destination, sdk, store, env):
             # interpolating an untrusted keystore path into a PowerShell command.
             if any(c in str(store)+str(signed)+str(unsigned)+str(apksigner) for c in '%!&|<>^"'):
                 raise SystemExit("Signing paths cannot contain shell metacharacters on Windows.")
+            command = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(command)]
         subprocess.run(command, env=env, check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        inspect(signed, tools, env[SIGNER_ENV[4]])
+        if acceptance:
+            verify = [str(apksigner), "verify", "--print-certs", str(signed)]
+            if WINDOWS:
+                verify = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(verify)]
+            verification = subprocess.check_output(
+                verify, env=env, text=True, timeout=60)
+            signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$", verification, re.M)
+            if [value.lower() for value in signers] != [env[SIGNER_ENV[4]].lower()]:
+                raise SystemExit("The acceptance APK does not match the recorded certificate.")
+            if not instrumentation:
+                inspect(signed, tools)
+        else:
+            inspect(signed, tools, env[SIGNER_ENV[4]])
         signed.replace(destination)
 
 def main():
@@ -97,18 +110,22 @@ def main():
     parser.add_argument("base", type=Path, nargs="?", help="Staging fixture. Omit for a local offline test shell.")
     parser.add_argument("--torrserver", type=Path, help="Verified output of build_torrserver_android.sh --embedded")
     parser.add_argument("--release", action="store_true", help="Sign staging with the approved release certificate")
+    parser.add_argument("--acceptance", action="store_true", help="Build a local debug app and test APK signed by the installed certificate")
+    parser.add_argument("--offline", action="store_true", help="Use the existing Gradle cache")
     options = parser.parse_args()
     base = options.base.resolve(strict=True) if options.base else None
     if options.release and base is None:
         parser.error("--release requires a staging fixture")
     if options.release and options.torrserver:
         parser.error("Use a local debug build for the embedded TorrServer candidate.")
+    if options.acceptance and (options.release or base is not None or not options.torrserver):
+        parser.error("--acceptance requires --torrserver and the local fixture shell.")
     if base is not None and (base.name != "staging-base.js" or base.stat().st_size > 1_000_000):
         raise SystemExit("Provide the bounded staging-base.js synthetic fixture from the staging repository.")
     env = os.environ.copy()
-    store = release_configuration(env) if options.release else None
-    if options.release and subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True).strip():
-        raise SystemExit("Commit tracked source changes before creating a release-signed APK.")
+    store = release_configuration(env) if options.release or options.acceptance else None
+    if store and subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True).strip():
+        raise SystemExit("Commit tracked source changes before signing an APK.")
     build_env = {name: value for name, value in env.items() if name not in SIGNER_ENV}
     if base is None:
         build_env["WATCHLIST_STAGING_PUBLISHABLE_KEY"] = "sb_publishable_local_fixture"
@@ -131,6 +148,10 @@ def main():
         args = ["--no-daemon", "--console=plain", f"-PwatchlistBundle={bundle}", f":app:assemble{variant}"]
         if options.torrserver:
             args.insert(-1, f"-PwatchlistTorrServer={options.torrserver.resolve(strict=True)}")
+        if options.offline:
+            args.insert(0, "--offline")
+        if options.acceptance:
+            args.append(":app:assembleDebugAndroidTest")
         runner = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(["gradlew.bat", *args])] if WINDOWS else ["bash", "./gradlew", *args]
         subprocess.run(runner, cwd=ANDROID, env=build_env, check=True)
     output = ANDROID / "app" / "build" / "outputs" / "apk" / variant.lower()
@@ -148,6 +169,22 @@ def main():
             os.environ[name] = env[name]
         sign_release(apk, signed, sdk, store, env)
         apk = signed
+    elif options.acceptance:
+        os.environ.update(JAVA_HOME=str(jdk), PATH=env["PATH"])
+        destination = output.parent / "acceptance"
+        destination.mkdir(exist_ok=True)
+        test = output.parent / "androidTest" / "debug" / "app-debug-androidTest.apk"
+        # Stage both before replacing results. A failed test signing leaves the old pair intact.
+        with tempfile.TemporaryDirectory(prefix="pair-", dir=destination) as folder:
+            signed = Path(folder) / "watchlist-acceptance.apk"
+            signed_test = Path(folder) / "watchlist-acceptance-test.apk"
+            sign_release(apk, signed, sdk, store, env, acceptance=True)
+            sign_release(test, signed_test, sdk, store, env, acceptance=True, instrumentation=True)
+            verify_bundle(signed, expected_assets)
+            apk = destination / signed.name
+            signed.replace(apk)
+            signed_test.replace(destination / signed_test.name)
+        print(destination / "watchlist-acceptance-test.apk")
     with apk.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest()
     print(f"{apk} [{digest}]")

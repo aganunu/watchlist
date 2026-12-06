@@ -1,6 +1,7 @@
 """Watchlist APK and physical Android acceptance through ADB."""
 
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -18,7 +19,12 @@ OPEN_MEDIA = ("open-mp4-dpad", "spring-dpad", "cosmos-dpad", "xiph-dpad", "sinte
 
 
 def output(*command, timeout=30):
-    return subprocess.run([*map(str, command)], check=True, text=True,
+    argv = [*map(str, command)]
+    if os.name == "nt" and Path(argv[0]).suffix.lower() in {".bat", ".cmd"}:
+        if any(c in arg for arg in argv for c in '%!&|<>^"'):
+            raise ValueError("SDK batch tool paths cannot contain Windows shell metacharacters.")
+        argv = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(argv)]
+    return subprocess.run(argv, check=True, text=True,
                           capture_output=True, timeout=timeout).stdout.strip()
 
 
@@ -52,6 +58,35 @@ def check_update(args, adb, installed):
     return int(previous.group(1)), int(release.group(2))
 
 
+def preflight_instrumentation(args, adb):
+    if not args.test_apk:
+        return
+    badging = output(args.aapt, "dump", "badging", args.test_apk)
+    if not re.search(rf"^package: name='{re.escape(APP)}\.test'", badging, re.M):
+        raise ValueError("Wrong package for the Watchlist instrumentation APK.")
+    manifest = output(args.aapt, "dump", "xmltree", args.test_apk, "AndroidManifest.xml")
+    if not re.search(rf'\btargetPackage[^=]*="{re.escape(APP)}"', manifest):
+        raise ValueError("Instrumentation target does not match the Watchlist application.")
+    candidate = sha_signers(args.apksigner, args.test_apk)
+    if args.apk and sha_signers(args.apksigner, args.apk) != candidate:
+        raise ValueError("Instrumentation certificate differs from the app candidate.")
+    # Probe the existing test package without an uninstall or a mutation.
+    installed = adb("shell", "pm", "list", "packages", APP + ".test")
+    packages = [APP + ".test"] if "package:" + APP + ".test" in installed.splitlines() else []
+    if not args.apk:
+        packages.append(APP)
+    with tempfile.TemporaryDirectory(prefix="watchlist-xiaomi-test-") as directory:
+        for package in packages:
+            paths = adb("shell", "pm", "path", package).splitlines()
+            base = next((p.removeprefix("package:") for p in paths if p.startswith("package:") and p.endswith("/base.apk")), None)
+            if not base:
+                raise ValueError("Can't identify installed base.apk for " + package)
+            local = Path(directory) / (package + ".apk")
+            adb("pull", base, local, timeout=120)
+            if sha_signers(args.apksigner, local) != candidate:
+                raise ValueError("Existing package has a different instrumentation signer: " + package)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adb", default="adb")
@@ -59,6 +94,7 @@ def main():
     parser.add_argument("--apk", type=Path, help="Optional same-signer Watchlist APK to install with -r.")
     parser.add_argument("--test-apk", type=Path, help="Optional matching instrumentation APK to install with -r.")
     parser.add_argument("--verify-upgrade", action="store_true", help="Verify package, version and signer before replacing installed APK.")
+    parser.add_argument("--preflight-only", action="store_true", help="Check the requested update and test APK without installing.")
     parser.add_argument("--aapt", default="aapt")
     parser.add_argument("--apksigner", default="apksigner")
     parser.add_argument("--suite", choices=["engine","full"], default="engine")
@@ -68,6 +104,8 @@ def main():
     command = [args.adb] + (["-s", args.serial] if args.serial else [])
     if args.verify_upgrade and not args.apk:
         parser.error("--verify-upgrade requires --apk.")
+    if args.preflight_only and not args.verify_upgrade:
+        parser.error("--preflight-only requires --verify-upgrade.")
 
     def adb(*parts, timeout=30):
         return output(*command, *parts, timeout=timeout)
@@ -88,9 +126,14 @@ def main():
         if args.verify_upgrade:
             upgrade = check_update(args,adb,adb("shell","pm","path",APP))
             report(f"Upgrade preflight passed from {upgrade[0]} to {upgrade[1]} with matching signer.")
-        for apk in (args.apk,args.test_apk):
-            if apk:
-                report(adb("install","-r",apk.resolve(strict=True),timeout=120))
+        preflight_instrumentation(args, adb)
+        if args.preflight_only:
+            report("PASS: update preflight. No packages installed.")
+            return
+        if args.apk:
+            report(adb("install","-r",args.apk.resolve(strict=True),timeout=120))
+        if args.test_apk:
+            report(adb("install","-r","-t",args.test_apk.resolve(strict=True),timeout=120))
         report(adb("shell","pm","path",APP))
         if upgrade:
             installed = adb("shell","dumpsys","package",APP)

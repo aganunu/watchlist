@@ -37,3 +37,20 @@ class UpgradePreflightTest(unittest.TestCase):
             with self.subTest(matches=matches, version=version), patch.object(acceptance, "output", side_effect=output):
                 with self.assertRaisesRegex(ValueError, reason):
                     acceptance.check_update(self.tool, adb, "package:/data/app/test/base.apk")
+
+    def test_instrumentation_matches_package_target_and_signer(self):
+        self.tool.test_apk = Path("test.apk")
+
+        def fake_sdk(tool, *args, **kwargs):
+            if args[1] == "badging":
+                return f"package: name='{acceptance.APP}.test' versionCode='1'"
+            if args[1] == "xmltree":
+                return f' A: android:targetPackage(0x01010021)="{acceptance.APP}"'
+            self.fail("Unexpected SDK invocation")
+
+        with patch.object(acceptance, "output", side_effect=fake_sdk):
+            with patch.object(acceptance, "sha_signers", side_effect=[["a"], ["a"]]):
+                acceptance.preflight_instrumentation(self.tool, lambda *args: "")
+            with patch.object(acceptance, "sha_signers", side_effect=[["a"], ["b"]]):
+                with self.assertRaisesRegex(ValueError, "certificate differs"):
+                    acceptance.preflight_instrumentation(self.tool, lambda *args: "")
