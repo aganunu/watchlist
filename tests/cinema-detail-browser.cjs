@@ -20,6 +20,7 @@ function check(label,condition){assert.ok(condition,label);console.log('PASS '+l
    const B25Catalog={diagnosticText:()=>''};
    const playbackTargetFromDetail=m=>({kind:'movie',mediaType:'movie',tmdbId:m.tmdbId,identityKey:'tmdb:movie:'+m.tmdbId});
    const playbackProgressKey=t=>t?.identityKey||'',organizerOwner=()=>owner,b24Endpoints=()=>endpoints,b25Profiles=()=>({}),b80CatalogSetting=()=>'';
+   const b141Connections=()=>[];
    function b113CommonsEnabled(){return false}
    function b108CancelDetailSources(){b108DetailSources?.controller.abort();b108DetailSources=null}
    function focusTvElement(e){e?.focus();return document.activeElement===e}

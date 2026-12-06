@@ -35,3 +35,29 @@ test('a late Torznab response cannot overwrite a newer catalogue',async()=>{
   ctx.fetch=async()=>{a.fail('Expected the refreshed catalogue in cache')};
   a.equal((await ctx.b109TorrentCatalogue(url,{target}))[0].title,'Fresh fixture');
 });
+
+test('signed gateways stream results, preserve one valid release and reject wrong identity or rights',async()=>{
+  ctx.b25Owner=()=> 'signed-account';ctx.b109ProviderRevision=1;
+  const signed=[{id:'one',name:'One',adapter:'torznab',endpoint:'https://one.example/torznab/v1/catalog.json'},
+    {id:'two',name:'Two',adapter:'torznab',endpoint:'https://two.example/torznab/v1/catalog.json'}];
+  ctx.b141Connections=()=>signed;
+  let release;
+  const slow=new Promise(resolve=>{release=resolve});
+  ctx.fetch=async value=>{
+    if(value.includes('two.example')){await slow;return new Response('',{status:503});}
+    return new Response(JSON.stringify({version:1,entries:[pending,{...pending,target:tv},{...pending,hash:'b'.repeat(40),rights:'Unknown'}]}),{headers:{'content-type':'application/json'}});
+  };
+  const snapshots=[];const rows=await ctx.b141TorrentLookup('',signed,target,{onProgress:r=>{snapshots.push(r);release()}});
+  a.equal(snapshots[0].length,1);a.equal(snapshots[0].diagnostics[1].status,'pending');
+  a.equal(rows.length,1);a.equal(rows[0].managedGateway,'one');a.equal(rows.diagnostics[1].status,'failed');
+});
+
+test('suggested file requires signed discovery and exactly one unambiguous episode',()=>{
+  const helpers=html.slice(html.indexOf('function torrentFileMatchesEpisode'),html.indexOf('function openAdjacentEpisodeSource'));
+  const pick=vm.runInNewContext(helpers+'\nb141SuggestedTorrentFile');
+  const file={id:1,name:'Series.S02E03.mkv',ext:'mkv'},range={id:2,name:'Series.S02E03-04.mp4',ext:'mp4'};
+  const candidate={managedGateway:'one',chooseFile:true,torrent:{files:[file,range,{id:3,name:'Sample.S02E03.mp4',ext:'mp4'}]}};
+  a.equal(pick(candidate,tv,true),file);a.equal(pick(candidate,tv,false),null);
+  a.equal(pick({...candidate,managedGateway:null},tv,true),null);
+  a.equal(pick({...candidate,torrent:{files:[file,{...file,id:4,name:'Another.S02E03.mp4'}]}},tv,true),null);
+});

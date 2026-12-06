@@ -1,5 +1,5 @@
 """Read-only Torznab adapter for explicitly authorized, verified video files."""
-import json, os, re, urllib.request, urllib.parse, xml.etree.ElementTree as ET, sys, threading
+import base64, json, os, re, urllib.request, urllib.parse, xml.etree.ElementTree as ET, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 MAX=262144
@@ -24,12 +24,32 @@ def xml_root(raw):
     if any(n.tag.split('}')[-1]=='error' for n in root.iter()): raise ValueError('Provider returned an error')
     return root
 
+def magnet_hash(value):
+    if not value.startswith('magnet:?') or len(value)>8192: return None
+    try:
+        url=urllib.parse.urlsplit(value)
+        if url.fragment or url.path or url.netloc: return None
+        exact=urllib.parse.parse_qs(url.query,max_num_fields=40).get('xt',[])
+    except ValueError:
+        return None
+    if len(exact)!=1 or not exact[0].lower().startswith('urn:btih:'): return None
+    digest=exact[0][9:]
+    if HASH.fullmatch(digest): return digest.lower()
+    if re.fullmatch(r'[a-z2-7]{32}',digest,re.I): return base64.b32decode(digest,casefold=True).hex()
+    return None
+
 def parse_releases(raw):
     root=xml_root(raw); out=[]
     for item in list(root.iter('item'))[:500]:
         attrs={n.get('name','').lower():n.get('value','') for n in item if n.tag.split('}')[-1]=='attr'}
-        h=attrs.get('infohash','')
-        if not HASH.fullmatch(h): continue
+        declared=attrs.get('infohash','')
+        if declared and not HASH.fullmatch(declared): continue
+        enclosure=item.find('enclosure')
+        links=[attrs.get('magneturl',''),attrs.get('magnet',''),item.findtext('link') or '',enclosure.get('url','') if enclosure is not None else '']
+        hashes={digest for value in links if (digest:=magnet_hash(value))}
+        if declared: hashes.add(declared.lower())
+        if len(hashes)!=1: continue
+        h=hashes.pop()
         s=attrs.get('seeders',''); seeds=int(s) if re.fullmatch(r'[0-9]{1,9}',s) else None
         out.append((h.lower(),seeds,attrs,(item.findtext('title') or '')[:160]))
     return out
@@ -44,18 +64,23 @@ def parse_feed(raw):
 # exact per-release identity and a recognized open-license declaration. Do not infer
 # rights from a title or from the fact that a torrent is indexed.
 LICENSE=re.compile(r'(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain)',re.I)
-def discover(target,releases):
+def discover(target,releases,year=''):
     out=[]; seen=set()
     for h,seeds,attrs,title in releases:
         if h in seen or attrs.get('tmdbid')!=str(target['tmdbId']): continue
         if target['mediaType']=='tv' and (attrs.get('season')!=str(target['seasonNumber']) or attrs.get('episode',attrs.get('ep'))!=str(target['episodeNumber'])): continue
         if target['mediaType']=='movie' and any(k in attrs for k in ('season','episode','ep')): continue
         if attrs.get('mediatype','').lower()!=target['mediaType']: continue
+        if target['mediaType']=='movie' and year and attrs.get('year') and year!=attrs['year']: continue
         license=attrs.get('license','').strip()
         if not LICENSE.fullmatch(license): continue
         seen.add(h)
         row={'target':target,'hash':h,'title':title or 'Open release','rights':license,'metadataPending':True}
         if seeds is not None: row['seeds']=seeds
+        resolution=re.fullmatch(r'(360|480|720|1080|1440|2160)p?',attrs.get('resolution',attrs.get('quality','')),re.I)
+        if resolution: row['quality']=int(resolution[1])
+        audio=attrs.get('audio','').strip()
+        if audio and len(audio)<=80 and not re.search(r'[\x00-\x1f\x7f]',audio): row['audio']=audio
         # No file ID, path or size guessed from a release title.
         out.append(row)
     return out[:100]
@@ -77,11 +102,11 @@ def match(target, entries, found):
     return {'version':1,'entries':rows[:200]}
 
 class Bridge:
-    def __init__(self,url,key,entries,opener=None,open_discovery=False,timeout=7):
+    def __init__(self,url,key,entries,opener=None,open_discovery=False,timeout=7,name_search=False):
         u=urllib.parse.urlsplit(url)
         if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.query or u.fragment: raise ValueError('Invalid configured endpoint')
         if not key or len(key)>256 or not isinstance(entries,list) or len(entries)>500: raise ValueError('Invalid configuration')
-        self.timeout=timeout; self.url=url; self.key=key; self.entries=entries; self.open_discovery=open_discovery; self.opener=opener or urllib.request.build_opener(NoRedirect())
+        self.timeout=timeout; self.url=url; self.key=key; self.entries=entries; self.open_discovery=open_discovery; self.name_search=name_search; self.opener=opener or urllib.request.build_opener(NoRedirect())
     def request(self,params):
         query=urllib.parse.urlencode(dict(params,apikey=self.key))
         with self.opener.open(urllib.request.Request(self.url+'?'+query,headers={'Accept':'application/xml','Accept-Encoding':'identity'}),timeout=self.timeout) as r: return r.read(MAX+1)
@@ -92,16 +117,32 @@ class Bridge:
             node=root.find('.//'+name)
             result[name]={'available':node is not None and node.get('available')=='yes','params':sorted(set((node.get('supportedParams','') if node is not None else '').lower().replace(' ','').split(',')) & {'q','tmdbid','imdbid','season','ep','tvdbid'})}
         return result
-    def lookup(self,target):
+    def lookup(self,target,hints=None):
         approved=[e for e in self.entries if isinstance(e,dict) and e.get('target')==target]
         if not approved and not self.open_discovery: return {'version':1,'entries':[]}
-        params={'t':'movie' if target['mediaType']=='movie' else 'tvsearch','tmdbid':target['tmdbId'],'limit':100}
+        params={'t':'movie' if target['mediaType']=='movie' else 'tvsearch','limit':100}
         if target['mediaType']=='tv': params.update(season=target['seasonNumber'],ep=target['episodeNumber'])
-        raw=self.request(params)
-        result=match(target,approved,parse_feed(raw))
-        if self.open_discovery:
-            exact={e['hash'] for e in result['entries']}
-            result['entries'] += [e for e in discover(target,parse_releases(raw)) if e['hash'] not in exact]
+        hints=hints or {}
+        year=hints.get('year','') if target['mediaType']=='movie' else ''
+        names=list(dict.fromkeys(hints[key] for key in ('originalTitle','title') if hints.get(key))) if self.name_search else []
+        queries=[dict(params,tmdbid=target['tmdbId']),*(dict(params,q=name) for name in names)]
+        successful=False; failed=False
+        for query in queries:
+            try: releases=parse_releases(self.request(query))
+            except (OSError,ValueError,ET.ParseError):
+                failed=True; continue
+            successful=True
+            observed={}
+            for h,seeds,_,_ in releases:
+                observed[h]=max(observed.get(h,-1),seeds if seeds is not None else -1)
+            result=match(target,approved,observed)
+            if self.open_discovery:
+                exact={e['hash'] for e in result['entries']}
+                result['entries'] += [e for e in discover(target,releases,year) if e['hash'] not in exact]
+            if result['entries']: return result
+        if not successful: raise RuntimeError('Provider unavailable')
+        result={'version':1,'entries':[]}
+        if failed: result['partial']=True
         return result
 
 class MultiBridge:
@@ -124,13 +165,13 @@ class MultiBridge:
         finally: self.slots.release()
     def capabilities(self):
         return {'providers':[{'id':name,'status':status,**({'capabilities':value} if value is not None else {})} for name,value,status in self._run(lambda b:b.capabilities())]}
-    def lookup(self,target):
-        results=self._run(lambda b:b.lookup(target))
+    def lookup(self,target,hints=None):
+        results=self._run(lambda b:b.lookup(target,hints) if hints else b.lookup(target))
         if all(status!='ok' for _,_,status in results): raise RuntimeError('All providers unavailable')
         rows={}; diagnostics=[]
         for name,value,status in results:
             entries=value['entries'] if value is not None else []
-            diagnostics.append({'id':name,'status':status,'count':len(entries)})
+            diagnostics.append({'id':name,'status':'partial' if value and value.get('partial') else status,'count':len(entries)})
             for entry in entries:
                 row=dict(entry); row['providers']=[name]
                 key=(row['hash'],row.get('fileId'),row.get('fileName'))
@@ -160,9 +201,11 @@ def configured_bridge():
         if not isinstance(rows,list) or not 1<=len(rows)<=6: raise ValueError('Expected 1–6 providers')
         providers=[]
         for row in rows:
-            providers.append((row['id'],Bridge(row['url'],os.environ[row['keyEnv']],load_manifest(row.get('manifest')),open_discovery=row.get('openDiscovery') is True,timeout=3)))
+            names=row.get('nameSearch') is True
+            providers.append((row['id'],Bridge(row['url'],os.environ[row['keyEnv']],load_manifest(row.get('manifest')),open_discovery=row.get('openDiscovery') is True,timeout=2 if names else 3,name_search=names)))
         return MultiBridge(providers)
-    return Bridge(os.environ['WATCHLIST_TORZNAB_URL'],os.environ['WATCHLIST_TORZNAB_KEY'],load_manifest(os.environ.get('WATCHLIST_TORZNAB_MANIFEST')),open_discovery=os.environ.get('WATCHLIST_TORZNAB_OPEN_DISCOVERY')=='1')
+    names=os.environ.get('WATCHLIST_TORZNAB_NAME_SEARCH')=='1'
+    return Bridge(os.environ['WATCHLIST_TORZNAB_URL'],os.environ['WATCHLIST_TORZNAB_KEY'],load_manifest(os.environ.get('WATCHLIST_TORZNAB_MANIFEST')),open_discovery=os.environ.get('WATCHLIST_TORZNAB_OPEN_DISCOVERY')=='1',timeout=2 if names else 7,name_search=names)
 
 def health_report(bridge):
     try:
@@ -189,10 +232,24 @@ def make_handler(bridge,origin):
             if self.headers.get('Origin') not in (None,origin): self.send_error(403); return
             health=self.path=='/torznab/v1/health.json'
             if not health:
-                try: target=identity(self.path)
+                try:
+                    request=urllib.parse.urlsplit(self.path)
+                    target=identity(request.path)
+                    if request.scheme or request.netloc or request.fragment or len(request.query)>2600: raise ValueError('Invalid hints')
+                    parsed=urllib.parse.parse_qs(request.query,max_num_fields=4,strict_parsing=True)
+                    hints={}
+                    for key,values in parsed.items():
+                        if key not in ('title','originalTitle','episodeTitle','year') or len(values)!=1: raise ValueError('Invalid hints')
+                        value=values[0].strip()
+                        if not value or len(value)>120 or re.search(r'[\x00-\x1f\x7f]',value): raise ValueError('Invalid hints')
+                        if key=='year' and not re.fullmatch(r'(?:18|19|20|21)[0-9]{2}',value): raise ValueError('Invalid year')
+                        hints[key]=value
                 except ValueError: self.send_error(404); return
             try:
-                data=json.dumps(health_report(bridge) if health else bridge.lookup(target),ensure_ascii=False).encode()
+                result=health_report(bridge) if health else bridge.lookup(target,hints) if hints else bridge.lookup(target)
+                if not health and result.get('partial') and 'diagnostics' not in result:
+                    result['diagnostics']=[{'id':'torznab','status':'partial','count':len(result['entries'])}]
+                data=json.dumps(result,ensure_ascii=False).encode()
                 if len(data)>MAX: raise ValueError('Oversized output')
             except Exception: self.send_error(502,'Provider unavailable'); return
             self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Cache-Control','no-store'); self.send_header('Access-Control-Allow-Origin',origin); self.send_header('Vary','Origin'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
