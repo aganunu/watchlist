@@ -2254,6 +2254,7 @@ async function main() {
           }});
         });
         await page.evaluate(async()=>{
+          Object.defineProperty(navigator,'connection',{configurable:true,value:{effectiveType:'4g',downlink:10,saveData:false}});
           b16Save(B24_PROVIDER_KEY,['https://catalog.example.test/sources']);
           b16Save('watchlist_b23_auto_next',true);
           getTmdbSeasonDetailsCached=async()=>({episodes:[{episode_number:1},{episode_number:2}]});
@@ -2264,11 +2265,19 @@ async function main() {
           watchlistNativeRemoteStep({position:10,duration:200});
         });
         assert.equal(lookups,0);
-        await page.evaluate(()=>{
-          watchlistNativeRemoteStep({position:145,duration:200});
-          watchlistNativeRemoteStep({position:150,duration:200});
+        const earlyStart=await page.evaluate(()=>{
+          watchlistNativeRemoteStep({position:154,duration:200});
+          return !!playerAttempt.nextPrefetchStarted;
         });
-        await page.waitForFunction(async()=>!!await playerAttempt.nextPrefetch?.promise);
+        assert.equal(earlyStart,false);
+        await Promise.all([
+          page.waitForResponse(response=>response.url().startsWith('https://catalog.example.test/')),
+          page.evaluate(()=>{
+            watchlistNativeRemoteStep({position:155,duration:200});
+            watchlistNativeRemoteStep({position:160,duration:200});
+          })
+        ]);
+        assert.ok(await page.evaluate(()=>playerAttempt.nextPrefetch?.promise));
         assert.equal(lookups,1);
         await page.evaluate(async()=>{
           window.fixtureNativeHidden=true;
