@@ -1,6 +1,10 @@
 (function () {
   'use strict';
   if (window.watchlistNativeOffer) return;
+  if(window.document?.documentElement.dataset.watchlistNativeVoice==='true'){
+    window.watchlistNativeVoice=id=>{location.href='watchlist-native://voice?id='+encodeURIComponent(id)};
+    window.watchlistEnableVoiceSearch?.();
+  }
   const engine = window.WatchlistTorrTransport;
   if (engine && document.documentElement.dataset.watchlistEmbeddedEngine === 'true') {
     const requests = new Map();

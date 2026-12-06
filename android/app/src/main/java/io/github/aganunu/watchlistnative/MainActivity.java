@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.speech.RecognizerIntent;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -67,7 +68,8 @@ public final class MainActivity extends Activity {
     private static WeakReference<MainActivity> nativeOwner=new WeakReference<>(null);
     private boolean journalInFlight;
     private PlaybackJournal playbackJournal;
-    private static final int PLAYBACK_REQUEST = 29, PICK_DOCUMENT_REQUEST = 30, SAVE_BACKUP_REQUEST = 31;
+    private static final int PLAYBACK_REQUEST = 29, PICK_DOCUMENT_REQUEST = 30, SAVE_BACKUP_REQUEST = 31, VOICE_REQUEST = 32;
+    private int voiceRequest, voiceGeneration;
     private ValueCallback<Uri[]> documentCallback;
     private int documentGeneration, backupGeneration;
     private static final int BACKUP_LIMIT = 4 * 1024 * 1024, BACKUP_CHUNK = 16000;
@@ -147,7 +149,8 @@ public final class MainActivity extends Activity {
                 Uri uri=request.getUrl(); String url=uri.toString();
                 if (!request.isForMainFrame()) return "intent".equals(uri.getScheme())||"watchlist-native".equals(uri.getScheme());
                 if ("watchlist-native".equals(uri.getScheme())) {
-                    if(!request.isRedirect()&&StreamPolicy.trustedPage(view.getUrl()))handleNativeRoute(uri);
+                    if(!request.isRedirect()&&StreamPolicy.trustedPage(view.getUrl())&&
+                        (!"voice".equals(uri.getHost())||request.hasGesture()))handleNativeRoute(uri);
                     return true;
                 }
                 if (StreamPolicy.trustedPage(url)) return false;
@@ -192,7 +195,8 @@ public final class MainActivity extends Activity {
                     }, "watchlist-decoder-profile").start();
                 }
                 final int evaluatedGeneration = pageGeneration;
-                view.evaluateJavascript("document.documentElement.dataset.watchlistEmbeddedEngine='"+embedded+"';document.documentElement.dataset.watchlistNativeApp='true';document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
+                boolean voiceAvailable=voiceIntent().resolveActivity(getPackageManager())!=null;
+                view.evaluateJavascript("document.documentElement.dataset.watchlistEmbeddedEngine='"+embedded+"';document.documentElement.dataset.watchlistNativeVoice='"+voiceAvailable+"';document.documentElement.dataset.watchlistNativeApp='true';document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
                     if(view!=web||evaluatedGeneration!=pageGeneration)return;
                     patchStatus="\"installed\"".equals(result)||"\"already installed\"".equals(result)?"активны":"не активны: "+result;
                     if(tv&&"активны".equals(patchStatus)){top.setVisibility(View.GONE);web.requestFocus();}
@@ -285,6 +289,15 @@ public final class MainActivity extends Activity {
     }
     private void handleNativeRoute(Uri uri){
         if(uri.getUserInfo()!=null||uri.getPort()!=-1||uri.getFragment()!=null||!(uri.getPath()==null||uri.getPath().isEmpty()))return;
+        if("voice".equals(uri.getHost())&&uri.getQueryParameterNames().size()==1&&uri.getQueryParameters("id").size()==1){
+            String id=uri.getQueryParameter("id");
+            if(voiceRequest==0&&id!=null&&id.matches("[1-9][0-9]{0,8}")){
+                voiceRequest=Integer.parseInt(id);voiceGeneration=pageGeneration;
+                try{startActivityForResult(voiceIntent(),VOICE_REQUEST);}
+                catch(android.content.ActivityNotFoundException|SecurityException unavailable){finishVoice(null);}
+            }
+            return;
+        }
         if("media".equals(uri.getHost())&&uri.getQueryParameterNames().size()==1&&uri.getQueryParameters("id").size()==1){
             String id=uri.getQueryParameter("id");
             if(id!=null&&id.matches("[0-9a-f]{32}"))requestNativePlayback(id);
@@ -306,6 +319,24 @@ public final class MainActivity extends Activity {
             if(safe==null){toast("Media3: адрес не разрешён. Используйте HTTPS-видео или локальный TorrServer.");return;}
             confirmPlayback(safe,StreamPolicy.normalizeFormat(uri.getQueryParameter("format")),false);
         }
+    }
+    private Intent voiceIntent(){
+        return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE,java.util.Locale.getDefault().toLanguageTag())
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
+    }
+    private void finishVoice(Intent result){
+        int id=voiceRequest;voiceRequest=0;
+        if(id==0||voiceGeneration!=pageGeneration||web==null||!StreamPolicy.trustedPage(web.getUrl()))return;
+        String text="";
+        if(result!=null){
+            java.util.ArrayList<String> values=result.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if(values!=null&&!values.isEmpty()&&values.get(0)!=null){
+                String first=values.get(0);text=first.substring(0,Math.min(first.length(),200));
+            }
+        }
+        web.evaluateJavascript("window.watchlistVoiceResult?.("+id+","+JSONObject.quote(text)+")",null);
     }
     private void readBackupChunk(String id,int generation,String page,StringBuilder text){
         if(!id.equals(backupRequest))return;
@@ -427,6 +458,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent result){
         super.onActivityResult(requestCode,resultCode,result);
+        if(requestCode==VOICE_REQUEST){finishVoice(resultCode==RESULT_OK?result:null);return;}
         if(requestCode==SAVE_BACKUP_REQUEST){
             byte[] data=pendingBackup;pendingBackup=null;
             Uri uri=resultCode==RESULT_OK&&result!=null?result.getData():null;

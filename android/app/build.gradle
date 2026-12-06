@@ -39,7 +39,7 @@ if (watchlistBundle.isPresent()) {
             if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-native-release" content="106"')) {
                 throw new GradleException('Missing Beta 100 verified native release marker.')
             }
-            if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-build" content="beta112-staging-native-cinema-1"')) {
+            if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-build" content="beta140-staging-release-readiness-1"')) {
                 throw new GradleException('The native bundle must use the compatible staging shell.')
             }
         }

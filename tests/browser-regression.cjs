@@ -8,7 +8,7 @@ const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta112-native-cinema-1';
+const BUILD_MARKER = 'beta140-release-readiness-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -257,6 +257,59 @@ async function main() {
   try {
     // Beta 24 integrated regression cases. All external traffic uses synthetic fixtures.
 
+    await run('TV held OK opens library actions and short OK opens the card',async()=>{
+      const {page,close}=await openApp({viewport:{width:1280,height:720}});
+      try{
+        await page.evaluate(()=>{document.documentElement.dataset.watchlistNativeTv='true';showView('list')});
+        const poster=page.locator('#list .detail-poster').first();
+        await poster.focus();await page.keyboard.down('Enter');
+        await page.locator('#actQueue').waitFor();await page.keyboard.up('Enter');
+        assert.equal(await page.locator('#view-list').isVisible(),true);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(()=>document.activeElement?.matches('#list .detail-poster'));
+        await page.keyboard.press('Enter');
+        await page.locator('#detailTitle').waitFor();
+      }finally{await close()}
+    });
+
+    await run('voice query reuses global search and ignores a result after typing',async()=>{
+      const {page,close}=await openApp();
+      try{
+        await page.evaluate(()=>{
+          showView('search');window.watchlistNativeVoice=id=>{window.voiceTestRequest=id};window.watchlistEnableVoiceSearch();
+          tmdbSearch=async()=>({results:[]});
+        });
+        await page.locator('#b131VoiceSearch').click();
+        await page.evaluate(()=>window.watchlistVoiceResult(window.voiceTestRequest,'  Cosmo  '));
+        assert.equal(await page.locator('#search').inputValue(),'Cosmo');
+        await page.locator('#b131VoiceSearch').click();await page.locator('#search').fill('typed by user');
+        await page.evaluate(()=>window.watchlistVoiceResult(window.voiceTestRequest,'outdated'));
+        assert.equal(await page.locator('#search').inputValue(),'typed by user');
+      }finally{await close()}
+    });
+
+    await run('actor search separates exact title identities and detail links only official trailers',async()=>{
+      const {page,close}=await openApp();
+      try{
+        await page.evaluate(()=>{
+          const film={id:174,media_type:'movie',title:'Actor result',release_date:'2024-01-01'};
+          tmdbSearch=async()=>({results:[{media_type:'person',name:'Тест Актёр',known_for_department:'Acting',known_for:[film,film]},
+            {media_type:'person',name:'Другой актёр',known_for_department:'Acting',known_for:[{...film,id:175,title:'Wrong cast'}]}]});
+          getTmdbDetailsCached=async()=>({...film,genres:[],videos:{results:[
+            {site:'YouTube',type:'Trailer',official:true,key:'http://evil'},
+            {site:'YouTube',type:'Teaser',official:true,key:'123456789ab'},
+            {site:'YouTube',type:'Trailer',official:true,iso_639_1:'ru',key:'abcDEF01234'}
+          ]}});
+          showView('search');
+        });
+        await page.locator('#b140SearchScope').selectOption('cast');
+        await page.locator('#search').fill('Тест Актёр');await page.locator('#search').press('Enter');
+        const title=page.locator('#searchResults .tmdb-result-title');
+        await title.waitFor();assert.equal(await title.count(),1);
+        await title.click();
+        assert.equal(await page.locator('#detailTrailer').getAttribute('href'),'https://www.youtube.com/watch?v=abcDEF01234');
+      }finally{await close()}
+    });
 
     for(const viewport of [{width:960,height:540},{width:961,height:541},{width:1280,height:720},{width:1920,height:1080}]){
       await run(`TV rail, shelf, detail, source and player round-trip at ${viewport.width}×${viewport.height}`,async()=>{
@@ -1724,7 +1777,7 @@ async function main() {
       const app=await playerApp(),{page}=app;
       try{
         await page.evaluate(()=>{localStorage.removeItem(TOKEN_KEY);b16Save(B34_PROVIDER_PREF,{auto:true});showView('search',{explicit:true})});
-        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),17);
+        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),18);
         assert.equal(await page.locator('[data-b65-film="9761"]').count(),1);
         assert.equal(await page.locator('[data-b65-film="253774"]').count(),1);
         assert.equal(await page.locator('[data-b65-film="406956"]').count(),1);
@@ -4183,7 +4236,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1'],['78ed2b5e364972714b2f25e45f9cd0ded682f75e','beta32-connected-media-1'],['ca3ec5fda17582bb4c9afebb8717f356d56a2793','beta33-media-platform-1'],['920ce6149474852bdc0d141f16a22867fa36af90','beta34-native-control-1']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1'],['78ed2b5e364972714b2f25e45f9cd0ded682f75e','beta32-connected-media-1'],['ca3ec5fda17582bb4c9afebb8717f356d56a2793','beta33-media-platform-1'],['920ce6149474852bdc0d141f16a22867fa36af90','beta34-native-control-1'],['fc49365100d38dd289221197ea4c47de4ad03b90','beta112-native-cinema-1']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});

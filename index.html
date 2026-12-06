@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta112-native-cinema-1">
-<title>Watchlist Beta 112</title>
+<meta name="watchlist-build" content="beta140-release-readiness-1">
+<title>Watchlist Beta 140</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -527,10 +527,12 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 <section class="view" id="view-search">
   <h1 class="page-title">Поиск</h1><div class="page-sub">Глобальный каталог фильмов и сериалов TMDB.</div>
   <form class="search-wrap" id="globalSearchForm"><input id="search" placeholder="Найти фильм или сериал…" autocomplete="off"><button type="submit" class="filter-open">⌕ Найти</button></form>
-  <div class="b16-toolbar"><button type="button" class="small-btn" id="catalogDiscovery">Подборки TMDB</button><button type="button" class="small-btn" id="b65OpenFilmPicker">Открытые фильмы</button></div>
+  <div class="b16-toolbar"><button type="button" class="small-btn" id="catalogDiscovery">Подборки TMDB</button><button type="button" class="small-btn" id="b65OpenFilmPicker">Открытые фильмы</button><button type="button" class="small-btn" id="b131VoiceSearch" hidden>Поиск голосом</button></div>
+  <p id="b131VoiceStatus" role="status" hidden></p>
   <section id="b65SearchHelp" hidden aria-label="Доступ к поиску"></section>
   <div class="b16-history" id="b16GlobalHistory" hidden></div>
   <div class="filter-panel" id="searchFilters">
+    <select class="chip" id="b140SearchScope" aria-label="Режим глобального поиска"><option value="title">По названию</option><option value="cast">По актёру</option></select>
     <button class="chip active" data-search-type="all">Все</button><button class="chip" data-search-type="M">Фильмы</button><button class="chip" data-search-type="S">Сериалы</button><button class="chip" id="clearSearch">Очистить</button>
   </div>
   <section class="b19-local" id="b19LocalSearch" hidden></section>
@@ -1609,7 +1611,7 @@ function renderSearch(){
     box.innerHTML=`<div class="warning-box">${esc(globalSearchState.error)}</div>`;return;
   }
   if(!query){
-    $('#searchCount').textContent='Введите название — поиск выполняется в глобальном каталоге TMDB';
+    $('#searchCount').textContent=$('#b140SearchScope').value==='cast'?'Введите имя актёра — будут показаны известные работы из TMDB':'Введите название — поиск выполняется в глобальном каталоге TMDB';
     box.innerHTML='<div class="empty global-search-hint">Локальная библиотека ищется отдельно в разделе «Мой список».</div>';return;
   }
   if(globalSearchState.status==='short'){
@@ -1627,18 +1629,31 @@ function globalSearchRank(item,query){
   if(names.some(name=>name.startsWith(query)))return 2;
   return names.some(name=>name.includes(query))?1:0;
 }
+function b140KnownWorks(rows,query){
+  const words=query.split(/\s+/).filter(Boolean),works=new Map();
+  if(!words.length)return [];
+  const people=rows.filter(row=>row?.media_type==='person'&&row.adult!==true&&row.known_for_department==='Acting'&&
+    [row.name,row.original_name].some(name=>words.every(word=>b16Fold(name||'').includes(word))));
+  for(const person of people.slice(0,8))for(const work of (Array.isArray(person.known_for)?person.known_for:[]).slice(0,8)){
+    if(!['movie','tv'].includes(work?.media_type)||!Number.isSafeInteger(work.id)||work.id<1||work.adult===true)continue;
+    const key=work.media_type+':'+work.id;if(!works.has(key))works.set(key,work);
+  }
+  return [...works.values()].slice(0,30);
+}
 async function loadGlobalSearchResults(query,signal){
   if(navigator.onLine===false)throw new Error('Глобальный поиск недоступен без интернета. Локальная библиотека работает.');
-  const owner=organizerOwner(),key=JSON.stringify([owner,b16Fold(query)]),cached=globalSearchCache.get(key);
+  const owner=organizerOwner(),scope=$('#b140SearchScope').value,term=b16Fold(query),key=JSON.stringify([owner,scope,term]),cached=globalSearchCache.get(key);
   if(cached?.expires>Date.now()&&b65HasSearchCredentials())return cached.results;
   const data=await tmdbSearch(query,{signal});
   if(signal.aborted||organizerOwner()!==owner)throw new DOMException('Поиск отменён','AbortError');
-  const term=b16Fold(query),results=(Array.isArray(data?.results)?data.results:[])
+  const candidates=Array.isArray(data?.results)?data.results:[];
+  const results=scope==='cast'?b140KnownWorks(candidates,term):candidates
     .filter(x=>x.media_type==='movie'||x.media_type==='tv')
     .sort((a,b)=>globalSearchRank(b,term)-globalSearchRank(a,term)).slice(0,30);
   if(globalSearchCache.size>=24)globalSearchCache.delete(globalSearchCache.keys().next().value);
   globalSearchCache.set(key,{expires:Date.now()+120000,results});return results;
 }
+$('#b140SearchScope').onchange=()=>runGlobalSearch();
 function globalSearchError(error){
   return error.status===429?'Слишком много запросов к TMDB. Подождите и повторите поиск.':error.message||String(error);
 }
@@ -1667,6 +1682,30 @@ function scheduleGlobalSearch(){
   globalSearchState.status=ready?'loading':'short';renderSearch();
   if(ready)globalSearchState.timer=setTimeout(runGlobalSearch,450);
 }
+let b131SpeechId=0;
+window.watchlistEnableVoiceSearch=()=>{$('#b131VoiceSearch').hidden=!(window.watchlistNativeVoice||window.SpeechRecognition||window.webkitSpeechRecognition)};
+$('#b131VoiceSearch').onclick=()=>{
+  const button=$('#b131VoiceSearch'),status=$('#b131VoiceStatus'),input=$('#search');
+  if(currentView!=='search'||tvfixModalOpen()||button.disabled)return;
+  const initial=input.value,owner=organizerOwner(),id=++b131SpeechId;
+  button.disabled=true;status.hidden=false;status.textContent='Слушаю…';
+  const finish=text=>{
+    if(b131SpeechId!==id||!button.disabled)return;
+    clearTimeout(timeout);button.disabled=false;
+    if(currentView!=='search'||organizerOwner()!==owner||input.value!==initial||tvfixModalOpen()){status.hidden=true;return}
+    const query=typeof text==='string'?text.trim().slice(0,200):'';
+    if(query.length<2){status.textContent='Речь не распознана. Можно повторить или ввести запрос.';return}
+    status.hidden=true;input.value=query;b16SubmitForm(input.form);
+  };
+  const timeout=setTimeout(()=>finish(''),45000);
+  try{
+    if(window.watchlistNativeVoice){window.watchlistVoiceResult=(request,text)=>{if(request===id)finish(text)};window.watchlistNativeVoice(id);return}
+    const Speech=window.SpeechRecognition||window.webkitSpeechRecognition,recognizer=new Speech();
+    recognizer.lang='ru-RU';recognizer.onresult=event=>finish(event.results[0]?.[0]?.transcript);
+    recognizer.onerror=recognizer.onend=()=>finish('');recognizer.start();
+  }catch(_){finish('')}
+};
+window.watchlistEnableVoiceSearch();
 function rowHTML(it){
   const p=posterOf(it),r=ratingOf(it),id=esc(idFor(it)),genres=(it.genres||[]).slice(0,3).filter(Boolean);
   return `<article class="row" data-id="${id}">
@@ -1883,11 +1922,6 @@ function renderContinueWatching(){
   homeShelfMarkup.set(carousel,markup);carousel.innerHTML=markup;
   carousel.scrollLeft=left;
   const keyboardActivate=button=>button.onkeydown=e=>{
-    if((e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey)&&document.documentElement.dataset.watchlistNativeTv==='true'){
-      const menu=button.closest('.continue-card')?.querySelector('.continue-menu:not([hidden])');
-      if(menu){e.preventDefault();if(!e.repeat)menu.click()}
-      return;
-    }
     if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat)button.click()}
   };
   carousel.querySelectorAll('.continue-open').forEach(button=>{button.onclick=()=>openContinuePlayback(button.closest('.continue-card').dataset.progressKey,button);keyboardActivate(button)});carousel.querySelectorAll('.continue-quick').forEach(button=>{button.onclick=()=>openContinuePlayback(button.closest('.continue-card').dataset.progressKey,button,{quick:true});keyboardActivate(button)});carousel.querySelectorAll('.continue-reset').forEach((button,index)=>{button.onclick=()=>resetPlaybackProgress(button.closest('.continue-card').dataset.progressKey,Math.min(index,Math.max(0,entries.length-2)));keyboardActivate(button)});
@@ -2112,7 +2146,44 @@ function handleTvBack(event){
 document.addEventListener('error',b108ArtworkState,true);
 document.addEventListener('load',b108ArtworkState,true);
 document.addEventListener('pointerdown',()=>{tvKeyboardMode=false},{capture:true,passive:true});
-document.addEventListener('keydown',event=>{if(rc5KeyboardEvent(event)||rc7ActivateSearch(event)||tvfixModalKeys(event))return;if(!['Shift','Control','Alt','Meta'].includes(event.key))tvKeyboardMode=true;handleTvBack(event);handleTvDirection(event)},true);
+let b131HeldOk=null;
+const b131IsOk=event=>['Enter','Accept','Select','DPAD_CENTER'].includes(event.key)||event.keyCode===23;
+function b131ContextAction(target){
+  if(document.documentElement.dataset.watchlistNativeTv!=='true'||tvfixModalOpen()||!isTvFocusable(target))return null;
+  const card=target.closest('.continue-card');
+  if(card&&target.matches('.continue-open,.continue-quick,.continue-reset,.continue-menu')){
+    const menu=card.querySelector('.continue-menu:not([hidden])');
+    return menu?()=>menu.click():null;
+  }
+  if(target.matches('#view-home .detail-trigger[data-id],#view-list .detail-trigger[data-id]')&&byId(target.dataset.id))return ()=>openRowActions(target.dataset.id);
+  return null;
+}
+function b131HandleContextKey(event){
+  if(event.defaultPrevented)return false;
+  const action=b131ContextAction(event.target);
+  if(!action)return false;
+  if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){
+    event.preventDefault();event.stopImmediatePropagation();tvKeyboardMode=true;if(!event.repeat)action();return true;
+  }
+  if(!b131IsOk(event)||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return false;
+  event.preventDefault();event.stopImmediatePropagation();tvKeyboardMode=true;
+  if(event.repeat)return true;
+  const target=event.target,view=currentView,revision=modalRevision;
+  clearTimeout(b131HeldOk?.timer);
+  const held={target,valid:()=>document.activeElement===target&&target.isConnected&&view===currentView&&revision===modalRevision&&!document.hidden};
+  b131HeldOk=held;
+  held.timer=setTimeout(()=>{if(held.valid()){held.opened=true;action()}},550);
+  return true;
+}
+document.addEventListener('keyup',event=>{
+  const held=b131HeldOk;
+  if(!held||!b131IsOk(event))return;
+  clearTimeout(held.timer);b131HeldOk=null;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(!held.opened&&held.valid())held.target.click();
+},true);
+window.addEventListener('blur',()=>{clearTimeout(b131HeldOk?.timer);b131HeldOk=null});
+document.addEventListener('keydown',event=>{if(rc5KeyboardEvent(event)||rc7ActivateSearch(event)||tvfixModalKeys(event)||b131HandleContextKey(event))return;if(!['Shift','Control','Alt','Meta'].includes(event.key))tvKeyboardMode=true;handleTvBack(event);handleTvDirection(event)},true);
 
 function openSubModal(title, bodyHtml, backFn, options={}){
   openModal(`<div class="modal-nav"><button class="modal-back" id="modalBack">← Назад</button></div><h2>${title}</h2>${bodyHtml}`,options);
@@ -2126,12 +2197,14 @@ function openRowActions(id){
       <button id="actFav">${isFav(it)?'★ Убрать из избранного':'☆ В избранное'}</button>
       <button id="actWatched">${isWatched(it)?'✓ Снять отметку «Просмотрено»':'○ Отметить просмотренным'}</button>
       <button id="actTonight">🌆 На сегодня вечером</button>
+      <button id="actQueue">${b20Read().queue.includes(organizerItemKey(it))?'Убрать из очереди':'Добавить в очередь'}</button>
       <button id="actTmdb">✨ Найти/исправить данные в TMDB</button>
     </div>`);
   $('#actOpen').onclick=()=>openLibraryDetail(id,{itemKey:`library:${id}`,triggerRole:'details'});
   $('#actFav').onclick=()=>{toggleFav(id);closeModal()};
   $('#actWatched').onclick=()=>{toggleWatched(id);closeModal()};
   $('#actTonight').onclick=()=>it.type==='S'?openSeriesTonightSelector(it,{backFn:()=>openRowActions(id)}):(()=>{setTonight(id);closeModal()})();
+  const queueOwner=b20Key();$('#actQueue').onclick=()=>{if(queueOwner===b20Key()&&byId(id)&&b20ToggleQueue(byId(id)))closeModal()};
   $('#actTmdb').onclick=()=>openManualTmdbMatch(id,openRowActions);
 }
 
@@ -2223,13 +2296,18 @@ function findTmdbLibraryItem(mediaType,tmdbId){
   const wantedType=mediaType==='tv'?'tv':'movie',wantedId=String(tmdbId);
   return items.find(it=>{const ident=(state.identities||{})[idFor(it)]||{},savedId=ident.tmdb_id??it.tmdb_id,savedType=ident.tmdb_type||it.tmdb_type||(it.type==='S'?'tv':'movie');return savedId!=null&&String(savedId)===wantedId&&savedType===wantedType})||null;
 }
+function b140Trailer(details){
+  const videos=Array.isArray(details?.videos?.results)?details.videos.results:[];
+  const trailers=videos.filter(video=>video?.site==='YouTube'&&video.type==='Trailer'&&video.official===true&&typeof video.key==='string'&&/^[A-Za-z0-9_-]{11}$/.test(video.key));
+  return trailers.find(video=>video.iso_639_1==='ru')?.key||trailers.find(video=>video.iso_639_1==='en')?.key||trailers[0]?.key||'';
+}
 function enrichedDetailMedia(details){
   const path=typeof details?.backdrop_path==='string'&&/^\/[a-z0-9_.-]+$/i.test(details.backdrop_path)?details.backdrop_path:'';
   const status={'Released':'Выпущен','Returning Series':'Продолжается','Ended':'Завершён','Canceled':'Отменён','In Production':'В производстве','Planned':'Запланирован','Post Production':'Монтаж'}[details?.status]||'';
   const upcoming=details?.next_episode_to_air;
   const next=Number.isSafeInteger(upcoming?.season_number)&&upcoming.season_number>0&&Number.isSafeInteger(upcoming.episode_number)&&upcoming.episode_number>0&&typeof upcoming.air_date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(upcoming.air_date)&&upcoming.air_date>=b17DateKey(Date.now())
     ?episodeCode(upcoming.season_number,upcoming.episode_number)+' · '+upcoming.air_date.split('-').reverse().join('.'):'';
-  return {backdrop:path?'https://image.tmdb.org/t/p/w1280'+path:'',mediaStatus:status,nextRelease:next};
+  return {backdrop:path?'https://image.tmdb.org/t/p/w1280'+path:'',mediaStatus:status,nextRelease:next,trailer:b140Trailer(details)};
 }
 function detailResumeEntry(model){
   if(model.mediaType!=='tv')return resumablePlaybackProgress(playbackTargetFromDetail(model));
@@ -2274,6 +2352,11 @@ function renderDetailPageModel(model,{preserveInteraction=false,focusId=''}={}){
   const playLabel=resume?'▶ Продолжить · '+(resume.kind==='episode'?episodeCode(resume.seasonNumber,resume.episodeNumber)+' · ':'')+playbackClock(resume.currentTime):'▶ Открыть плеер';
   const similar=model.tmdbId!=null&&Number.isSafeInteger(Number(model.tmdbId))&&Number(model.tmdbId)>0?'<button type="button" class="small-btn" id="detailSimilar">Похожие</button>':'';
   host.innerHTML=`<div class="detail-page-shell">${hero}<div class="detail-page-poster"  role="img" aria-label="Постер: ${esc(model.title)}" style="${model.poster?`background-image:url('${esc(model.poster)}')`:''}"></div><div class="detail-page-main"><h1 tabindex="-1" id="detailTitle">${esc(model.title)}</h1>${model.original&&norm(model.original)!==norm(model.title)?`<div class="detail-page-original">${esc(model.original)}</div>`:''}<div class="detail-page-meta"><span>${esc(model.year||'Год не указан')} · ${model.mediaType==='tv'?'Сериал':'Фильм'}</span><span class="detail-fact-chip">${esc(model.ratingLabel)} ★ ${model.rating!=null?Number(model.rating).toFixed(1):'—'}</span>${personal!=null?`<span class="detail-fact-chip">Моя оценка ${personal}/10</span>`:''}${model.mediaStatus?`<span class="detail-fact-chip">${esc(model.mediaStatus)}</span>`:''}${identityBadge}</div><div class="detail-page-actions detail-primary-actions"><button type="button" class="small-btn gold" id="detailPlay">${esc(playLabel)}</button>${resume&&b45CanQuickResume(playbackTargetFromProgressEntry(resume))?'<button type="button" class="small-btn" id="b45DetailQuick">Быстро продолжить</button>':''}<button type="button" class="small-btn" id="detailWatch">Где смотреть ↗</button>${similar}</div>${facts?`<div class="detail-page-facts">${facts}</div>`:''}${tonightNote}${catalogueNote}${model.extendedHtml||''}${b23CDetailProgress(library)}<p class="detail-page-overview">${esc(model.overview||'Описание пока не добавлено.')}</p>${model.nextRelease?`<p class="detail-viewing-note">Ближайший эпизод по TMDB · ${esc(model.nextRelease)}</p>`:''}${watchEvents?`<p class="detail-viewing-note">Датированных просмотров: ${watchEvents}</p>`:''}<div class="detail-page-actions">${libraryActions}${isInLibrary?'<button type="button" class="small-btn" id="b19DetailCollection">В коллекции</button>':''}${isInLibrary&&library.type==='S'?'<button type="button" class="small-btn" id="b17EpisodeMarks">Учёт серий</button>':''}</div></div></div>`;
+  if(model.trailer){
+    const link=document.createElement('a');link.className='small-btn';link.id='detailTrailer';link.textContent='Трейлер ↗';
+    link.href='https://www.youtube.com/watch?v='+encodeURIComponent(model.trailer);link.target='_blank';link.rel='noopener noreferrer';
+    $('#detailWatch').after(link);
+  }
   if(deviceRemote?.role==='phone'&&deviceRemote.status==='approved'&&Number.isSafeInteger(Number(model.tmdbId))&&Number(model.tmdbId)>0){
     const control=document.createElement('button'),status=document.createElement('span');
     control.type='button';control.className='small-btn';control.textContent='Открыть карточку на ТВ';status.setAttribute('role','status');
@@ -4630,7 +4713,7 @@ async function tmdbDetails(mediaType,id){
   const kind=mediaType==='tv'?'tv':'movie';
   const cloudResult=await tmdbEdgeRequest({operation:kind+'/details',id:Number(id)});if(cloudResult!==null){cloudResult.media_type=kind;return cloudResult}
   const token=localStorage.getItem(TOKEN_KEY);if(!token)throw new Error('TMDB Token не найден');
-  const r=await fetch(`https://api.themoviedb.org/3/${kind}/${encodeURIComponent(id)}?language=ru-RU`,{headers:{Authorization:'Bearer '+token,accept:'application/json'}});
+  const r=await fetch(`https://api.themoviedb.org/3/${kind}/${encodeURIComponent(id)}?language=ru-RU&append_to_response=videos&include_video_language=ru,en`,{headers:{Authorization:'Bearer '+token,accept:'application/json'}});
   if(!r.ok)throw new Error('TMDB '+r.status);
   const details=await r.json();details.media_type=kind;return details;
 }
@@ -5412,7 +5495,7 @@ function openTorrentCatalogSettings(backFn){
 }
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
-  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 112 · Cinema & Providers</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
+  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 140 · Cinema & Providers</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
 }
 
 function addedItemFromTmdb(x){
@@ -7428,6 +7511,9 @@ function b106LookupAll(endpoints,target,fetcher,signal,onProgress=null,{fresh=fa
     {load:(ep,t,f,s,options)=>b106Lookup(ep,t,f,s,{...options,fresh}),name:b106ProviderName,commons:commons&&b113CommonsEnabled(target)});
 }
 const B120_BUILTIN_PROVIDERS=[{id:'commons-open-films',name:'Wikimedia Commons',items:[
+  {"target":{"media":"movie","tmdbId":253777},"title":"Caminandes: Llama Drama","year":2013,"license":"CC BY 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes-_Llama_Drama_-_Short_Movie.ogv","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d0/Caminandes-_Llama_Drama_-_Short_Movie.ogv/Caminandes-_Llama_Drama_-_Short_Movie.ogv.480p.vp9.webm","format":"webm","quality":"480p","audio":"Без диалогов","label":"Caminandes: Llama Drama","attribution":"Pablo Vazquez and the Caminandes team","technical":{"videoCodec":"VP9","sizeBytes":4749930}}]},
+  {"target":{"media":"movie","tmdbId":891761},"title":"Sprite Fright","year":2021,"license":"CC BY 4.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Sprite_Fright_-_Blender_Open_Movie-full_movie.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/7/76/Sprite_Fright_-_Blender_Open_Movie-full_movie.webm/Sprite_Fright_-_Blender_Open_Movie-full_movie.webm.480p.vp9.webm","format":"webm","quality":"480p","audio":"English","label":"Sprite Fright · 480p","attribution":"Blender Studio","technical":{"videoCodec":"VP9","sizeBytes":55911672}}]},
+  {"target":{"media":"movie","tmdbId":1062079},"title":"Charge","year":2022,"license":"CC BY 4.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Charge_-_Blender_Open_Movie-full_movie.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/7/7a/Charge_-_Blender_Open_Movie-full_movie.webm/Charge_-_Blender_Open_Movie-full_movie.webm.480p.vp9.webm","format":"webm","quality":"480p","audio":"Без диалогов","label":"Charge · 480p","attribution":"Blender Studio","technical":{"videoCodec":"VP9","sizeBytes":18218338}}]},
   {"target":{"media":"movie","tmdbId":9761},"title":"Elephants Dream","year":2006,"license":"CC BY 2.5","sourcePage":"https://commons.wikimedia.org/wiki/File:Elephants_Dream_%282006%29.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/a/a2/Elephants_Dream_%282006%29.webm","format":"webm","quality":"1080p","audio":"English","label":"Elephants Dream","attribution":"Orange Open Movie Team","technical":{"width":1920,"height":1080,"sizeBytes":840078359}}]},
   {"target":{"media":"movie","tmdbId":253774},"title":"Caminandes: Gran Dillama","year":2013,"license":"CC BY-SA 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/7/7c/Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm","format":"webm","quality":"1080p","audio":"Без диалогов","label":"Caminandes: Gran Dillama","attribution":"Pablo Vazquez, Beorn Leonard and Francesco Siddi","technical":{"width":1920,"height":1080,"sizeBytes":43033601}}]},
   {"target":{"media":"movie","tmdbId":406956},"title":"Caminandes: Llamigos","year":2016,"license":"CC BY 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm","format":"webm","quality":"1080p","audio":"Без диалогов","label":"Caminandes: Llamigos","attribution":"Blender Foundation","technical":{"width":1920,"height":1080,"sizeBytes":59968030}}]},
@@ -9753,7 +9839,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta112-native-cinema-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta140-release-readiness-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

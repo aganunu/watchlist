@@ -112,7 +112,7 @@ function tmdbPath(payload: TmdbRequest) {
     if (!Number.isSafeInteger(payload.season_number) || payload.season_number <= 0) return null
     return `/3/tv/${payload.id}/season/${payload.season_number}?language=ru-RU`
   }
-  return `/3/${payload.operation === "tv/details" ? "tv" : "movie"}/${payload.id}?language=ru-RU`
+  return `/3/${payload.operation === "tv/details" ? "tv" : "movie"}/${payload.id}?language=ru-RU&append_to_response=videos&include_video_language=ru,en`
 }
 
 function parseRequest(value: unknown): TmdbRequest | null {
