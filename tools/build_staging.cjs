@@ -18,7 +18,7 @@ const STORAGE_KEYS=new Set([
   'watchlist_native_reset_v1','watchlist_search_keyboard','watchlist_theme','watchlist_visual_layout',
   'watchlist_b16_shelves','watchlist_b16_search_history:','watchlist_b18_filters',
   'watchlist_b19_collections:','watchlist_b20:','watchlist_b23_auto_next','watchlist_b23_experience',
-  'watchlist_b23_external_hidden:','watchlist_b23_source_format','watchlist_b24_provider_endpoint','watchlist_b106_providers','watchlist_b113_commons','watchlist_b120_registry',
+  'watchlist_b23_external_hidden:','watchlist_b23_source_format','watchlist_b24_provider_endpoint','watchlist_b106_providers','watchlist_b113_commons','watchlist_b120_registry','watchlist_b125_registry_backup',
   'watchlist_online_filters_v1','watchlist_b39_source_memory_v1','watchlist_b80_torrent_catalog','watchlist_b25_torrserver','watchlist_b25_profiles',
   'watchlist_b252_player_mode','watchlist_b34_provider_preferences','watchlist_trusted_receiver_v1:',
 ]);
@@ -28,16 +28,33 @@ function isolateStorageKeys(html){
     STORAGE_KEYS.has(key)?"'watchlist_staging_"+key.slice('watchlist_'.length)+"'":literal);
 }
 
-function registryElement(configFile) {
-  if (!configFile) return '';
-  const {url,publicKey}=JSON.parse(fs.readFileSync(configFile,'utf8'));
+function normalizeProviderRegistry(raw) {
+  const {url,publicKey,channel,keys}=raw;
   const endpoint=new globalThis.URL(url);
   if(endpoint.protocol!=='https:'||endpoint.port||endpoint.username||endpoint.password||endpoint.hash||endpoint.search||
-     !/^[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*$/.test(endpoint.hostname)||endpoint.hostname.endsWith('.local')||
-     publicKey?.kty!=='EC'||publicKey.crv!=='P-256'||'d' in publicKey||
-     ![publicKey.x,publicKey.y].every(value=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value)))
-    throw new Error('Invalid HTTPS endpoint or P-256 public key for the provider registry.');
-  const config={url:endpoint.href,publicKey:{kty:'EC',crv:'P-256',x:publicKey.x,y:publicKey.y}};
+     !/^[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*$/.test(endpoint.hostname)||endpoint.hostname.endsWith('.local'))
+    throw new Error('Invalid HTTPS endpoint for the provider registry.');
+  const publicOnly=key=>{
+    if(key?.kty!=='EC'||key.crv!=='P-256'||'d' in key||
+       ![key.x,key.y].every(value=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value)))
+      throw new Error('Invalid P-256 public key for the provider registry.');
+    return {kty:'EC',crv:'P-256',x:key.x,y:key.y};
+  };
+  if(keys===undefined&&channel===undefined)return {url:endpoint.href,publicKey:publicOnly(publicKey)};
+  if(!['staging','production'].includes(channel)||publicKey!==undefined||!Array.isArray(keys)||keys.length<1||keys.length>3)
+    throw new Error('Supply a release channel and one to three registry public keys.');
+  const ids=new Set();
+  const normalized=keys.map(({id,publicKey})=>{
+    if(typeof id!=='string'||!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)||ids.has(id))throw new Error('Invalid registry key ID.');
+    ids.add(id);
+    return {id,publicKey:publicOnly(publicKey)};
+  });
+  return {url:endpoint.href,channel,keys:normalized};
+}
+function registryElement(configFile) {
+  if(!configFile)return '';
+  const config=normalizeProviderRegistry(JSON.parse(fs.readFileSync(configFile,'utf8')));
+  if(config.channel&&config.channel!=='staging')throw new Error('Staging shell requires a staging provider registry.');
   return '<script type="application/json" id="watchlist-provider-registry">'+JSON.stringify(config).replaceAll('<','\\u003c')+'</script>\n';
 }
 
@@ -93,4 +110,4 @@ if (require.main === module) {
   if (!process.argv[2]) throw new Error('Usage: node tools/build_staging.cjs <empty output dir>');
   buildStaging(process.argv[2],process.env.WATCHLIST_STAGING_PUBLISHABLE_KEY,process.env.WATCHLIST_STAGING_SOURCE_REF,{native:process.argv[3]==='--native'});
 }
-module.exports = {buildStaging,isolateStorageKeys};
+module.exports = {buildStaging,isolateStorageKeys,normalizeProviderRegistry};

@@ -7423,7 +7423,11 @@ function b106LookupAll(endpoints,target,fetcher,signal,onProgress=null,{fresh=fa
 const B120_BUILTIN_PROVIDERS=[{id:'commons-open-films',name:'Wikimedia Commons',items:[
   {"target":{"media":"movie","tmdbId":9761},"title":"Elephants Dream","year":2006,"license":"CC BY 2.5","sourcePage":"https://commons.wikimedia.org/wiki/File:Elephants_Dream_%282006%29.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/a/a2/Elephants_Dream_%282006%29.webm","format":"webm","quality":"1080p","audio":"English","label":"Elephants Dream","attribution":"Orange Open Movie Team","technical":{"width":1920,"height":1080,"sizeBytes":840078359}}]},
   {"target":{"media":"movie","tmdbId":253774},"title":"Caminandes: Gran Dillama","year":2013,"license":"CC BY-SA 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/7/7c/Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm","format":"webm","quality":"1080p","audio":"Без диалогов","label":"Caminandes: Gran Dillama","attribution":"Pablo Vazquez, Beorn Leonard and Francesco Siddi","technical":{"width":1920,"height":1080,"sizeBytes":43033601}}]},
-  {"target":{"media":"movie","tmdbId":406956},"title":"Caminandes: Llamigos","year":2016,"license":"CC BY 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm","format":"webm","quality":"1080p","audio":"Без диалогов","label":"Caminandes: Llamigos","attribution":"Blender Foundation","technical":{"width":1920,"height":1080,"sizeBytes":59968030}}]}
+  {"target":{"media":"movie","tmdbId":406956},"title":"Caminandes: Llamigos","year":2016,"license":"CC BY 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm","format":"webm","quality":"1080p","audio":"Без диалогов","label":"Caminandes: Llamigos","attribution":"Blender Foundation","technical":{"width":1920,"height":1080,"sizeBytes":59968030}}]},
+  {"target":{"media":"movie","tmdbId":420577},"title":"Glass Half","year":2015,"license":"CC BY 4.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Glass_Half_-_Blender_Open_Movie-full_movie.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/0/02/Glass_Half_-_Blender_Open_Movie-full_movie.webm/Glass_Half_-_Blender_Open_Movie-full_movie.webm.480p.vp9.webm","format":"webm","quality":"480p","label":"Glass Half","attribution":"Blender Foundation","technical":{"width":854,"height":480,"videoCodec":"VP9","audioCodec":"Opus","sizeBytes":16942087}}]},
+  {"target":{"media":"movie","tmdbId":498482},"title":"The Daily Dweebs","year":2017,"license":"CC BY 4.0","sourcePage":"https://commons.wikimedia.org/wiki/File:The_Daily_Dweebs_-_Blender_Open_Movie-full_movie.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/b/b2/The_Daily_Dweebs_-_Blender_Open_Movie-full_movie.webm/The_Daily_Dweebs_-_Blender_Open_Movie-full_movie.webm.480p.vp9.webm","format":"webm","quality":"480p","label":"The Daily Dweebs","attribution":"Blender Foundation","technical":{"width":854,"height":480,"videoCodec":"VP9","audioCodec":"Opus","sizeBytes":3515691}}]},
+  {"target":{"media":"movie","tmdbId":717986},"title":"Coffee Run","year":2020,"license":"CC BY 4.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Coffee_Run_-_Blender_Open_Movie-full_movie.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/3/3f/Coffee_Run_-_Blender_Open_Movie-full_movie.webm/Coffee_Run_-_Blender_Open_Movie-full_movie.webm.480p.vp9.webm","format":"webm","quality":"480p","label":"Coffee Run","attribution":"Blender Foundation","technical":{"width":854,"height":358,"videoCodec":"VP9","audioCodec":"Opus","sizeBytes":14845306}}]},
+  {"target":{"media":"movie","tmdbId":1177628},"title":"Wing It!","year":2023,"license":"CC BY 4.0","sourcePage":"https://commons.wikimedia.org/wiki/File:WING_IT%21_-_Blender_Open_Movie-full_movie.webm","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/3/38/WING_IT%21_-_Blender_Open_Movie-full_movie.webm/WING_IT%21_-_Blender_Open_Movie-full_movie.webm.480p.vp9.webm","format":"webm","quality":"480p","label":"Wing It!","attribution":"Blender Studio","technical":{"width":854,"height":480,"videoCodec":"VP9","audioCodec":"Opus","sizeBytes":19648486}}]}
 ]}];
 const B120Registry=(()=>{
   const maxBytes=384*1024, lifetime=35*86400000;
@@ -7477,14 +7481,17 @@ const B120Registry=(()=>{
     }
     return {entries,films};
   }
-  async function verify(envelope,publicKey,{now=Date.now(),subtle=globalThis.crypto?.subtle,online=B24Online}={}){
+  async function verify(envelope,trust,{now=Date.now(),subtle=globalThis.crypto?.subtle,online=B24Online}={}){
     if(envelope?.alg!=='ES256'||!subtle)throw Error('Registry verification unavailable');
     const payload=decode(envelope.payload,maxBytes),signature=decode(envelope.signature,64);
     if(signature.length!==64)throw Error('Invalid registry signature');
+    const publicKey=Array.isArray(trust?.keys)?trust.keys.find(entry=>entry.id===envelope.keyId)?.publicKey:trust?.publicKey||trust;
+    if(!publicKey)throw Error('Unknown registry signing key');
     const key=await subtle.importKey('jwk',publicKey,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
     if(!await subtle.verify({name:'ECDSA',hash:'SHA-256'},key,signature,payload))throw Error('Invalid registry signature');
     const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(payload));
     const {schema,revision,issuedAt,expiresAt,commons,providers}=data;
+    if(trust?.channel&&data.channel!==trust.channel)throw Error('Unexpected registry channel');
     if(schema!==1||!Number.isSafeInteger(revision)||revision<1||!Number.isSafeInteger(issuedAt)||
        !Number.isSafeInteger(expiresAt)||issuedAt>now+5*60000||expiresAt<=issuedAt||
        expiresAt-issuedAt>lifetime||typeof commons!=='boolean')throw Error('Invalid registry version or validity');
@@ -7493,6 +7500,8 @@ const B120Registry=(()=>{
   return Object.freeze({verify,index});
 })();
 const B120_REGISTRY_KEY='watchlist_b120_registry';
+const B125_REGISTRY_BACKUP_KEY='watchlist_b125_registry_backup';
+let b125RegistryStatus='';
 let b120Registry=null,b120EmbeddedCatalogue=null,b120Expiration=0,b120RegistryJob=null,b120LastRegistryCheck=0;
 function b120ManagedCatalogue(){
   if(!b120EmbeddedCatalogue)b120EmbeddedCatalogue=B120Registry.index(B120_BUILTIN_PROVIDERS);
@@ -7533,31 +7542,43 @@ function b120ProviderRefresh({fresh=false}={}){
   if(!config||Date.now()-b120LastRegistryCheck<(fresh?10000:30*60000))return Promise.resolve();
   b120LastRegistryCheck=Date.now();
   b120RegistryJob=(async()=>{
-    const {url,publicKey}=JSON.parse(config.textContent);
+    const trust=JSON.parse(config.textContent);
     const readAccepted=async()=>{
-      const cached=b16Load(B120_REGISTRY_KEY,null);
-      if(!cached)return 0;
-      try{
-        const prior=await B120Registry.verify(cached,publicKey);
-        b120ActivateRegistry(prior);
-        return prior.revision;
-      }catch(_){return 0}
+      const inputs=[b16Load(B120_REGISTRY_KEY,null),b16Load(B125_REGISTRY_BACKUP_KEY,null)];
+      const results=await Promise.all(inputs.map(async envelope=>{
+        try{return envelope?{envelope,value:await B120Registry.verify(envelope,trust)}:null}catch(_){return null}
+      }));
+      const best=results.filter(Boolean).sort((a,b)=>b.value.revision-a.value.revision)[0];
+      if(best)b120ActivateRegistry(best.value);
+      return best;
     };
     await readAccepted();
-    const envelope=await B24Online.fetchPayload(url,globalThis.fetch,undefined,{limit:530*1024});
-    const next=await B120Registry.verify(envelope,publicKey);
+    const envelope=await B24Online.fetchPayload(trust.url,globalThis.fetch,undefined,{limit:530*1024});
+    const next=await B120Registry.verify(envelope,trust);
     const accept=async()=>{
-      const floor=Math.max(await readAccepted(),b120Registry?.revision||0);
-      if(next.revision<=floor||next.expiresAt<=Date.now())return;
-      b16Save(B120_REGISTRY_KEY,envelope);
+      const accepted=await readAccepted();
+      const floor=Math.max(accepted?.value.revision||0,b120Registry?.revision||0);
+      if(next.revision<floor||next.expiresAt<=Date.now()){b125RegistryStatus='Обновление устарело или просрочено.';return}
+      if(next.revision===floor){
+        b125RegistryStatus=accepted?.envelope.payload===envelope.payload?'Подпись и версия подтверждены.':'Номер версии уже принят.';
+        return;
+      }
+      if(accepted)b16Save(B125_REGISTRY_BACKUP_KEY,accepted.envelope);
+      const saved=b16Save(B120_REGISTRY_KEY,envelope);
       b120ActivateRegistry(next);
+      b125RegistryStatus=saved?'Подписанное обновление принято.':'Обновление принято на время сеанса.';
     };
     if(globalThis.navigator?.locks)await navigator.locks.request(B120_REGISTRY_KEY,accept);
     else await accept();
-  })().catch(()=>{}).finally(()=>{b120RegistryJob=null});
+  })().catch(()=>{b125RegistryStatus='Обновление не подтверждено. Применяется доступный проверенный каталог.'}).finally(()=>{b120RegistryJob=null});
   return b120RegistryJob;
 }
 
+function b125RegistryDiagnostic(){
+  const local=b120ManagedCatalogue();
+  const installed=local===b120EmbeddedCatalogue?'Встроенный каталог':'Подписанный каталог №'+local.revision;
+  return installed+' · точных записей: '+local.entries.size+'. '+b125RegistryStatus;
+}
 const b108OnlineCache=new Map();
 const b108OnlineRequests=new Map();
 let b108DetailSources=null;
@@ -7994,7 +8015,7 @@ function b45BindSourceHealth(){
     const active=()=>alive()&&ctl===request&&snapshot===configured();
     const jobs=[
       {id:'home',run:async s=>homeUrl?b45HomeHealth(parseHomeEngineCatalogue(await fetchHomeEngineCatalogue(homeUrl,s),{assignIds:false}).values(),homeEngineAvailability):homeEngineSources.size?b45HomeHealth(homeEngineSources.values(),homeEngineAvailability)+' Только импорт, удалённый API не настроен.':'Домашний каталог не подключён.'},
-      {id:'online',run:async s=>online.length||b16Load('watchlist_b113_commons',true)!==false?b45OnlineHealth(await b106LookupAll(online,{kind:'movie',mediaType:'movie',tmdbId:10378},globalThis.fetch,s,null,{commons:true})):'Онлайн-каталоги не настроены.'},
+      {id:'online',run:async s=>online.length||b16Load('watchlist_b113_commons',true)!==false?b45OnlineHealth(await b106LookupAll(online,{kind:'movie',mediaType:'movie',tmdbId:10378},globalThis.fetch,s,null,{commons:true}))+' '+b125RegistryDiagnostic():b125RegistryDiagnostic()},
       {id:'torrent',run:async s=>profiles.mode==='online'?'Режим «Только онлайн»: запросы к TorrServer не выполняются.':!B25Profiles.candidates(profiles).length?'TorrServer не настроен.':b45TorrHealth(await B25Profiles.find(profiles,{signal:s,valid:active}))}
     ];
     for(const job of jobs)publish(job.id,'Проверяется…');

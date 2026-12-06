@@ -1724,7 +1724,7 @@ async function main() {
       const app=await playerApp(),{page}=app;
       try{
         await page.evaluate(()=>{localStorage.removeItem(TOKEN_KEY);b16Save(B34_PROVIDER_PREF,{auto:true});showView('search',{explicit:true})});
-        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),13);
+        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),17);
         assert.equal(await page.locator('[data-b65-film="9761"]').count(),1);
         assert.equal(await page.locator('[data-b65-film="253774"]').count(),1);
         assert.equal(await page.locator('[data-b65-film="406956"]').count(),1);

@@ -25,13 +25,14 @@ function signRegistry(revision, overrides={}) {
     signature:sign('sha256',payload,{key:key.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url')};
 }
 
-function fixture({initial=null,network=null}={}) {
-  let stored=initial, invalidations=0, reads=0;
+function fixture({initial=null,backup=null,network=null,trust=config}={}) {
+  let stored=initial, recovery=backup, invalidations=0, reads=0;
   const context=vm.createContext({
     URL, Date, TextDecoder, Uint8Array, atob, clearTimeout,DOMException,AbortController,crypto:webcrypto,
     setTimeout:(fn,delay)=>setTimeout(fn,delay).unref(), b100OpenRows:()=>[],
-    document:{getElementById:()=>({textContent:JSON.stringify(config)}),addEventListener(){}},
-    b16Load:()=>stored,b16Save:(_,value)=>{stored=value;return true},
+    document:{getElementById:()=>({textContent:JSON.stringify(trust)}),addEventListener(){}},
+    b16Load:key=>key.endsWith('_backup')?recovery:stored,
+    b16Save:(key,value)=>{if(key.endsWith('_backup'))recovery=value;else stored=value;return true},
     b109InvalidateProviders:()=>invalidations++,
     fetch:async(url,options)=>{
       reads++;assert.equal(url,config.url);
@@ -52,7 +53,7 @@ test('verifies ES256 and exact episode identity using existing catalogue index',
   assert.equal(f.invalidations(),1);
   assert.equal(f.eval("B24Online.openFilms({kind:'episode',mediaType:'tv',tmdbId:123,seasonNumber:2,episodeNumber:2}).length"),1);
   assert.equal(f.eval("B24Online.openFilms({kind:'episode',mediaType:'tv',tmdbId:123,seasonNumber:2,episodeNumber:3}).length"),0);
-  assert.equal(f.eval('b120ManagedFilms().length'),3);
+  assert.equal(f.eval('b120ManagedFilms().length'),7);
 });
 
 test('rejects older, corrupt, expired and unlicensed updates while retaining the last authenticated revision',async()=>{
@@ -71,7 +72,7 @@ test('rejects older, corrupt, expired and unlicensed updates while retaining the
   const f=fixture({initial:expired,network:signRegistry(8)});
   await f.eval('b120ProviderRefresh()');
   assert.equal(f.eval('b120Registry'),null);
-  assert.equal(f.eval('b120ManagedFilms().length'),3);
+  assert.equal(f.eval('b120ManagedFilms().length'),7);
   assert.equal(f.stored(),expired);
 });
 
@@ -81,7 +82,7 @@ test('rolls content back only as a later signed revision',async()=>{
   assert.equal(f.eval('b120Registry.revision'),9);
   assert.equal(f.eval('b120Registry.entries.size'),0);
   assert.equal(f.eval('b120Registry.commons'),true);
-  assert.equal(f.eval('b120ManagedFilms().length'),3);
+  assert.equal(f.eval('b120ManagedFilms().length'),7);
 });
 
 test('device ranking keeps unknown sources and adapts to decoder, language and data saving',()=>{
@@ -159,4 +160,56 @@ test('metadata prefetch is deferred for slow connections and skipped for Data Sa
   assert.equal(window({effectiveType:'3g'}),15);
   assert.equal(window({downlink:1.75}),15);
   assert.equal(window({effectiveType:'4g',downlink:15}),45);
+});
+
+test('rotation checks the key ID and signed release channel',async()=>{
+  const publicKey=key.publicKey.export({format:'jwk'});
+  const staging={...config,channel:'staging',keys:[{id:'current',publicKey},{id:'next',publicKey}]};
+  const correct={...signRegistry(2,{channel:'staging'}),keyId:'next'};
+  for(const envelope of [
+    {...correct,keyId:'missing'},
+    {...signRegistry(2,{channel:'production'}),keyId:'current'},
+  ]){
+    const f=fixture({network:envelope,trust:staging});
+    await f.eval('b120ProviderRefresh()');
+    assert.equal(f.eval('b120Registry'),null);
+  }
+  const f=fixture({network:correct,trust:staging});
+  await f.eval('b120ProviderRefresh()');
+  assert.equal(f.eval('b120Registry.revision'),2);
+});
+
+test('corrupt primary recovers only the signed backup and rejects a lower network revision',async()=>{
+  const good=signRegistry(8);
+  const f=fixture({initial:{alg:'ES256',signature:'invalid'},backup:good,network:signRegistry(7)});
+  await f.eval('b120ProviderRefresh()');
+  assert.equal(f.eval('b120Registry.revision'),8);
+  assert.match(f.eval('b125RegistryDiagnostic()'),/Подписанный каталог №8/);
+});
+
+test('release tool prepares a versioned signed package without serializing key material',t=>{
+  const os=require('node:os'),path=require('node:path');
+  const {spawnSync}=require('node:child_process');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'wl-release-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const configFile=path.join(temp,'config.json'),payloadFile=path.join(temp,'payload.json');
+  const privateFile=path.join(temp,'key.pem'),output=path.join(temp,'out');
+  fs.writeFileSync(configFile,JSON.stringify({url:'https://registry.example.org/registry.json',channel:'staging',keys:[{id:'current',publicKey:config.publicKey}]}));
+  fs.writeFileSync(privateFile,key.privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});
+  fs.writeFileSync(payloadFile,Buffer.from(signRegistry(1,{channel:'staging'}).payload,'base64url'));
+  const command=path.join(__dirname,'../tools/prepare-provider-release.cjs');
+  const args=[command,configFile,payloadFile,'current',privateFile,output];
+  const result=spawnSync(process.execPath,args,{encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(fs.readFileSync(path.join(output,'registry.json'),'utf8'),fs.readFileSync(path.join(output,'registry-v1.json'),'utf8'));
+  const meta=JSON.parse(fs.readFileSync(path.join(output,'release.json')));
+  assert.equal(meta.revision,1);assert.equal(meta.channel,'staging');
+  assert.equal(fs.readdirSync(output).includes('key.pem'),false);
+  assert.notEqual(spawnSync(process.execPath,[...args.slice(0,-1),path.join(temp,'replay'),path.join(output,'registry.json')]).status,0);
+  const root=fs.mkdtempSync(path.join(temp,'host-'));
+  const promote=[path.join(__dirname,'../tools/install-provider-release.cjs'),configFile,output,root];
+  const installed=spawnSync(process.execPath,promote,{encoding:'utf8'});
+  assert.equal(installed.status,0,installed.stderr);
+  assert.notEqual(spawnSync(process.execPath,promote).status,0);
+  assert.deepEqual(fs.readFileSync(path.join(root,'registry.json')),fs.readFileSync(path.join(output,'registry.json')));
 });
