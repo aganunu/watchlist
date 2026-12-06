@@ -4036,6 +4036,16 @@ async function offerNativePlayback(source,target,attempt,options){
       if(status)await (sourceRef.kind==='online-provider'?refreshFailedOnlineSource:refreshFailedHomeSource)(status);
       return;
     }
+    if(target.kind==='episode'&&reply.episodeAction==='episodes'){
+      const position=reply.ready&&Number.isFinite(reply.positionMs)&&reply.positionMs>=0?reply.positionMs/1000:attempt.recoveryPosition;
+      renderPlayerState('Эпизоды',target.title,'<button type="button" class="small-btn" id="playerResumeAfterPicker">Вернуться к просмотру</button>');
+      $('#playerResumeAfterPicker').onclick=()=>startPlayer(target,sourceRef,attempt.decision,position,options);
+      openPlayerSeasonEpisodes(playerDetailModelForTarget(target),target.seasonNumber,'',{
+        selectorBack:()=>{closeModal();focusTvElement($('#playerResumeAfterPicker'))},
+        focusEpisode:target.episodeNumber
+      });
+      return;
+    }
     if(target.kind==='episode'&&['previous','next','continue'].includes(reply.episodeAction)){
       const next=await attempt[reply.episodeAction==='previous'?'previous':'next'];
       if(request!==playerRequestToken||currentView!=='player'||owner!==organizerOwner())return;
@@ -7734,15 +7744,51 @@ function b35ResPixels(label){
   return 0;
 }
 
+function b120RankSources(rows,{connection={},device={},languages=[]}={}){
+  const limited=connection.saveData===true||['slow-2g','2g','3g'].includes(connection.effectiveType);
+  const mbps=Number.isFinite(connection.downlink)&&connection.downlink>0?connection.downlink:null;
+  const nativeMax=Math.max(0,...Object.values(device.heights||{}));
+  const target=limited||mbps!==null&&mbps<=1.5?480:mbps!==null&&mbps<5?720:
+    nativeMax>=2160&&mbps>=18?2160:1080;
+  const language=value=>{
+    const normalized=String(value||'').trim().toLowerCase();
+    return ({русский:'ru',english:'en',английский:'en',french:'fr',французский:'fr'})[normalized]||normalized.split(/[-_]/)[0];
+  };
+  const audio=language(device.audio||languages[0]);
+  const subtitles=device.text!=='off'&&language(device.text);
+  const weight=row=>{
+    const technical=row.technical||{};
+    const height=technical.height||b35ResPixels(row.quality);
+    const codec=(technical.videoCodec||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const decoder=device.heights?.[codec==='h265'?'hevc':codec];
+    const supportedHeight=decoder?Math.min(decoder,target):target;
+    const knownHdr=technical.hdr&&technical.hdr!=='SDR';
+    const bitrate=technical.bitrateBps;
+    return [
+      Number(!!(decoder&&height>decoder))+Number(!!knownHdr&&device.hdr===false),
+      Number(!!(bitrate&&mbps&&bitrate>mbps*700000)),
+      !height?2:height>supportedHeight?1:0,
+      height?Math.abs(supportedHeight-height):0,
+      Number(!!audio&&language(row.audio)!==audio),
+      Number(!!subtitles&&!technical.subtitleLanguages?.some(value=>language(value)===subtitles)),
+      limited&&technical.sizeBytes||0,
+    ];
+  };
+  return rows.map(row=>({row,score:weight(row)})).sort((a,b)=>{
+    for(let i=0;i<a.score.length;i++)if(a.score[i]!==b.score[i])return a.score[i]-b.score[i];
+    return 0;
+  }).map(entry=>entry.row);
+}
+
 // Beta 38: online chooser presentation; preferences are device-local, URLs remain in memory.
 function b38OnlinePrefs(raw){
   const clean=(v,n)=>typeof v==='string'?v.slice(0,n):'';
-  return {quality:clean(raw?.quality,40),audio:clean(raw?.audio,60),format:['mp4','hls','webm'].includes(raw?.format)?raw.format:'',order:['preferred','resolution','smallest','size'].includes(raw?.order)?raw.order:'preferred'};
+  return {quality:clean(raw?.quality,40),audio:clean(raw?.audio,60),format:['mp4','hls','webm'].includes(raw?.format)?raw.format:'',order:['preferred','device','resolution','smallest','size'].includes(raw?.order)?raw.order:'preferred'};
 }
 function b112SourceWithinCap(row,cap){
   if(!cap)return true;
   const height=row.technical?.height||b35ResPixels(row.quality);
-  return height>0&&height<=cap;
+  return !height||height<=cap;
 }
 function b38FilterRows(rows,quality,audio,format){
   return rows.filter(r=>(!quality||r.quality===quality)&&(!audio||r.audio===audio)&&(!format||r.format===format));
@@ -7951,7 +7997,7 @@ function b45BindSourceHealth(){
 }
 
 function b24MountOnline(target,pane,backFn,allowAuto){
-  pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label class="b103-source-search">Поиск версии<input type="search" class="b103-source-query" placeholder="Например, 1080p или русский" autocomplete="off"></label><label>Профиль качества<select class="b112-source-cap"><option value="">Все варианты</option><option value="480">Экономия · до 480p</option><option value="720">До 720p</option><option value="1080">До 1080p</option><option value="2160">До 4K</option></select></label><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label><label>Формат<select class="b38-format"></select></label><label>Каталог<select class="b45-provider"></select></label><label>Порядок<select class="b35-online-order"><option value="preferred">По предпочтениям</option><option value="resolution">Выше разрешение</option><option value="smallest">Ниже разрешение</option><option value="size">Меньше файл</option></select></label><label>Размер файла<select class="b111-source-size"><option value="">Любой</option><option value="150">До 150 МиБ</option><option value="700">До 700 МиБ</option><option value="2048">До 2 ГиБ</option><option value="4096">До 4 ГиБ</option><option value="known">Размер известен</option></select></label><label>Динамический диапазон<select class="b104-source-hdr"><option value="">Любой</option><option value="hdr">Только с указанным HDR</option><option value="SDR">Только с указанным SDR</option></select></label></div><p class="b16-muted b38-summary" role="status" aria-live="polite"></p><button type="button" class="small-btn b38-clear" hidden>Сбросить фильтры</button> <button type="button" class="small-btn b39-forget" hidden>Забыть последний источник</button><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><ul class="b103-catalog-health" aria-label="Результаты по поставщикам" hidden></ul><button type="button" class="small-btn b24-online-refresh">Обновить источники</button> <button type="button" class="small-btn b115-open-check" hidden>Найти доступное качество</button> <button type="button" class="small-btn b117-open-cancel" hidden>Отменить проверку</button> <button type="button" class="small-btn b117-open-play" hidden>Смотреть проверенный вариант</button><p class="b115-open-status" role="status" hidden></p>';
+  pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label class="b103-source-search">Поиск версии<input type="search" class="b103-source-query" placeholder="Например, 1080p или русский" autocomplete="off"></label><label>Профиль качества<select class="b112-source-cap"><option value="">Все варианты</option><option value="480">Экономия · до 480p</option><option value="720">До 720p</option><option value="1080">До 1080p</option><option value="2160">До 4K</option></select></label><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label><label>Формат<select class="b38-format"></select></label><label>Каталог<select class="b45-provider"></select></label><label>Порядок<select class="b35-online-order"><option value="preferred">По предпочтениям</option><option value="device">Для устройства и сети</option><option value="resolution">Выше разрешение</option><option value="smallest">Ниже разрешение</option><option value="size">Меньше файл</option></select></label><label>Размер файла<select class="b111-source-size"><option value="">Любой</option><option value="150">До 150 МиБ</option><option value="700">До 700 МиБ</option><option value="2048">До 2 ГиБ</option><option value="4096">До 4 ГиБ</option><option value="known">Размер известен</option></select></label><label>Динамический диапазон<select class="b104-source-hdr"><option value="">Любой</option><option value="hdr">Только с указанным HDR</option><option value="SDR">Только с указанным SDR</option></select></label></div><p class="b16-muted b38-summary" role="status" aria-live="polite"></p><button type="button" class="small-btn b38-clear" hidden>Сбросить фильтры</button> <button type="button" class="small-btn b39-forget" hidden>Забыть последний источник</button><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><ul class="b103-catalog-health" aria-label="Результаты по поставщикам" hidden></ul><button type="button" class="small-btn b24-online-refresh">Обновить источники</button> <button type="button" class="small-btn b115-open-check" hidden>Найти доступное качество</button> <button type="button" class="small-btn b117-open-cancel" hidden>Отменить проверку</button> <button type="button" class="small-btn b117-open-play" hidden>Смотреть проверенный вариант</button><p class="b115-open-status" role="status" hidden></p>';
   const q=s=>pane.querySelector(s),results=q('.b24-online-results'),status=q('.b24-online-status'),refresh=q('.b24-online-refresh');
   const owner=organizerOwner();let generation=0,controller=null,started=false,allRows=[],lookupKey=null,expiredRows=false;
   const preferenceKey='watchlist_online_filters_v1',record=b16Load(preferenceKey,{});
@@ -8024,7 +8070,8 @@ function b24MountOnline(target,pane,backFn,allowAuto){
   function render(rows){
     const focus=keys.get(document.activeElement),last=b34SuccessfulOnline.get(memoryKey)||rememberedPersistent,provider=b34ProviderPrefs().endpoint;
     const remembered=b38LastUsed(allRows,last,b34OnlineVariant);
-    const sorted=b38RankRows(B24Online.ordered(rows,b23EFormatPreference()),order.value,remembered?last:null,provider,b34OnlineVariant,b35ResPixels);
+    let sorted=b38RankRows(B24Online.ordered(rows,b23EFormatPreference()),order.value,remembered?last:null,provider,b34OnlineVariant,b35ResPixels);
+    if(order.value==='device')sorted=b120RankSources(sorted,{connection:navigator.connection,device:window.watchlistDecodeProfile,languages:navigator.languages});
     const candidates=B24Online.commonsProbeCandidates(sorted,navigator.connection);
     if(candidates.length!==openCandidates.length||candidates.some((r,i)=>r!==openCandidates[i])){
       const moveFocus=[openCheck,openCancel,openPlay].includes(document.activeElement);resetOpenProbe();openCandidates=candidates;
@@ -8040,7 +8087,9 @@ function b24MountOnline(target,pane,backFn,allowAuto){
       const specs=info?[info.width&&`${info.width}×${info.height}`,info.hdr,info.videoCodec,info.audioCodec,
         info.audioChannels&&`${info.audioChannels} кан.`,info.bitrateBps&&`${Math.round(info.bitrateBps/1000)} кбит/с`,
         info.sizeBytes&&`${(info.sizeBytes/1048576).toFixed(1)} МиБ`,info.subtitleLanguages?.length&&`Субтитры: ${info.subtitleLanguages.join(', ')}`]:[];
-      meta.textContent=[r.provider,r.format.toUpperCase(),r.quality,r.audio,...specs,r.attribution,r===remembered?'Последний успешный':null,b45ExpiryLabel(r)].filter(Boolean).join(' · ');
+      const unknown=[cap.value&&!(info?.height||b35ResPixels(r.quality))?'Разрешение не указано':'',
+        size.value&&!info?.sizeBytes?'Размер не указан':''];
+      meta.textContent=[r.provider,r.format.toUpperCase(),r.quality,r.audio,...specs,...unknown,r.attribution,r===remembered?'Последний успешный':null,b45ExpiryLabel(r)].filter(Boolean).join(' · ');
       button.append(title,meta);button.onclick=()=>openSource(r);results.append(button);
     }
     if(focus){const index=b38FocusVariant(focus,sorted,variantKey,b34OnlineVariant);b37FocusSource([results.children[index],results.firstElementChild,refresh,clear,document.querySelector('.b18-source-tabs [data-mode=online]')])}
@@ -8071,7 +8120,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     render(rows.filter(row=>{
       const range=row.technical?.hdr,bytes=row.technical?.sizeBytes;
       if(!b112SourceWithinCap(row,Number(cap.value)))return false;
-      if(size.value&&(!bytes||(size.value!=='known'&&bytes>Number(size.value)*1048576)))return false;
+      if(size.value==='known'&&!bytes||size.value&&bytes&&bytes>Number(size.value)*1048576)return false;
       if(hdr.value==='hdr'&&(!range||range==='SDR')||hdr.value==='SDR'&&range!=='SDR')return false;
       const text=b65Fold([row.label,row.provider,row.quality,row.audio,row.format,range,row.technical?.videoCodec,row.technical?.audioCodec].filter(Boolean).join(' '));
       return tokens.every(token=>text.includes(token));

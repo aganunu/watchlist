@@ -363,17 +363,19 @@ async function main() {
         assert.match(await page.locator('.b24-online-results button').first().innerText(),/Reported SDR/);
         const shown=page.locator('.b24-online-results button');
         await page.locator('.b111-source-size').selectOption('150');
-        assert.equal(await shown.count(),1);
+        assert.equal(await shown.count(),2);
         assert.match(await shown.first().innerText(),/Reported SDR/);
+        assert.match(await shown.last().innerText(),/Размер не указан/);
         await page.locator('.b111-source-size').selectOption('known');
         assert.equal(await shown.count(),2);
         await page.locator('.b38-clear').click();
         assert.equal(await shown.count(),3);
         await page.locator('.b112-source-cap').selectOption('1080');
-        assert.equal(await shown.count(),1);
-        assert.match(await shown.first().innerText(),/Reported SDR/);
-        await page.locator('.b112-source-cap').selectOption('2160');
         assert.equal(await shown.count(),2);
+        assert.match(await shown.first().innerText(),/Reported SDR/);
+        assert.match(await shown.last().innerText(),/Разрешение не указано/);
+        await page.locator('.b112-source-cap').selectOption('2160');
+        assert.equal(await shown.count(),3);
         await page.locator('.b112-source-cap').selectOption('');
         assert.equal(await shown.count(),3);
         await page.locator('.b104-source-hdr').selectOption('hdr');
@@ -1722,7 +1724,10 @@ async function main() {
       const app=await playerApp(),{page}=app;
       try{
         await page.evaluate(()=>{localStorage.removeItem(TOKEN_KEY);b16Save(B34_PROVIDER_PREF,{auto:true});showView('search',{explicit:true})});
-        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),10);
+        await page.locator('#b65OpenFilmPicker').click();assert.equal(await page.locator('[data-b65-film]').count(),13);
+        assert.equal(await page.locator('[data-b65-film="9761"]').count(),1);
+        assert.equal(await page.locator('[data-b65-film="253774"]').count(),1);
+        assert.equal(await page.locator('[data-b65-film="406956"]').count(),1);
         await page.locator('#b106FreeRights').selectOption('domain');
         assert.equal(await page.locator('[data-b65-film]').count(),3);
         await page.locator('#b106FreeQuery').fill('Voyage 1902');

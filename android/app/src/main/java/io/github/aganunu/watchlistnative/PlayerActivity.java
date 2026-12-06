@@ -175,6 +175,10 @@ public final class PlayerActivity extends Activity {
         status.setVisibility(View.VISIBLE);
     }
     private void updateOverlay(){
+        if (android.os.Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode()) {
+            top.setVisibility(View.GONE);
+            return;
+        }
         if(top==null)return;
         boolean showBack=PlayerOverlayPolicy.showBack(tv,controllerVisible,failed);
         View focused=top.findFocus();
@@ -233,6 +237,7 @@ public final class PlayerActivity extends Activity {
             .setPreferredAudioLanguage(preferred)
             .setPreferredTextLanguage(subtitles.isEmpty()||"off".equals(subtitles)?null:subtitles)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,"off".equals(subtitles)).build());
+        player.setVideoChangeFrameRateStrategy(frameRateStrategy());
         player.setPlaybackSpeed(playbackSettings().getFloat("speed",1f));
         view.setPlayer(player);
         trace("source="+(builtIn?"bundled":embeddedEngine!=null?"embedded-torrserver":StreamPolicy.validate(stream)!=null?"torrserver":"https")
@@ -309,6 +314,57 @@ public final class PlayerActivity extends Activity {
         return true;
     }
     private android.content.SharedPreferences playbackSettings(){return getSharedPreferences("native_player_preferences",MODE_PRIVATE);}
+    private int frameRateStrategy() {
+        return playbackSettings().getBoolean("matchFrameRate", true)
+            ? C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS : C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF;
+    }
+
+    private boolean allowsPictureInPicture(ExoPlayer media) {
+        return android.os.Build.VERSION.SDK_INT >= 26 && !tv && media == player
+            && media.getPlaybackState() == Player.STATE_READY && media.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_VIDEO)
+            && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    private void enterPictureInPicture(ExoPlayer media) {
+        if (android.os.Build.VERSION.SDK_INT < 26 || !allowsPictureInPicture(media)) return;
+        Format video = media.getVideoFormat();
+        android.util.Rational aspect = new android.util.Rational(16, 9);
+        if (video != null && video.width > 0 && video.height > 0) {
+            double ratio = (double) video.width / video.height;
+            if (ratio >= 1.0 / 2.39 && ratio <= 2.39) aspect = new android.util.Rational(video.width, video.height);
+        }
+        try {
+            enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder().setAspectRatio(aspect).build());
+        } catch (IllegalStateException unavailable) {
+            status.setText("Режим «Картинка в картинке» сейчас недоступен.");
+            status.setVisibility(View.VISIBLE);
+        }
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean inPictureInPicture,
+            android.content.res.Configuration configuration) {
+        super.onPictureInPictureModeChanged(inPictureInPicture, configuration);
+        if (view == null) return;
+        view.setUseController(!inPictureInPicture);
+        if (!inPictureInPicture) view.requestFocus();
+        updateOverlay();
+    }
+
+    private void openExternalPlayer(ExoPlayer media) {
+        if (player != media || builtIn || StreamPolicy.embeddedPath(stream) != null) return;
+        Intent external = new Intent(Intent.ACTION_VIEW);
+        external.setDataAndType(android.net.Uri.parse(stream), "hls".equals(format)
+            ? "application/vnd.apple.mpegurl" : "video/*");
+        try {
+            checkpoint(false);
+            writeJournal(true);
+            startActivity(Intent.createChooser(external, "Открыть видео"));
+        } catch (android.content.ActivityNotFoundException unavailable) {
+            status.setText("Нет приложения для воспроизведения этого формата.");
+            status.setVisibility(View.VISIBLE);
+        }
+    }
+
     private void openVideoOptions(){
         ExoPlayer media=player;
         if(media==null||failed)return;
@@ -325,6 +381,27 @@ public final class PlayerActivity extends Activity {
                     dialog.dismiss();
                 }).show();
         });
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            boolean matching = playbackSettings().getBoolean("matchFrameRate", true);
+            labels.add("Частота кадров: "+(matching?"авто (плавное переключение)":"как на дисплее"));
+            actions.add(()->{
+                if (player != media) return;
+                playbackSettings().edit().putBoolean("matchFrameRate", !matching).apply();
+                media.setVideoChangeFrameRateStrategy(frameRateStrategy());
+            });
+        }
+        if (allowsPictureInPicture(media)) {
+            labels.add("Картинка в картинке");
+            actions.add(()->enterPictureInPicture(media));
+        }
+        if (journalTarget != null && "episode".equals(journalTarget.optString("kind"))) {
+            labels.add("Эпизоды и сезоны");
+            actions.add(()->finishPlayback(false, "episodes"));
+        }
+        if (StreamPolicy.embeddedPath(stream) == null && !builtIn) {
+            labels.add("Открыть в другом плеере");
+            actions.add(()->openExternalPlayer(media));
+        }
         labels.add("Масштаб: "+(playbackSettings().getBoolean("zoom",false)?"заполнение":"вписать"));
         actions.add(()->{
             boolean zoom=!playbackSettings().getBoolean("zoom",false);

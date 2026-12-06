@@ -83,3 +83,20 @@ test('rolls content back only as a later signed revision',async()=>{
   assert.equal(f.eval('b120Registry.commons'),true);
   assert.equal(f.eval('b120ManagedFilms().length'),3);
 });
+
+test('device ranking keeps unknown sources and adapts to decoder, language and data saving',()=>{
+  const rank = vm.runInNewContext(html.slice(html.indexOf('function b35ResPixels'),html.indexOf('// Beta 38: online chooser'))+'\nb120RankSources');
+  const rows=[
+    {label:'4K HDR',audio:'English',quality:'2160p',technical:{hdr:'HDR10',videoCodec:'HEVC',bitrateBps:12000000}},
+    {label:'1080 English',audio:'English',quality:'1080p',technical:{videoCodec:'H.264',sizeBytes:200000000}},
+    {label:'1080 Russian',audio:'Русский',quality:'1080p',technical:{videoCodec:'H.264',subtitleLanguages:['ru']}},
+    {label:'economical',quality:'480p',technical:{bitrateBps:750000,sizeBytes:10000000}},
+    {label:'unknown'},
+  ];
+  const device={hdr:false,heights:{hevc:1080,h264:1080},audio:'ru',text:'ru'};
+  const ranked=rank(rows,{connection:{downlink:30},device});
+  assert.equal(ranked[0].label,'1080 Russian');
+  assert.equal(ranked.length,rows.length);
+  assert.equal(rank(rows,{connection:{saveData:true,downlink:1.4},device})[0].label,'economical');
+  assert.equal(rank(rows,{connection:{downlink:30},device:{hdr:true,heights:{hevc:2160}}})[0].label,'4K HDR');
+});

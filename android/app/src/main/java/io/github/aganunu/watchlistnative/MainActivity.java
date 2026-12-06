@@ -169,6 +169,25 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view,String url){
                 if(!StreamPolicy.trustedPage(url)||!StreamPolicy.trustedPage(view.getUrl())||patch==null)return;
                 boolean embedded = engineBridge && "index.html".equals(StreamPolicy.bundledAsset(url, "GET"));
+                if (bundled && "index.html".equals(StreamPolicy.bundledAsset(url, "GET"))) {
+                    int generation = pageGeneration;
+                    new Thread(() -> {
+                        try {
+                            JSONObject profile = new JSONObject();
+                            profile.put("heights", new JSONObject(DecoderProfile.json()));
+                            android.content.SharedPreferences playback = getSharedPreferences("native_player_preferences", MODE_PRIVATE);
+                            profile.put("audio", playback.getString("audioLanguage", ""));
+                            profile.put("text", playback.getString("subtitleLanguage", ""));
+                            android.view.Display.HdrCapabilities hdr = getWindowManager().getDefaultDisplay().getHdrCapabilities();
+                            profile.put("hdr", hdr != null && hdr.getSupportedHdrTypes().length > 0);
+                            runOnUiThread(() -> {
+                                if (view == web && generation == pageGeneration) {
+                                    view.evaluateJavascript("window.watchlistDecodeProfile="+profile+";", null);
+                                }
+                            });
+                        } catch (Exception unknown) {}
+                    }, "watchlist-decoder-profile").start();
+                }
                 view.evaluateJavascript("document.documentElement.dataset.watchlistEmbeddedEngine='"+embedded+"';document.documentElement.dataset.watchlistNativeApp='true';document.documentElement.dataset.watchlistNativeTv="+(tv?"'true'":"'false'")+";\n"+patch,result->{
                     patchStatus="\"installed\"".equals(result)||"\"already installed\"".equals(result)?"активны":"не активны: "+result;
                     if(tv&&"активны".equals(patchStatus)){top.setVisibility(View.GONE);web.requestFocus();}
