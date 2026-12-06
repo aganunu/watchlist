@@ -2,8 +2,11 @@ package io.github.aganunu.watchlistnative;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.ComponentCallbacks2;
+import android.content.res.Configuration;
 import android.os.SystemClock;
 import android.util.Base64;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -16,15 +19,18 @@ import java.net.ServerSocket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 /** Application-owned subprocess. Credentials and transient ports stay in native code. */
-final class EmbeddedTorrServer {
+final class EmbeddedTorrServer implements ComponentCallbacks2 {
     private static final String VERSION = "MatriX.152";
     private static final String OPEN_TORRENT = "https://webtorrent.io/torrents/big-buck-bunny.torrent";
     private static final long IDLE_MS = 90000;
+    private static final byte[] READY = "WATCHLIST_TORRSERVER_READY".getBytes(StandardCharsets.US_ASCII);
     private static EmbeddedTorrServer instance;
 
     static synchronized EmbeddedTorrServer get(Context context) {
@@ -35,6 +41,7 @@ final class EmbeddedTorrServer {
     private final File executable;
     private final File state;
     private final boolean lowMemory;
+    private final ScheduledExecutorService maintenance;
     private Process child;
     private int port;
     private String token;
@@ -47,8 +54,11 @@ final class EmbeddedTorrServer {
         state = new File(context.getFilesDir(), "torrserver-v1");
         ActivityManager manager = context.getSystemService(ActivityManager.class);
         lowMemory = manager != null && (manager.isLowRamDevice() || manager.getMemoryClass() <= 192);
-        if (available()) Executors.newSingleThreadScheduledExecutor()
-            .scheduleWithFixedDelay(this::reapIdle, 10, 10, TimeUnit.SECONDS);
+        maintenance = available() ? Executors.newSingleThreadScheduledExecutor() : null;
+        if (maintenance != null) {
+            maintenance.scheduleWithFixedDelay(this::reapIdle, 10, 10, TimeUnit.SECONDS);
+            context.registerComponentCallbacks(this);
+        }
     }
 
     boolean available() {
@@ -65,9 +75,23 @@ final class EmbeddedTorrServer {
     }
 
     private synchronized void reapIdle() {
-        if (leases.get() == 0 && child != null && SystemClock.elapsedRealtime() - idleSince >= IDLE_MS) {
-            stop();
-        }
+        if (SystemClock.elapsedRealtime() - idleSince >= IDLE_MS) reclaimIdle();
+    }
+
+    synchronized boolean reclaimIdle() {
+        if (leases.get() != 0 || child == null) return false;
+        stop();
+        return true;
+    }
+
+    @Override public void onConfigurationChanged(Configuration configuration) {}
+
+    @Override public void onLowMemory() {
+        if (maintenance != null) maintenance.execute(this::reclaimIdle);
+    }
+
+    @Override public void onTrimMemory(int level) {
+        if (level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND) onLowMemory();
     }
 
     private void stop() {
@@ -106,60 +130,81 @@ final class EmbeddedTorrServer {
         stop();
         if (!available() || SystemClock.elapsedRealtime() < retryAt ||
                 !(state.isDirectory() || state.mkdirs())) throw new IOException("Engine unavailable");
-        try {
-            InetAddress loopback = InetAddress.getByName("127.0.0.1");
-            int peer;
-            try (ServerSocket api = new ServerSocket(0, 1, loopback);
-                 ServerSocket peers = new ServerSocket(0, 1, loopback)) {
-                port = api.getLocalPort();
-                peer = peers.getLocalPort();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                start(attempt == 0 ? 5200 : 2800);
+                return;
+            } catch (IOException | RuntimeException error) {
+                stop();
+                if (Thread.currentThread().isInterrupted()) break;
             }
-            byte[] secret = new byte[32];
-            new SecureRandom().nextBytes(secret);
-            token = Base64.encodeToString(secret, Base64.NO_WRAP | Base64.URL_SAFE | Base64.NO_PADDING);
-            ProcessBuilder builder = new ProcessBuilder(executable.getAbsolutePath(),
-                "--ip", "127.0.0.1", "--port", Integer.toString(port),
-                "--torrentaddr", "127.0.0.1:" + peer, "--path", state.getAbsolutePath());
-            builder.directory(state);
-            builder.redirectErrorStream(true);
-            builder.environment().put("WATCHLIST_TORRSERVER_TOKEN", token);
-            builder.environment().put("WATCHLIST_LOW_MEMORY", lowMemory ? "1" : "0");
-            builder.environment().put("GOMEMLIMIT", lowMemory ? "96MiB" : "160MiB");
-            builder.environment().put("GOMAXPROCS", "2");
-            child = builder.start();
-            drainOutput(child);
-            long deadline = SystemClock.elapsedRealtime() + 7000;
+        }
+        retryAt = SystemClock.elapsedRealtime() + 3000;
+        throw new IOException("Engine startup failed");
+    }
+
+    private void start(int startupMs) throws IOException {
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        int peer;
+        try (ServerSocket api = new ServerSocket(0, 1, loopback);
+             ServerSocket peers = new ServerSocket(0, 1, loopback)) {
+            port = api.getLocalPort();
+            peer = peers.getLocalPort();
+        }
+        byte[] secret = new byte[32];
+        new SecureRandom().nextBytes(secret);
+        token = Base64.encodeToString(secret, Base64.NO_WRAP | Base64.URL_SAFE | Base64.NO_PADDING);
+        ProcessBuilder builder = new ProcessBuilder(executable.getAbsolutePath(),
+            "--ip", "127.0.0.1", "--port", Integer.toString(port),
+            "--torrentaddr", "127.0.0.1:" + peer, "--path", state.getAbsolutePath());
+        builder.directory(state);
+        builder.redirectErrorStream(true);
+        builder.environment().put("WATCHLIST_TORRSERVER_TOKEN", token);
+        builder.environment().put("WATCHLIST_LOW_MEMORY", lowMemory ? "1" : "0");
+        builder.environment().put("GOMEMLIMIT", lowMemory ? "96MiB" : "160MiB");
+        builder.environment().put("GOMAXPROCS", "2");
+        child = builder.start();
+        CountDownLatch ready = drainOutput(child);
+        long deadline = SystemClock.elapsedRealtime() + startupMs;
+        try {
             while (running(child) && SystemClock.elapsedRealtime() < deadline) {
+                if (!ready.await(100, TimeUnit.MILLISECONDS)) continue;
+                if (!running(child)) break;
                 HttpURLConnection probe = connection("/echo", 350);
                 try {
                     if (probe.getResponseCode() == 200 && VERSION.equals(read(probe, 128).trim())
                             && running(child)) return;
                 } catch (IOException waiting) {
-                    // The newly launched process has yet to bind its listener.
+                    // The owned listener can still be finishing initialization.
                 } finally {
                     probe.disconnect();
                 }
                 SystemClock.sleep(80);
             }
-            throw new IOException("Engine startup failed");
-        } catch (IOException | RuntimeException error) {
-            stop();
-            retryAt = SystemClock.elapsedRealtime() + 3000;
-            throw new IOException("Engine startup failed");
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
         }
+        throw new IOException("Engine did not answer its readiness probe");
     }
 
-    private static void drainOutput(Process process) {
+    private static CountDownLatch drainOutput(Process process) {
+        CountDownLatch ready = new CountDownLatch(1);
         Thread drain = new Thread(() -> {
-            try (InputStream output = process.getInputStream()) {
-                byte[] buffer = new byte[8192];
-                while (output.read(buffer) != -1) {
-                    // Engine messages can contain source locators. Discard them.
+            try (InputStream output = new BufferedInputStream(process.getInputStream())) {
+                int matched = 0;
+                for (int next; (next = output.read()) != -1;) {
+                    if (next == '\n') {
+                        if (matched == READY.length) ready.countDown();
+                        matched = 0;
+                    } else if (matched >= 0) {
+                        matched = matched < READY.length && next == READY[matched] ? matched + 1 : -1;
+                    }
                 }
             } catch (IOException ignored) {}
         }, "watchlist-torrserver-output");
         drain.setDaemon(true);
         drain.start();
+        return ready;
     }
 
     private HttpURLConnection connection(String path, int timeout) throws IOException {

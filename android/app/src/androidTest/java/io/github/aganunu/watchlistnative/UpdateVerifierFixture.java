@@ -10,13 +10,14 @@ import org.json.JSONObject;
 
 /** Run against a disposable emulator with the staging APK copied to cache/updater_fixture.apk. */
 public final class UpdateVerifierFixture extends Instrumentation {
-    private boolean remoteFixture;
+    private boolean remoteFixture, embeddedFixture;
     private String torrentFixture;
     @Override public void onCreate(Bundle options){
         super.onCreate(options);
         final String mode=options==null?"":options.getString("fixture","");
         remoteFixture=true;
         switch(mode){
+            case "embedded-engine":embeddedFixture=true;remoteFixture=false;break;
             case "dpad":break;
             case "torrent-dpad":torrentFixture=options.getString("torrent","");break;
             case "open-mp4-dpad":torrentFixture=NativeDpadFixture.OPEN_MP4;break;
@@ -33,6 +34,12 @@ public final class UpdateVerifierFixture extends Instrumentation {
     @Override public void onStart(){
         Bundle report=new Bundle();
         try{
+            if(embeddedFixture){
+                EmbeddedEngineFixture.run(getTargetContext());
+                report.putString("stream","\nPASS: Android embedded engine, loopback auth, crash restart and idle reclaim\n");
+                finish(android.app.Activity.RESULT_OK,report);
+                return;
+            }
             if(remoteFixture){
                 NativeDpadFixture.run(this,torrentFixture);
                 report.putString("stream","\nPASS: native center, right and left keys, playback position and Back\n");

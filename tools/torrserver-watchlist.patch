@@ -1,5 +1,5 @@
 diff --git a/server/cmd/main.go b/server/cmd/main.go
-index 663f607..74ac7c7 100644
+index 663f607..486af9b 100644
 --- a/server/cmd/main.go
 +++ b/server/cmd/main.go
 @@ -7,6 +7,7 @@ package main
@@ -38,6 +38,17 @@ index 663f607..74ac7c7 100644
  
  	// Advanced Usage:
  	// config := DNSConfig{
+@@ -212,6 +223,10 @@ func main() {
+ 		log.TLogln(err)
+ 		os.Exit(1)
+ 	}
++	if os.Getenv("WATCHLIST_TORRSERVER_TOKEN") != "" {
++		// Native code waits on this child-owned pipe before sending credentials.
++		_, _ = os.Stdout.WriteString("WATCHLIST_TORRSERVER_READY\n")
++	}
+ 	log.TLogln(server.WaitServer())
+ 	log.Close()
+ 	time.Sleep(time.Second * 3)
 diff --git a/server/server.go b/server/server.go
 index 2b72016..203bbea 100644
 --- a/server/server.go
