@@ -133,3 +133,30 @@ test('native shell embeds only endpoint and public key with a distinct staging c
   fs.writeFileSync(configPath,JSON.stringify({...config,publicKey:key.privateKey.export({format:'jwk'})}));
   assert.throws(()=>buildStaging(path.join(temp,'invalid'),'sb_publishable_local_fixture','',{native:true}),/public key/);
 });
+
+test('auto-next accepts a single compatible variant from the same signed provider',()=>{
+  const f=fixture();
+  const result=f.eval(`(()=>{
+    const source={url:'https://upload.wikimedia.org/episode.webm',provider:'Open',managedProvider:'official',format:'webm',quality:'720p',audio:'en'};
+    const next={...source,url:'https://upload.wikimedia.org/next.webm'};
+    const other={...next,managedProvider:'unrelated'};
+    const result={rows:[other,next,{...next,quality:'480p'}],total:2,failed:0};
+    return [
+      B24Online.autoCandidate(result,source)===next,
+      B24Online.autoCandidate({...result,rows:[next,next]},source)===null,
+      B24Online.autoCandidate({...result,failed:1},source)===null,
+      B24Online.autoCandidate({...result,rows:[{...next,expiresAt:Date.now()+10000}]},source)===null
+    ].every(Boolean);
+  })()`);
+  assert.equal(result,true);
+});
+
+test('metadata prefetch is deferred for slow connections and skipped for Data Saver',()=>{
+  const code=html.match(/function b121PrefetchWindow\(connection\)\{[\s\S]*?\n\}/)[0];
+  const window=vm.runInNewContext(code+'\nb121PrefetchWindow');
+  assert.equal(window({saveData:true}),0);
+  assert.equal(window({effectiveType:'2g'}),0);
+  assert.equal(window({effectiveType:'3g'}),15);
+  assert.equal(window({downlink:1.75}),15);
+  assert.equal(window({effectiveType:'4g',downlink:15}),45);
+});

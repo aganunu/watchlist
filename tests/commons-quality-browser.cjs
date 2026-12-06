@@ -30,11 +30,18 @@ const executable=[process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,'C:\\Program F
  const b45ProviderOptions=()=>[],b45ProviderFilter=rows=>rows,b45ExpiryLabel=()=>'',b65Fold=s=>String(s||'').toLowerCase();
  const b38FilterRows=(rows,quality,audio,format)=>rows.filter(r=>(!quality||r.quality===quality)&&(!audio||r.audio===audio)&&(!format||r.format===format));
  const B24Diagnostics={values:(rows,field)=>[...new Set(rows.map(r=>r[field]).filter(Boolean))]},b113CommonsEnabled=()=>false;
+ const resumablePlaybackProgress=()=>null;
  const playbackProgressKey=()=> 'movie:891761',choosePlaybackPosition=(t,r)=>launched.push({id:t.tmdbId,url:r.url});
  globalThis.fetch=async (url,options)=>{calls.push(url);if(hold)await new Promise((resolve,reject)=>{pending.push(resolve);options.signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true})});
  if(url.includes('480p'))return new Response('unavailable',{status:503});return new Response(new Uint8Array([26,69,223,163,1,2,3,4,5,6,7,8]),{status:206,headers:{'content-type':'video/webm','content-range':'bytes 0-63/800'}})};
  `+renderer+`\nconst mounted=b24MountOnline(target,document.querySelector('#pane'),()=>{},()=>false);mounted.show();`});
  const find=p.locator('.b115-open-check'),play=p.locator('.b117-open-play'),cancel=p.locator('.b117-open-cancel');
+ const recommendation=p.locator('.b121-suggested');
+ await recommendation.waitFor();
+ check('playback recommendation keeps manual variants visible',await p.locator('.b24-online-results button').count()===3);
+ await recommendation.click();
+ check('recommendation uses the current exact target',await p.evaluate(()=>launched.length===1&&launched[0].id===891761));
+ await p.evaluate(()=>{launched=[]});
  await find.waitFor();check('quality finder offers three published variants',(await find.textContent()).includes('(3)'));
  await find.focus();await find.click();await play.waitFor();check('480p failure falls back to 360p',(await play.textContent()).includes('360p')&&await p.evaluate(()=>calls.length===2&&calls[0].includes('480p')&&calls[1].includes('360p')));
  check('verified prefix does not autoplay',await p.evaluate(()=>launched.length===0));

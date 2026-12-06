@@ -7068,8 +7068,14 @@ function b100OpenRows(id){
     return !/\b(?:4k|8k|uhd|(?:2160|4320)p?)\b/i.test(source?.quality||'');
   }
   function autoCandidate(result,previous,now=Date.now()){
-    if(!result||result.failed!==0||result.total<1||!Array.isArray(result.rows)||result.rows.length!==1||!previous?.providerEndpoint)return null;
-    const r=result.rows[0];if(r.providerEndpoint!==previous.providerEndpoint||r.format!==previous.format||(previous.audio&&r.audio!==previous.audio)||(previous.quality&&r.quality!==previous.quality))return null;
+    if(!result||result.failed!==0||result.total<1||!Array.isArray(result.rows))return null;
+    const matches=r=>r.format===previous.format&&(!previous.audio||r.audio===previous.audio)&&(!previous.quality||r.quality===previous.quality);
+    const candidates=previous?.managedProvider
+      ?result.rows.filter(r=>r.managedProvider===previous.managedProvider&&matches(r))
+      :previous?.providerEndpoint&&result.rows.length===1
+        ?result.rows.filter(r=>r.providerEndpoint===previous.providerEndpoint&&matches(r)):[];
+    if(candidates.length!==1)return null;
+    const r=candidates[0];
     if(!safeAutomaticVersion(r)||r.expiresAt!=null&&r.expiresAt<=now+20000)return null;
     return row(r,r.provider,now)?r:null;
   }
@@ -7726,7 +7732,7 @@ function b108ShowDetailSources(model,resume,{fresh=false}={}){
   })).finally(()=>clearTimeout(deadline));
 }
 function b34OnlineKey(target){return JSON.stringify([organizerOwner(),playbackProgressKey(target)])}
-function b34OnlineVariant(source){return JSON.stringify([source.providerEndpoint||'',source.format,source.audio,source.quality,source.label])}
+function b34OnlineVariant(source){return JSON.stringify([source.providerEndpoint||(source.managedProvider?'managed:'+source.managedProvider:''),source.format,source.audio,source.quality,source.label])}
 function b34RememberOnline(target,ref){
   if(ref?.kind!=='online-provider')return;
   const key=b34OnlineKey(target);
@@ -8011,7 +8017,7 @@ function b45BindSourceHealth(){
 }
 
 function b24MountOnline(target,pane,backFn,allowAuto){
-  pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label class="b103-source-search">Поиск версии<input type="search" class="b103-source-query" placeholder="Например, 1080p или русский" autocomplete="off"></label><label>Профиль качества<select class="b112-source-cap"><option value="">Все варианты</option><option value="480">Экономия · до 480p</option><option value="720">До 720p</option><option value="1080">До 1080p</option><option value="2160">До 4K</option></select></label><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label><label>Формат<select class="b38-format"></select></label><label>Каталог<select class="b45-provider"></select></label><label>Порядок<select class="b35-online-order"><option value="preferred">По предпочтениям</option><option value="device">Для устройства и сети</option><option value="resolution">Выше разрешение</option><option value="smallest">Ниже разрешение</option><option value="size">Меньше файл</option></select></label><label>Размер файла<select class="b111-source-size"><option value="">Любой</option><option value="150">До 150 МиБ</option><option value="700">До 700 МиБ</option><option value="2048">До 2 ГиБ</option><option value="4096">До 4 ГиБ</option><option value="known">Размер известен</option></select></label><label>Динамический диапазон<select class="b104-source-hdr"><option value="">Любой</option><option value="hdr">Только с указанным HDR</option><option value="SDR">Только с указанным SDR</option></select></label></div><p class="b16-muted b38-summary" role="status" aria-live="polite"></p><button type="button" class="small-btn b38-clear" hidden>Сбросить фильтры</button> <button type="button" class="small-btn b39-forget" hidden>Забыть последний источник</button><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><ul class="b103-catalog-health" aria-label="Результаты по поставщикам" hidden></ul><button type="button" class="small-btn b24-online-refresh">Обновить источники</button> <button type="button" class="small-btn b115-open-check" hidden>Найти доступное качество</button> <button type="button" class="small-btn b117-open-cancel" hidden>Отменить проверку</button> <button type="button" class="small-btn b117-open-play" hidden>Смотреть проверенный вариант</button><p class="b115-open-status" role="status" hidden></p>';
+  pane.innerHTML='<legend>Онлайн</legend><p class="b16-muted">Поиск по идентификатору фильма и номеру серии. Показываются открытые фильмы и источники подключённых вами каталогов.</p><div class="b24-variant-filters" hidden><label class="b103-source-search">Поиск версии<input type="search" class="b103-source-query" placeholder="Например, 1080p или русский" autocomplete="off"></label><label>Профиль качества<select class="b112-source-cap"><option value="">Все варианты</option><option value="480">Экономия · до 480p</option><option value="720">До 720p</option><option value="1080">До 1080p</option><option value="2160">До 4K</option></select></label><label>Качество<select class="b24-quality"></select></label><label>Озвучка<select class="b24-audio"></select></label><label>Формат<select class="b38-format"></select></label><label>Каталог<select class="b45-provider"></select></label><label>Порядок<select class="b35-online-order"><option value="preferred">По предпочтениям</option><option value="device">Для устройства и сети</option><option value="resolution">Выше разрешение</option><option value="smallest">Ниже разрешение</option><option value="size">Меньше файл</option></select></label><label>Размер файла<select class="b111-source-size"><option value="">Любой</option><option value="150">До 150 МиБ</option><option value="700">До 700 МиБ</option><option value="2048">До 2 ГиБ</option><option value="4096">До 4 ГиБ</option><option value="known">Размер известен</option></select></label><label>Динамический диапазон<select class="b104-source-hdr"><option value="">Любой</option><option value="hdr">Только с указанным HDR</option><option value="SDR">Только с указанным SDR</option></select></label></div><p class="b16-muted b38-summary" role="status" aria-live="polite"></p><button type="button" class="small-btn b38-clear" hidden>Сбросить фильтры</button> <button type="button" class="small-btn b39-forget" hidden>Забыть последний источник</button><button type="button" class="small-btn gold b121-suggested" hidden></button><div class="b24-online-results" role="group" aria-label="Онлайн-источники"></div><p class="b24-online-status" role="status"></p><ul class="b103-catalog-health" aria-label="Результаты по поставщикам" hidden></ul><button type="button" class="small-btn b24-online-refresh">Обновить источники</button> <button type="button" class="small-btn b115-open-check" hidden>Найти доступное качество</button> <button type="button" class="small-btn b117-open-cancel" hidden>Отменить проверку</button> <button type="button" class="small-btn b117-open-play" hidden>Смотреть проверенный вариант</button><p class="b115-open-status" role="status" hidden></p>';
   const q=s=>pane.querySelector(s),results=q('.b24-online-results'),status=q('.b24-online-status'),refresh=q('.b24-online-refresh');
   const owner=organizerOwner();let generation=0,controller=null,started=false,allRows=[],lookupKey=null,expiredRows=false;
   const preferenceKey='watchlist_online_filters_v1',record=b16Load(preferenceKey,{});
@@ -8072,20 +8078,38 @@ function b24MountOnline(target,pane,backFn,allowAuto){
   order.value=preferred.order;
   const persist=()=>b16Save(preferenceKey,preferred);
   function cancel(){generation++;controller?.abort();controller=null;refresh.removeAttribute('aria-disabled');resetOpenProbe();}
-  function openSource(r,autoplay=false){
+  const suggested=q('.b121-suggested');
+  let recommendation=null;
+  suggested.onclick=()=>{if(recommendation)openSource(recommendation,false,true)};
+  function openSource(r,autoplay=false,recommended=false){
     if(!visible())return;
     if(!autoplay)interacted=true;
     if(lookupKey!==b108OnlineKey(target,b24Endpoints())){status.textContent='Подключения изменились. Обновите источники.';return}
     if(!allRows.includes(r)){status.textContent='Список изменился. Выберите источник заново.';return}
     const safe=B24Online.row(r,r.provider);
     if(!safe){status.textContent='Срок ссылки истёк. Обновите источники.';return}
-    choosePlaybackPosition(target,{kind:'online-provider',targetKey:playbackProgressKey(target),...safe,providerEndpoint:r.providerEndpoint,managedProvider:r.managedProvider},backFn,{autoplay});
+    const ref={kind:'online-provider',targetKey:playbackProgressKey(target),...safe,providerEndpoint:r.providerEndpoint,managedProvider:r.managedProvider};
+    const progress=recommended&&resumablePlaybackProgress(target);
+    if(progress){startPlayer(target,ref,{mode:'resume',position:progress.currentTime,autoplay:true});return}
+    choosePlaybackPosition(target,ref,backFn,{autoplay});
   }
   function render(rows){
     const focus=keys.get(document.activeElement),last=b34SuccessfulOnline.get(memoryKey)||rememberedPersistent,provider=b34ProviderPrefs().endpoint;
     const remembered=b38LastUsed(allRows,last,b34OnlineVariant);
     let sorted=b38RankRows(B24Online.ordered(rows,b23EFormatPreference()),order.value,remembered?last:null,provider,b34OnlineVariant,b35ResPixels);
     if(order.value==='device')sorted=b120RankSources(sorted,{connection:navigator.connection,device:window.watchlistDecodeProfile,languages:navigator.languages});
+    const options={connection:navigator.connection,device:window.watchlistDecodeProfile,languages:navigator.languages};
+    const safe=sorted.filter(row=>B24Online.safeAutomaticVersion(row)&&
+      (row.expiresAt==null||row.expiresAt>Date.now()+20000));
+    recommendation=(typeof b120RankSources==='function'?b120RankSources(safe,options):safe)[0]||null;
+    const lostSuggestion=!recommendation&&document.activeElement===suggested;
+    suggested.hidden=!recommendation;
+    if(recommendation){
+      const action=typeof resumablePlaybackProgress==='function'&&resumablePlaybackProgress(target)?'Продолжить':'Смотреть';
+      suggested.textContent=action+' · '+(recommendation.quality||recommendation.label);
+      suggested.title='Рекомендованный источник · '+recommendation.provider;
+    }
+    if(lostSuggestion)b37FocusSource([refresh]);
     const candidates=B24Online.commonsProbeCandidates(sorted,navigator.connection);
     if(candidates.length!==openCandidates.length||candidates.some((r,i)=>r!==openCandidates[i])){
       const moveFocus=[openCheck,openCancel,openPlay].includes(document.activeElement);resetOpenProbe();openCandidates=candidates;
@@ -8180,26 +8204,38 @@ function b24MountOnline(target,pane,backFn,allowAuto){
 }
 
 
+function b121NextLookup(endpoints,next,previous,signal){
+  if(previous?.managedProvider){
+    const rows=b120SignedRows(B24Online.identity(next),previous.managedProvider);
+    return Promise.resolve({rows:B24Online.merge(rows),failed:0,total:1});
+  }
+  return b106LookupAll(endpoints,next,globalThis.fetch,signal);
+}
+function b121PrefetchWindow(connection){
+  if(connection?.saveData||['slow-2g','2g'].includes(connection?.effectiveType))return 0;
+  return connection?.effectiveType==='3g'||connection?.downlink>0&&connection.downlink<2?15:45;
+}
 function b34CanAutoNext(next,source,endpoints){
-  if(next?.kind!=='episode'||source?.kind!=='online-provider'||!source.providerEndpoint||!endpoints.includes(source.providerEndpoint)||
+  if(next?.kind!=='episode'||source?.kind!=='online-provider'||!(source.managedProvider||source.providerEndpoint&&endpoints.includes(source.providerEndpoint))||
     !b23AutoNextEnabled()||!B24Online.identity(next)||resumablePlaybackProgress(next)||playbackProgressForTarget(next)?.completed)return false;
   const item=b17TargetItem(next);
   return !item||!b17EpisodeWatched(item,Number(next.seasonNumber),Number(next.episodeNumber));
 }
 function b34PrefetchOnlineNext(position,duration){
   const attempt=playerAttempt,source=activePlaybackSourceRef;
-  if(!attempt?.next||attempt.nextPrefetchStarted||source?.kind!=='online-provider'||!b23AutoNextEnabled()||
-    !(position>0)||!(duration>position)||duration-position>60||!Number.isFinite(duration)||navigator.onLine===false)return;
+  const windowSeconds=b121PrefetchWindow(navigator.connection);
+  if(!windowSeconds||document.hidden||!attempt?.next||attempt.nextPrefetchStarted||source?.kind!=='online-provider'||!b23AutoNextEnabled()||
+    !(position>0)||!(duration>position)||duration-position>windowSeconds||!Number.isFinite(duration)||navigator.onLine===false)return;
   attempt.nextPrefetchStarted=true;
-  const owner=organizerOwner(),endpoints=b24Endpoints(),signature=JSON.stringify(endpoints);
+  const owner=organizerOwner(),endpoints=b24Endpoints(),signature=b108OnlineKey(activePlaybackTarget,endpoints);
   attempt.next.then(next=>{
     const current=()=>playerAttempt===attempt&&attempt.request===playerRequestToken&&currentView==='player'&&
-      owner===organizerOwner()&&source===activePlaybackSourceRef&&JSON.stringify(b24Endpoints())===signature;
+      owner===organizerOwner()&&source===activePlaybackSourceRef&&b108OnlineKey(activePlaybackTarget,b24Endpoints())===signature;
     if(!current()||!b34CanAutoNext(next,source,endpoints))return;
     const controller=new AbortController();
     const job={controller,source,owner,signature,key:playbackProgressKey(next),started:Date.now()};
     attempt.nextPrefetch=job;
-    job.promise=b106LookupAll(endpoints,next,globalThis.fetch,controller.signal).then(result=>
+    job.promise=b121NextLookup(endpoints,next,source,controller.signal).then(result=>
       !controller.signal.aborted&&current()&&B24Online.autoCandidate(result,source)?result:null
     ).catch(()=>null);
   }).catch(()=>{});
@@ -8208,17 +8244,17 @@ function b34PrefetchOnlineNext(position,duration){
 // Beta 24 opt-in online auto-next. Never auto-select ambiguous or changed variants.
 function b24ScheduleOnlineNext(prompt,next,attempt,request,seconds=8){
   const previous=activePlaybackSourceRef,ep=b24Endpoints(),owner=organizerOwner(),revision=modalRevision;
-  const signature=JSON.stringify(ep);
+  const signature=b108OnlineKey(activePlaybackTarget,ep);
   const eligible=()=>b34CanAutoNext(next,previous,ep);
   if(!eligible()||tvfixModalOpen()||document.hidden)return;
   const controller=new AbortController();let timer=0,monitor=0,closed=false;
   const label=document.createElement('span'),cancel=document.createElement('button');label.setAttribute('role','status');label.textContent='Проверяю источник следующей серии…';cancel.type='button';cancel.className='small-btn';cancel.textContent='Отменить автопереход';prompt.append(label,cancel);
   function clear(){if(closed)return;closed=true;controller.abort();clearTimeout(timer);clearInterval(monitor);label.remove();cancel.remove()}
-  function active(){return !closed&&prompt.isConnected&&!document.hidden&&!tvfixModalOpen()&&modalRevision===revision&&organizerOwner()===owner&&currentView==='player'&&playerAttempt===attempt&&request===playerRequestToken&&attempt.phase==='ended'&&activePlaybackSourceRef===previous&&JSON.stringify(b24Endpoints())===signature&&eligible()}
+  function active(){return !closed&&prompt.isConnected&&!document.hidden&&!tvfixModalOpen()&&modalRevision===revision&&organizerOwner()===owner&&currentView==='player'&&playerAttempt===attempt&&request===playerRequestToken&&attempt.phase==='ended'&&activePlaybackSourceRef===previous&&b108OnlineKey(activePlaybackTarget,b24Endpoints())===signature&&eligible()}
   cancel.onclick=()=>{clear();prompt.querySelector('#playerCompletionPrimary')?.focus({preventScroll:true})};
   monitor=setInterval(()=>{if(!active())clear()},250);
   const job=attempt.nextPrefetch;
-  const lookup=()=>b106LookupAll(ep,next,globalThis.fetch,controller.signal);
+  const lookup=()=>b121NextLookup(ep,next,previous,controller.signal);
   const usePrefetch=job&&job.owner===owner&&job.source===previous&&job.signature===signature&&job.key===playbackProgressKey(next)&&Date.now()-job.started<50000;
   if(usePrefetch)controller.signal.addEventListener('abort',()=>job.controller.abort(),{once:true});
   const sources=usePrefetch?job.promise.then(result=>active()?(result&&B24Online.autoCandidate(result,previous)?result:lookup()):null):lookup();
@@ -8956,7 +8992,10 @@ function b18SetupSourceTabs(target,backFn,permitAuto=true,initialMode=null){
   const available=new Set();
   if(b24HasProvider(target))available.add('online');
   if(matching.length||homeEnginePairedUrl)available.add('home');
-  if(b25Server())available.add('torrent');
+  const canUseTorrent=!!b25Server();
+  const hasTorrentCatalogue=!!b80CatalogSetting()||B25Catalog.candidates(target,b25CatalogEntries(),[]).length>0;
+  const hasExternalTorrent=B25Profiles.candidates(b25Profiles()).some(server=>!B25Torr.embedded(server));
+  if(canUseTorrent&&(hasExternalTorrent||hasTorrentCatalogue))available.add('torrent');
   const nativeTv=document.documentElement.dataset.watchlistNativeTv==='true',overview=nativeTv&&!available.size;
   if(overview){
     const placeholder=document.createElement('fieldset'),heading=document.createElement('legend'),text=document.createElement('p');
