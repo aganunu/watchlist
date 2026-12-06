@@ -3868,7 +3868,7 @@ function renderPlayerContentPanel(target,request){
 }
 function playbackTargetFromDetail(model,episode=null){
   const libraryId=model.libraryItem?idFor(model.libraryItem):'',tmdbId=model.tmdbId??tmdbReferenceFor(model.libraryItem||{})?.id,identityKey=tmdbId!=null?`tmdb:${model.mediaType}:${tmdbId}`:`library:${libraryId}`;
-  return {kind:episode?'episode':'movie',identityKey,mediaType:model.mediaType,title:model.title,year:model.year||'',poster:model.poster||'',libraryId:libraryId||undefined,tmdbId:tmdbId??undefined,seasonNumber:episode?.seasonNumber,episodeNumber:episode?.episodeNumber,episodeTitle:episode?.episodeTitle||''};
+  return {kind:episode?'episode':'movie',identityKey,mediaType:model.mediaType,title:model.title,originalTitle:model.original||'',year:model.year||'',poster:model.poster||'',libraryId:libraryId||undefined,tmdbId:tmdbId??undefined,seasonNumber:episode?.seasonNumber,episodeNumber:episode?.episodeNumber,episodeTitle:episode?.episodeTitle||''};
 }
 function playbackSeasonsForDetail(model){
   const matching=activeDetailDetails&&String(activeDetailDetails.id)===String(model.tmdbId)?activeDetailDetails:null;
@@ -7120,10 +7120,19 @@ function b100OpenRows(id){
     const out=new Map();for(const r of bindings){const id=r?.id?.value,title=clean(r?.filmLabel?.value,120);if(typeof id==='string'&&/^[1-9]\d{0,7}$/.test(id)&&title&&!/^Q\d+$/.test(title)&&!/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/u.test(title))out.set(id,{id:Number(id),title});}
     return [...out.values()];
   }
-  async function lookup(value,t,fetcher=globalThis.fetch,signal,{keepExpired=false}={}){
+  function lookupHints(url,t){
+    for(const [key,value] of [['title',t.title],['originalTitle',t.originalTitle],['episodeTitle',t.episodeTitle]]){
+      const text=clean(value,120);if(text&&!/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(text))url.searchParams.set(key,text);
+    }
+    if(/^(?:18|19|20|21)\d\d$/.test(String(t.year||'')))url.searchParams.set('year',String(t.year));
+  }
+  async function lookup(value,t,fetcher=globalThis.fetch,signal,{keepExpired=false,hints=false,accept=null}={}){
     const target=identity(t);if(!target)return [];
     const url=new URL(endpoint(value));for(const [k,v] of Object.entries(target))url.searchParams.set(k,String(v));
-    const payload=await fetchPayload(url.href,fetcher,signal),rows=normalize(payload,target,'Подключённый каталог',0);
+    if(hints)lookupHints(url,t);
+    let payload=await fetchPayload(url.href,fetcher,signal);
+    if(accept)payload=accept(payload,target,t);
+    const rows=normalize(payload,target,'Подключённый каталог',0);
     const output=keepExpired?rows:merge(rows);
     if(payload.partial===true)Object.defineProperty(output,'partial',{value:true});
     return output;
@@ -7163,13 +7172,13 @@ function b100OpenRows(id){
     const address=endpoint(ep);
     return parseSnapshot(await fetchPayload(address,fetcher,signal),new URL(address).hostname);
   }
-  function endpoints(value){
+  function endpoints(value,limit=3){
     const lines=Array.isArray(value)?value:typeof value==='string'?value.split(/\r?\n/):[];
     const result=[...new Set(lines.map(v=>String(v).trim()).filter(Boolean).map(endpoint))];
-    if(result.length>3)throw Error('Можно подключить не более трёх каталогов.');return result;
+    if(result.length>limit)throw Error(limit===3?'Можно подключить не более трёх каталогов.':'Превышено допустимое число каталогов.');return result;
   }
-  async function lookupAll(values,t,fetcher=globalThis.fetch,signal,onProgress=null,{load=lookup,name=ep=>new URL(ep).hostname,commons=false}={}){
-    const providers=endpoints(values);if(commons&&identity(t)?.media==='movie')providers.push(null);const batches=providers.map(()=>[]);
+  async function lookupAll(values,t,fetcher=globalThis.fetch,signal,onProgress=null,{load=lookup,name=ep=>new URL(ep).hostname,commons=false,limit=3}={}){
+    const providers=endpoints(values,limit);if(commons&&identity(t)?.media==='movie')providers.push(null);const batches=providers.map(()=>[]);
     let settled=0,failed=0;
     const reports=providers.map((endpoint,index)=>({number:index+1,name:endpoint?name(endpoint):'Wikimedia Commons',status:'pending',count:0}));
     const snapshot=()=>{const observed=batches.flat();return {rows:merge(observed),observed,failed,total:providers.length,reports:reports.map(report=>({...report}))}};
@@ -7511,7 +7520,7 @@ function b106SaveSettings(settings){
   b109InvalidateProviders();
   for(const ep of b106Health.keys())if(!b24Endpoints().includes(ep))b106Health.delete(ep);
 }
-function b106ProviderName(ep){return b106ProviderSettings().entries.find(entry=>entry.config.endpoint===ep)?.config.name||new URL(ep).hostname}
+function b106ProviderName(ep){return b141Connections('lookup').find(entry=>entry.endpoint===ep)?.name||b106ProviderSettings().entries.find(entry=>entry.config.endpoint===ep)?.config.name||new URL(ep).hostname}
 async function b106Catalogue(ep,fetcher,signal,fresh=false){
   if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
   const current=b106SnapshotCache.get(ep);
@@ -7530,6 +7539,13 @@ async function b106Catalogue(ep,fetcher,signal,fresh=false){
   return catalogue;
 }
 async function b106Lookup(ep,target,fetcher,signal,{keepExpired=false,fresh=false}={}){
+  const signed=b141Connections('lookup').find(entry=>entry.endpoint===ep);
+  if(signed){
+    const rows=await B24Online.lookup(ep,target,fetcher,signal,{keepExpired,hints:signed.hints,
+      accept:(payload,id,work)=>B120Registry.acceptLookup(payload,id,work,signed)});
+    if(!b141Connections('lookup').includes(signed))throw Error('Декларация поставщика изменилась.');
+    return rows;
+  }
   const config=b106ProviderSettings().entries.find(entry=>entry.config.endpoint===ep)?.config;
   if(config?.adapter!=='snapshot')return B24Online.lookup(ep,target,fetcher,signal,{keepExpired});
   const id=B24Online.identity(target);if(!id)return [];
@@ -7544,7 +7560,7 @@ function b113CommonsEnabled(target){
 }
 function b106LookupAll(endpoints,target,fetcher,signal,onProgress=null,{fresh=false,commons=false}={}){
   return B24Online.lookupAll(endpoints,target,fetcher,signal,onProgress,
-    {load:(ep,t,f,s,options)=>b106Lookup(ep,t,f,s,{...options,fresh}),name:b106ProviderName,commons:commons&&b113CommonsEnabled(target)});
+    {load:(ep,t,f,s,options)=>b106Lookup(ep,t,f,s,{...options,fresh}),name:b106ProviderName,commons:commons&&b113CommonsEnabled(target),limit:7});
 }
 const B120_BUILTIN_PROVIDERS=[{id:'commons-open-films',name:'Wikimedia Commons',items:[
   {"target":{"media":"movie","tmdbId":253777},"title":"Caminandes: Llama Drama","year":2013,"license":"CC BY 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes-_Llama_Drama_-_Short_Movie.ogv","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d0/Caminandes-_Llama_Drama_-_Short_Movie.ogv/Caminandes-_Llama_Drama_-_Short_Movie.ogv.480p.vp9.webm","format":"webm","quality":"480p","audio":"Без диалогов","label":"Caminandes: Llama Drama","attribution":"Pablo Vazquez and the Caminandes team","technical":{"videoCodec":"VP9","sizeBytes":4749930}}]},
@@ -7575,6 +7591,49 @@ const B120Registry=(()=>{
     return url;
   }
   const clean=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n&&!/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(v);
+  function publicAddress(raw){
+    if(typeof raw!=='string'||raw.length>1000)throw Error('Invalid connection address');
+    const url=new URL(raw);
+    if(url.protocol!=='https:'||url.port||url.username||url.password||url.hash||
+      !/^[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*$/.test(url.hostname)||/\.(?:local|localhost|internal|invalid|test)$/.test(url.hostname))throw Error('Invalid public HTTPS origin');
+    return url;
+  }
+  function connections(value=[]){
+    if(!Array.isArray(value)||value.length>4)throw Error('Invalid dynamic connections');
+    const ids=new Set(),endpoints=new Set();
+    const origins=values=>{
+      if(!Array.isArray(values)||!values.length||values.length>4)throw Error('Supply public origins');
+      return [...new Set(values.map(raw=>{
+        const url=publicAddress(raw);if(url.pathname!=='/'||url.search)throw Error('Expected an origin');return url.origin;
+      }))];
+    };
+    return value.map(({id,name,adapter,endpoint,hints=false,mediaOrigins,evidenceOrigins})=>{
+      if(typeof id!=='string'||!/^[a-z][a-z0-9-]{2,47}$/.test(id)||ids.has(id)||!clean(name,80)||
+        !['lookup','torznab'].includes(adapter)||typeof hints!=='boolean')throw Error('Invalid dynamic connection');
+      const url=publicAddress(endpoint);
+      if(url.search||endpoints.has(url.href)||adapter==='torznab'&&(!url.pathname.endsWith('/torznab/v1/catalog.json')||hints||mediaOrigins!==undefined||evidenceOrigins!==undefined))throw Error('Invalid dynamic endpoint');
+      ids.add(id);endpoints.add(url.href);
+      return {id,name,adapter,endpoint:url.href,hints,...(adapter==='lookup'?{mediaOrigins:origins(mediaOrigins),evidenceOrigins:origins(evidenceOrigins)}:{})};
+    });
+  }
+  function acceptLookup(payload,id,work,connection){
+    if(payload?.version!==1||!B24Online.same(id,payload.target)||!Array.isArray(payload.sources)||payload.sources.length>30)throw Error('Unexpected response identity');
+    if(id.media==='movie'&&payload.year!=null&&work.year&&String(payload.year)!==String(work.year))throw Error('Unexpected release year');
+    if(!payload.sources.length)return payload;
+    const evidence=publicAddress(payload.sourcePage);
+    if(evidence.search||!connection.evidenceOrigins.includes(evidence.origin)||!clean(payload.attribution,120)||
+      !/^(?:Authorized|Public domain|CC0 1\.0|CC BY(?:-SA)? (?:1\.0|2\.[05]|3\.0|4\.0))$/.test(payload.license||''))throw Error('Missing matching rights evidence');
+    const sources=payload.sources.flatMap(source=>{
+      try{
+        const url=publicAddress(source?.url);
+        if(!connection.mediaOrigins.includes(url.origin)||!B24Online.row(source,connection.name,0))return [];
+        const attribution=payload.attribution+' · '+payload.license+' · '+evidence.href;
+        if(attribution.length>250)return [];
+        return [{...source,seekPreview:undefined,segments:undefined,attribution}];
+      }catch(_){return []}
+    });
+    return {...payload,sources,partial:payload.partial===true||sources.length!==payload.sources.length};
+  }
   function index(providers,online=B24Online){
     if(!Array.isArray(providers)||providers.length>8)throw Error('Invalid provider list');
     const seen=new Set(),entries=new Map(),films=new Map();
@@ -7624,14 +7683,15 @@ const B120Registry=(()=>{
     if(schema!==1||!Number.isSafeInteger(revision)||revision<1||!Number.isSafeInteger(issuedAt)||
        !Number.isSafeInteger(expiresAt)||issuedAt>now+5*60000||expiresAt<=issuedAt||
        expiresAt-issuedAt>lifetime||typeof commons!=='boolean')throw Error('Invalid registry version or validity');
-    return {revision,expiresAt,commons,...index(providers,online)};
+    return {revision,expiresAt,commons,connections:connections(data.connections),...index(providers,online)};
   }
-  return Object.freeze({verify,index});
+  return Object.freeze({verify,index,acceptLookup});
 })();
 const B120_REGISTRY_KEY='watchlist_b120_registry';
 const B125_REGISTRY_BACKUP_KEY='watchlist_b125_registry_backup';
 let b125RegistryStatus='';
 let b120Registry=null,b120EmbeddedCatalogue=null,b120Expiration=0,b120RegistryJob=null,b120LastRegistryCheck=0;
+function b141Connections(adapter){return b120Registry?.expiresAt>Date.now()?(b120Registry.connections||[]).filter(entry=>entry.adapter===adapter):[]}
 function b120ManagedCatalogue(){
   if(!b120EmbeddedCatalogue)b120EmbeddedCatalogue=B120Registry.index(B120_BUILTIN_PROVIDERS);
   return b120Registry?.expiresAt>Date.now()?b120Registry:b120EmbeddedCatalogue;
@@ -7899,8 +7959,10 @@ function b34ProviderPrefs(){
 function b24Endpoints(){
   const {entries,disabled}=b106ProviderSettings();
   const declared=new Set(entries.map(entry=>entry.config.endpoint));
-  return [...b106LegacyEndpoints().filter(ep=>!disabled.includes(ep)&&!declared.has(ep)),
+  const managed=b141Connections('lookup').map(entry=>entry.endpoint).filter(ep=>!disabled.includes(ep)&&!entries.some(entry=>entry.config.endpoint===ep&&!entry.enabled));
+  const local=[...b106LegacyEndpoints().filter(ep=>!disabled.includes(ep)&&!declared.has(ep)),
     ...entries.filter(entry=>entry.enabled).map(entry=>entry.config.endpoint)].slice(0,3);
+  return [...new Set([...local,...managed])];
 }
 function b24HasConfiguredProvider(target){return !!(B24Online.identity(target)&&(B24Online.openFilms(target).length||b24Endpoints().length))}
 function b24HasProvider(target){return b24HasConfiguredProvider(target)||b113CommonsEnabled(target)}
