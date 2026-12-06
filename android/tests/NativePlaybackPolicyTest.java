@@ -48,6 +48,10 @@ public final class NativePlaybackPolicyTest {
         check(NativePlaybackPolicy.seekStepSeconds(0)==5,"invalid device step falls back to five seconds");
         check(NativePlaybackPolicy.seekStepSeconds(15)==15,"supported device seek step");
         check(NativePlaybackPolicy.validRange("bytes 100-199/200",100),"valid exact range");
+        check(NativePlaybackPolicy.segmentEnd(false,10000,30000,20000,120000)==30000,"intro active in its exact window");
+        check(NativePlaybackPolicy.segmentEnd(false,10000,30000,30000,120000)==-1,"intro no longer active at its end");
+        check(NativePlaybackPolicy.segmentEnd(true,60000,90000,70000,120000)==-1,"mid-film marker is not credits");
+        check(NativePlaybackPolicy.segmentEnd(true,100000,120000,110000,120000)==120000,"credits can end at EOF");
         check(NativePlaybackPolicy.partialRange("bytes 199-199/200",199,100,1).length==1,"clipped final range");
         check(NativePlaybackPolicy.partialRange("bytes 20-30/200",20,10,11)==null,"response exceeds requested length");
         check(NativePlaybackPolicy.partialRange("bytes 20-30/200",20,11,10)==null,"body length disagrees with range");

@@ -513,7 +513,7 @@ html.wl28-tv{--wl28-rail:clamp(104px,11vw,160px);--wl28-head:44px}
 
 <section class="view" id="view-list">
   <h1 class="page-title">Мой список</h1><div class="page-sub" id="resultCount"></div>
-  <div class="search-wrap"><input id="listSearch" placeholder="Поиск только в моей библиотеке…"><button class="filter-open" id="clearListSearch">Очистить</button></div>
+  <div class="search-wrap"><input id="listSearch" placeholder="Название или слова из сюжета…"><button class="filter-open" id="clearListSearch">Очистить</button></div>
   <div class="page-sub" style="margin-bottom:8px">Фильтры →</div><div class="filter-panel" id="filters">
     <button class="chip active" data-type="all">Все</button><button class="chip" data-type="M">Фильмы</button><button class="chip" data-type="S">Сериалы</button>
     <button class="chip" data-state="unwatched">Не просмотрено</button><button class="chip" data-state="watched">Просмотрено</button><button class="chip" data-state="favorite">Избранное</button>
@@ -604,6 +604,7 @@ const BASE_URLS=[
 ];
 const STORAGE_KEY='watchlist_v3',TOKEN_KEY='watchlist_tmdb_key',IMPORT_UNDO_KEY='watchlist_v3_import_undo';
 const SUPABASE_URL='https://owiqnzkavzjqbckstegc.supabase.co',SUPABASE_KEY='sb_publishable_PE807IeLQs8bng9MMI2Rhg_Ey2WPEYt';
+const LOCAL_NATIVE_CLOUD_FIXTURE=SUPABASE_KEY==='sb_publishable_local_fixture';
 const CLOUD_SESSION_KEY='watchlist_supabase_session',CLOUD_SYNC_KEY='watchlist_supabase_sync',CLOUD_PULL_UNDO_KEY='watchlist_supabase_pull_undo',CLOUD_CONFLICT_KEY='watchlist_supabase_conflict',CLOUD_LEASE_KEY='watchlist_supabase_sync_lease',CLOUD_DEVICE_KEY='watchlist_device_id';
 const CLOUD_RECOVERY_SESSION_KEY='watchlist_supabase_recovery_session',CLOUD_RECOVERY_REDIRECT='https://aganunu.github.io/watchlist/',CLOUD_RECOVERY_TTL_MS=30*60*1000,CLOUD_AUTH_TIMEOUT_MS=15000,CLOUD_PASSWORD_MIN_LENGTH=8;
 const SUPABASE_AUTH_URL_KEYS=['access_token','refresh_token','expires_in','expires_at','token_type','type','provider_token','provider_refresh_token','code','error','error_code','error_description','token_hash'];
@@ -1036,7 +1037,7 @@ function resolveThreeWayState(base,local,cloud){
 }
 function storeConflictEnvelope(context){const envelope={at:new Date().toISOString(),kind:context.kind||'cloud',baseRevision:context.baseRevision??null,cloudRevision:context.cloudRevision??null,conflicts:context.conflicts||[],base:canonicalSyncState(context.base||{}),local:canonicalSyncState(context.local||{}),cloud:canonicalSyncState(context.cloud||{})};try{localStorage.setItem(CLOUD_CONFLICT_KEY,JSON.stringify(envelope));return true}catch(error){console.warn('Supabase conflict snapshot не сохранён',error);cloudUiStatus='Конфликт · не удалось сохранить полный снимок для отката';renderSyncCard();return false}}
 function ownCloudMeta(){const session=cloudSession||loadCloudSession(),meta=loadCloudMeta();return session&&meta.userId===session.user.id?meta:{}}
-function autoSyncAllowed(){return AUTO_SYNC_V1_ENABLED&&!cloudWriteRejectedForActiveUser()&&!!(cloudSession||loadCloudSession())&&!loadCloudRecoverySession()&&!cloudConflictContext&&!cloudLocalDivergent&&navigator.onLine!==false}
+function autoSyncAllowed(){return !LOCAL_NATIVE_CLOUD_FIXTURE&&AUTO_SYNC_V1_ENABLED&&!cloudWriteRejectedForActiveUser()&&!!(cloudSession||loadCloudSession())&&!loadCloudRecoverySession()&&!cloudConflictContext&&!cloudLocalDivergent&&navigator.onLine!==false}
 function clearCloudSyncTimers(){clearTimeout(cloudSyncTimer);clearTimeout(cloudPlaybackTimer);clearTimeout(cloudRetryTimer);clearInterval(cloudPollTimer);clearInterval(cloudLeaseTimer);cloudSyncTimer=cloudPlaybackTimer=cloudRetryTimer=cloudPollTimer=cloudLeaseTimer=0}
 function clearObsoleteCloudRetry(){clearTimeout(cloudRetryTimer);cloudRetryTimer=0}
 function scheduleCloudSync(kind=SYNC_ORIGINS.LOCAL,{immediate=false}={}){
@@ -1070,6 +1071,7 @@ function startCloudAutoSync(){
   startCloudPolling();if(autoSyncAllowed())scheduleCloudSync('startup',{immediate:true})
 }
 async function supabaseJSON(path,{method='GET',body=null,token='',signal=null}={}){
+  if(LOCAL_NATIVE_CLOUD_FIXTURE)throw new Error('В локальной сборке приёмки облачная синхронизация отключена.');
   const headers={apikey:SUPABASE_KEY,accept:'application/json'};
   if(token)headers.Authorization='Bearer '+token;
   if(body!==null)headers['Content-Type']='application/json';
@@ -1078,15 +1080,35 @@ async function supabaseJSON(path,{method='GET',body=null,token='',signal=null}={
   if(!response.ok){const error=new Error((data&&typeof data==='object'&&(data.message||data.msg||data.error_description||data.error))||`Supabase ${response.status}`);error.status=response.status;error.payload=data;throw error}
   return data;
 }
+let pendingCloudRefresh=null;
+function rejectedRefresh(error){
+  const code=error?.payload?.code||error?.payload?.error_code;
+  return [400,401,403].includes(error?.status)&&['refresh_token_not_found','refresh_token_already_used','session_not_found','session_expired'].includes(code);
+}
 async function ensureCloudSession({signal=null}={}){
+  if(LOCAL_NATIVE_CLOUD_FIXTURE||signal?.aborted)return null;
   cloudSession=cloudSession||loadCloudSession();if(!cloudSession)return null;
   if(!cloudSession.expires_at||Number(cloudSession.expires_at)>Math.floor(Date.now()/1000)+60)return cloudSession;
   const original=cloudSession,originalUserId=original.user.id,originalRefreshToken=original.refresh_token;
+  const currentSession=()=>cloudSession||loadCloudSession();
+  const same=current=>current?.user.id===originalUserId&&current.refresh_token===originalRefreshToken;
+  if(!pendingCloudRefresh||!same(pendingCloudRefresh.session)){
+    const job={session:original};
+    job.promise=authRequest('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:originalRefreshToken}})
+      .then(normalizeCloudSession).finally(()=>{if(pendingCloudRefresh===job)pendingCloudRefresh=null});
+    pendingCloudRefresh=job;
+  }
   try{
-    const refreshed=normalizeCloudSession(await supabaseJSON('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:originalRefreshToken},signal}));
-    const current=cloudSession||loadCloudSession();if(signal?.aborted||!refreshed||refreshed.user.id!==originalUserId||!current||current.user.id!==originalUserId||current.refresh_token!==originalRefreshToken)return null;
-    storeCloudSession(refreshed);return cloudSession;
-  }catch(err){const current=cloudSession||loadCloudSession(),sameSession=!!current&&current.user.id===originalUserId&&current.refresh_token===originalRefreshToken;if(signal?.aborted||!sameSession)return null;storeCloudSession(null);cloudUiStatus='Сессия истекла';throw new Error('Сессия истекла. Войдите снова.')}
+    const refreshed=await pendingCloudRefresh.promise,current=currentSession();
+    if(!refreshed||refreshed.user.id!==originalUserId)return null;
+    if(current?.user.id===originalUserId&&current.access_token===refreshed.access_token)return signal?.aborted?null:current;
+    if(!same(current))return null;
+    storeCloudSession(refreshed);return signal?.aborted?null:cloudSession;
+  }catch(err){
+    if(signal?.aborted||!same(currentSession()))return null;
+    if(!rejectedRefresh(err))throw err;
+    storeCloudSession(null);cloudUiStatus='Сессия истекла';throw new Error('Сессия истекла. Войдите снова.');
+  }
 }
 async function ensureCloudRecoverySession(){
   let recovery=loadCloudRecoverySession();if(!recovery)throw new Error(invalidRecoveryMessage());
@@ -1095,11 +1117,12 @@ async function ensureCloudRecoverySession(){
     const refreshed=await authRequest('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:recovery.session.refresh_token}}),session=normalizeCloudSession(refreshed);
     if(!session||session.user.id!==recovery.userId)throw new Error('Recovery user mismatch');
     recovery=storeCloudRecoverySession(Object.assign({},recovery,{session}));return recovery;
-  }catch(error){clearCloudRecoverySession();throw new Error(invalidRecoveryMessage())}
+  }catch(error){if(!rejectedRefresh(error))throw error;clearCloudRecoverySession();throw new Error(invalidRecoveryMessage())}
 }
 function syncTimeText(value){if(!value)return 'ещё не выполнялась';const date=new Date(value);return Number.isNaN(date.getTime())?'ещё не выполнялась':date.toLocaleString('ru-RU')}
 function renderSyncCard(){
   const host=$('#syncCard');if(!host)return;b16RenderHistory();
+  if(LOCAL_NATIVE_CLOUD_FIXTURE){host.textContent='Локальная приёмка. Профиль и библиотека сохранены. Синхронизация отключена.';return}
   const recovery=loadCloudRecoverySession();
   if(recovery){host.innerHTML=`<div class="sync-head"><div><b>🔐 Завершите смену пароля</b><small>Облачная синхронизация приостановлена до завершения восстановления.</small></div><span class="sync-badge">Recovery</span></div><div class="sync-actions"><button type="button" class="small-btn gold" id="cloudResumeRecovery">Продолжить</button></div>`;$('#cloudResumeRecovery').onclick=()=>openCloudPasswordRecovery();return}
   const session=cloudSession||loadCloudSession(),user=session&&session.user,meta=loadCloudMeta(),hasUndo=!!localStorage.getItem(CLOUD_PULL_UNDO_KEY);
@@ -1732,7 +1755,7 @@ function bindDetailTriggers(root=document){
   });
 }
 
-function applyFilters({preserveLimit=false,skipUnchanged=false}={}){const previous=skipUnchanged?filtered.map(idFor):null;const query=norm(libraryQuery.trim());const availability=b18LibraryFilter.catalogueOnly?b18AvailableIdentities(homeEngineSources.values(),homeEngineAvailability):null;filtered=items.filter(it=>{if(typeFilter!=='all'&&it.type!==typeFilter)return false;if(stateFilter==='watched'&&!isWatched(it))return false;if(stateFilter==='unwatched'&&isWatched(it))return false;if(stateFilter==='favorite'&&!isFav(it))return false;if(query&&!searchableText(it).includes(query))return false;return b18FilterItem(it,b18LibraryFilter,availability)});filtered.sort((a,b)=>b18SortItems(a,b,sortMode));if(!preserveLimit)renderLimit=30;if(!previous||previous.length!==filtered.length||previous.some((id,i)=>id!==idFor(filtered[i])))renderList();b18FilterBadge()}
+function applyFilters({preserveLimit=false,skipUnchanged=false}={}){const previous=skipUnchanged?filtered.map(idFor):null;const terms=norm(libraryQuery.trim()).split(/\s+/).filter(Boolean);const availability=b18LibraryFilter.catalogueOnly?b18AvailableIdentities(homeEngineSources.values(),homeEngineAvailability):null;filtered=items.filter(it=>{if(typeFilter!=='all'&&it.type!==typeFilter)return false;if(stateFilter==='watched'&&!isWatched(it))return false;if(stateFilter==='unwatched'&&isWatched(it))return false;if(stateFilter==='favorite'&&!isFav(it))return false;if(terms.length){const text=searchableText(it);if(!terms.every(term=>text.includes(term)))return false;}return b18FilterItem(it,b18LibraryFilter,availability)});filtered.sort((a,b)=>b18SortItems(a,b,sortMode));if(!preserveLimit)renderLimit=30;if(!previous||previous.length!==filtered.length||previous.some((id,i)=>id!==idFor(filtered[i])))renderList();b18FilterBadge()}
 function cardHTML(it){const p=posterOf(it),r=ratingOf(it),id=esc(idFor(it));return `<article class="media-card" data-id="${id}"><button type="button" class="poster detail-trigger detail-poster" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}" style="${p?`background-image:url('${esc(p)}')`:''}">${isWatched(it)?'<span class="poster-watched-badge" aria-hidden="true">✓</span>':''}<span class="poster-title">${esc(it.title)}</span></button><div class="card-info"><b><button type="button" class="detail-trigger detail-title" data-id="${id}" aria-label="Открыть карточку: ${esc(it.title)}">${esc(it.title)}</button></b>${identityFor(it).original_title&&norm(identityFor(it).original_title)!==norm(it.title)?`<span class="original-line">${esc(identityFor(it).original_title)}</span>`:''}<span>${esc(it.year||'—')} · ${it.type==='M'?'Фильм':'Сериал'}</span><span class="r">${r!=null?'★ '+Number(r).toFixed(1):'★ —'}</span>${b23BCardFacts(it)}</div></article>`}
 function playbackTargetFromProgressEntry(entry){
   const libraryId=entry.libraryId||(entry.identityKey.startsWith('library:')?entry.identityKey.slice(8):'');
@@ -3386,6 +3409,7 @@ async function homeInviteCredentials(code){
   return {id:encodeHomeInvite(new Uint8Array(digest)),key};
 }
 async function homeInviteDatabase(session,{filter='',method='GET',body=null,signal}={}){
+  if(LOCAL_NATIVE_CLOUD_FIXTURE)throw new HomeInviteError('Сопряжение через аккаунт отключено в локальной сборке приёмки.');
   const headers={apikey:SUPABASE_KEY,Authorization:'Bearer '+session.access_token,Accept:'application/json'};
   if(body){headers['Content-Type']='application/json';headers.Prefer='return=representation'}
   if(method==='DELETE')headers.Prefer='return=representation';
@@ -4108,7 +4132,9 @@ async function offerNativePlayback(source,target,attempt,options){
   }
   const startAt=attempt.recoveryPosition??(attempt.decision.mode==='resume'?attempt.decision.position:0);
   const format=source.type==='application/x-mpegurl'||source.kind==='hls'?'hls':source.type==='video/mp4'?'mp4':source.type==='video/webm'?'webm':'auto';
-  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000),owner:nativePlaybackOwner(),startedAt:Date.now(),target:{kind:target.kind,identityKey:target.identityKey,libraryId:target.libraryId,tmdbId:target.tmdbId,seasonNumber:target.seasonNumber,episodeNumber:target.episodeNumber,title:target.title,year:String(target.year||''),episodeTitle:target.episodeTitle},restart:attempt.decision.mode==='restart'&&attempt.recoveryPosition==null,refreshOnRetry:refreshableOnlineSource(sourceRef)||sourceRef.kind==='home-engine'&&!!homeEnginePairedUrl,previous:!!attempt.previousAvailable,next:!!attempt.nextAvailable,autoNext:b23AutoNextEnabled()},async reply=>{
+  const signed=sourceRef?.managedProvider&&b120SignedRows(B24Online.identity(target),sourceRef.managedProvider)
+    .find(row=>row.url===source.src&&row.format===format&&row.audio===sourceRef.audio&&row.quality===sourceRef.quality);
+  const result=window.watchlistNativeOffer({url:source.src,format,title:target.title||'Видео',label:playbackTargetLabel(target),positionMs:Math.floor((Number(startAt)||0)*1000),owner:nativePlaybackOwner(),startedAt:Date.now(),target:{kind:target.kind,identityKey:target.identityKey,libraryId:target.libraryId,tmdbId:target.tmdbId,seasonNumber:target.seasonNumber,episodeNumber:target.episodeNumber,title:target.title,year:String(target.year||''),episodeTitle:target.episodeTitle},restart:attempt.decision.mode==='restart'&&attempt.recoveryPosition==null,refreshOnRetry:refreshableOnlineSource(sourceRef)||sourceRef.kind==='home-engine'&&!!homeEnginePairedUrl,previous:!!attempt.previousAvailable,next:!!attempt.nextAvailable,autoNext:b23AutoNextEnabled(),...(signed?.segments?{segments:signed.segments}:{})},async reply=>{
     if(nativeRemoteControl?.request===request)resetNativeRemote();
     if(request!==playerRequestToken||currentView!=='player'||owner!==organizerOwner())return;
     if(reply.ready)b34RememberOnline(target,sourceRef);
@@ -6826,14 +6852,24 @@ function b100OpenRows(id){
     let url;try{url=https(value.url);if(url.origin!==new URL(mediaUrl).origin||!url.pathname.toLowerCase().endsWith('.png'))return null}catch(_){return null}
     return {url:url.href,interval,width,height,columns,rows,count};
   }
+  function segments(value){
+    const result={};
+    for(const [kind,maxLength] of [['intro',240000],['credits',600000]]){
+      const {startMs,endMs}=value?.[kind]||{};
+      if(Number.isSafeInteger(startMs)&&startMs>=0&&Number.isSafeInteger(endMs)&&endMs<=604800000&&
+          endMs-startMs>=2000&&endMs-startMs<=maxLength&&(kind!=='intro'||startMs<=900000))result[kind]={startMs,endMs};
+    }
+    if(result.intro&&result.credits&&result.intro.endMs>result.credits.startMs)return null;
+    return Object.keys(result).length?result:null;
+  }
   function row(raw, provider, now=Date.now()) {
     if(!raw||!formats.includes(raw.format))return null;
     let url;try{url=https(raw.url).href}catch(_){return null}
     const expiresAt=raw.expiresAt==null?null:raw.expiresAt;
     if(expiresAt!==null&&(!Number.isSafeInteger(expiresAt)||expiresAt<=0||expiresAt<=now))return null;
-    const info=technical(raw.technical),preview=seekPreview(raw.seekPreview,url);
+    const info=technical(raw.technical),preview=seekPreview(raw.seekPreview,url),marks=segments(raw.segments);
     return {url,format:raw.format,quality:clean(raw.quality,40),audio:clean(raw.audio,60),label:clean(raw.label)||'Видео',provider,expiresAt,attribution:clean(raw.attribution,250),
-      ...(info?{technical:info}:{}),...(preview?{seekPreview:preview}:{})};
+      ...(info?{technical:info}:{}),...(preview?{seekPreview:preview}:{}),...(marks?{segments:marks}:{})};
   }
   function normalize(payload,target,provider,now=Date.now()){
     if(!payload||payload.version!==1||!same(payload.target,target)||!Array.isArray(payload.sources)||payload.sources.length>maxRows)throw Error('Каталог вернул неподходящий ответ.');
@@ -8593,7 +8629,7 @@ function b108ArtworkState(event){
   if(b80ArtworkPath(image.getAttribute('src')))image.classList.add('b108-artwork-failed','b112-artwork-missing');
 }
 function b80StartArtworkFallback(){
-  if(SUPABASE_URL!=='https://wrzzovcutvugibduwwjm.supabase.co'||window.__b80ArtworkStarted)return;
+  if(LOCAL_NATIVE_CLOUD_FIXTURE||SUPABASE_URL!=='https://wrzzovcutvugibduwwjm.supabase.co'||window.__b80ArtworkStarted)return;
   window.__b80ArtworkStarted=true;
   const active=new Map(),directChecks=new Map();let attempted=new WeakMap(),timer=0,running=0,disabledUntil=0,disabledOwner='',retryPending=false;
   const session=()=>{if(loadCloudRecoverySession())return null;const s=cloudSession||loadCloudSession();return s?.user?.id&&s.access_token&&(!s.expires_at||Number(s.expires_at)>Date.now()/1000+15)?s:null};

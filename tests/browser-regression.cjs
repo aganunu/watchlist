@@ -2689,6 +2689,26 @@ async function main() {
       assert.equal(result.session,null);assert.equal(result.stored,null);assert.equal(result.lease,null);assert.deepEqual(result.timers,[0,0,0,0,0]);assert.equal(app.counters.rest,0);assert.equal(app.counters.rpc,0);await app.page.waitForTimeout(250);assert.equal(await app.page.evaluate(key=>localStorage.getItem(key),SESSION_KEY),null);await app.close({expectedConsoleErrors:[/ERR_FAILED|ERR_ABORTED/]});
     });
 
+    await run('expired auth survives a transient refresh failure and concurrent retries share one rotation',async()=>{
+      const expired=session(USERS.normal,'expired');expired.expires_at=Math.floor(Date.now()/1000)-60;
+      const app=await openApp({autoSync:false});
+      try{
+        const result=await app.page.evaluate(async ({expired,fresh})=>{
+          let requests=0;
+          authRequest=async()=>{requests++;throw Object.assign(new Error('Unavailable'),{status:503})};
+          cloudSession=expired;localStorage.setItem(CLOUD_SESSION_KEY,JSON.stringify(expired));
+          await ensureCloudSession().catch(()=>{});
+          const retained=loadCloudSession()?.refresh_token;
+          let finish;
+          authRequest=()=>{requests++;return new Promise(resolve=>{finish=resolve})};
+          const abort=new AbortController(),first=ensureCloudSession({signal:abort.signal}),second=ensureCloudSession();
+          abort.abort();finish(fresh);
+          return {retained,requests,callers:(await Promise.all([first,second])).map(value=>value?.access_token||null),stored:loadCloudSession()?.refresh_token};
+        },{expired,fresh:session(USERS.normal,'rotated')});
+        assert.deepEqual(result,{retained:'expired-refresh',requests:2,callers:[null,'rotated-access'],stored:'rotated-refresh'});
+      }finally{await app.close()}
+    });
+
     await run('foreign-user sync metadata is ignored conservatively', async () => {
       const base=JSON.parse(JSON.stringify(SYNC_STATE_FIXTURE)),local=JSON.parse(JSON.stringify(base));local.notes.movie='local';const foreign=syncMeta(base,7,'another-user'),app=await openApp({stateRaw:JSON.stringify(local),normalSession:session(USERS.normal),syncMetaValue:foreign,cloudRecord:{state:base,revision:7,updated_at:new Date().toISOString()},autoSync:false});await app.page.evaluate(()=>runCloudSync({manual:true}));assert.equal(app.counters.rpc,0);assert.match(await app.page.locator('#modal').innerText(),/Первая синхронизация/);await app.close();
     });

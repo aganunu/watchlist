@@ -13,6 +13,11 @@ public final class NativePlaybackPolicy {
     }
     public static int maxHeight(int value){int cap=qualityCap(value);return cap==0?Integer.MAX_VALUE:cap;}
     public static String qualityLabel(int value){int cap=qualityCap(value);return cap==0?"Авто":"до "+cap+"p";}
+    public static long segmentEnd(boolean credits, long from, long to, long position, long duration){
+        if(from<0||to<=from||to>604800000L||to-from<2000||to-from>(credits?600000:240000)||to>duration||
+            position<from||position>=to||(!credits&&from>900000)||(credits&&duration-to>15000))return -1;
+        return to;
+    }
     public static String errorAdvice(String code, boolean refresh){
         if(code==null)code="";
         if(code.startsWith("ERROR_CODE_IO_NETWORK")||code.equals("ERROR_CODE_TIMEOUT"))return "Проверьте сеть и повторите. Позиция сохранена, если видео уже было готово.";

@@ -212,4 +212,8 @@ test('release tool prepares a versioned signed package without serializing key m
   assert.equal(installed.status,0,installed.stderr);
   assert.notEqual(spawnSync(process.execPath,promote).status,0);
   assert.deepEqual(fs.readFileSync(path.join(root,'registry.json')),fs.readFileSync(path.join(output,'registry.json')));
+  fs.writeFileSync(path.join(root,'registry.json'),'interrupted write');
+  const recovered=spawnSync(process.execPath,promote,{encoding:'utf8'});
+  assert.equal(recovered.status,0,recovered.stderr);
+  assert.deepEqual(fs.readFileSync(path.join(root,'registry.json')),fs.readFileSync(path.join(output,'registry.json')));
 });

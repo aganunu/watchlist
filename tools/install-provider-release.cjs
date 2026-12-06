@@ -30,10 +30,22 @@ async function install([configFile, releaseDir, documentRoot]) {
   let staging;
   try {
     const current = path.join(root,'registry.json');
-    if (fs.existsSync(current)) {
-      const prior = await verify(parse(current),config);
-      if (registry.revision <= prior.revision) throw Error('The active registry has the same or a newer revision.');
-    } else if (registry.revision !== 1) {
+    const activeExists = fs.existsSync(current);
+    const prior = activeExists ? await Promise.resolve().then(()=>verify(parse(current),config)).catch(()=>null) : null;
+    const archiveVersions = fs.readdirSync(root).map(name=>Number(/^registry-v([1-9][0-9]*)\.json$/.exec(name)?.[1]))
+      .filter(Number.isSafeInteger);
+    const latestVersion = archiveVersions.reduce((max,version)=>Math.max(max,version),0);
+    let latest = null;
+    if (latestVersion >= (prior?.revision || 1)) {
+      const archive = path.join(root,'registry-v'+latestVersion+'.json');
+      latest = await verify(parse(archive),config);
+      if (latest.revision !== latestVersion) throw Error('Signed archive revision differs from its file name.');
+    }
+    if (prior && registry.revision <= prior.revision || latest && registry.revision < latest.revision) {
+      throw Error('The active registry or its signed archive has the same or a newer revision.');
+    }
+    if (activeExists && !prior && !latest) throw Error('Cannot recover the active registry without a signed archive.');
+    if (!activeExists && !latest && registry.revision !== 1) {
       throw Error('A new service must start with the first revision.');
     }
 

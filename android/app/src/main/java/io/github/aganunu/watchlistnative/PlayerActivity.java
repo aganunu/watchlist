@@ -61,6 +61,7 @@ public final class PlayerActivity extends Activity {
     private long rateLimitWaitUntil,sleepDeadline;
     private int mediaGeneration;
     private JSONObject remoteReceipt;
+    private JSONObject skipSegments;
 
     private boolean playWhenReady=true, failed, attemptReady;
     private final NativePlaybackPolicy.BufferMonitor bufferMonitor=new NativePlaybackPolicy.BufferMonitor();
@@ -109,6 +110,10 @@ public final class PlayerActivity extends Activity {
             String raw=getIntent().getStringExtra("checkpoint");
             if(raw!=null)journalTarget=PlaybackJournal.request(new org.json.JSONObject(raw));
         }catch(org.json.JSONException ignored){}
+        try{
+            String raw=getIntent().getStringExtra("segments");
+            if(raw!=null&&raw.length()<256)skipSegments=new JSONObject(raw);
+        }catch(JSONException ignored){}
         deliberate=getIntent().getBooleanExtra("restart",false);
         mediaTitle=getIntent().getStringExtra("title");
         mediaLabel=getIntent().getStringExtra("label");
@@ -365,10 +370,25 @@ public final class PlayerActivity extends Activity {
         }
     }
 
+    private long activeSegment(ExoPlayer media,String kind){
+        if(skipSegments==null||!media.isCurrentMediaItemSeekable()||media.isCurrentMediaItemLive())return -1;
+        JSONObject mark=skipSegments.optJSONObject(kind);
+        if(mark==null)return -1;
+        return NativePlaybackPolicy.segmentEnd("credits".equals(kind),mark.optLong("startMs",-1),mark.optLong("endMs",-1),
+            media.getCurrentPosition(),media.getDuration());
+    }
     private void openVideoOptions(){
         ExoPlayer media=player;
         if(media==null||failed)return;
         ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
+        for(String kind:new String[]{"intro","credits"})if(activeSegment(media,kind)>=0){
+            labels.add("intro".equals(kind)?"Пропустить заставку":"Пропустить титры");
+            actions.add(()->{
+                if(player!=media||failed)return;
+                long end=activeSegment(media,kind);
+                if(end>=0)media.seekTo(end);
+            });
+        }
         labels.add("Шаг перемотки: "+(media.getSeekForwardIncrement()/1000)+" с");
         actions.add(()->{
             int[] seconds={5,10,15,30};

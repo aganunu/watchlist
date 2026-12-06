@@ -42,7 +42,11 @@ final class EmbeddedTorrServer implements ComponentCallbacks2 {
     private final File state;
     private final boolean lowMemory;
     private final ScheduledExecutorService maintenance;
-    private Process child;
+    private volatile Process child;
+    private volatile String phase = "idle";
+    private volatile String lastFailure = "none";
+    private volatile int starts, failures, reclaims;
+    private volatile long lastStartMs;
     private int port;
     private String token;
     private volatile long idleSince;
@@ -81,7 +85,23 @@ final class EmbeddedTorrServer implements ComponentCallbacks2 {
     synchronized boolean reclaimIdle() {
         if (leases.get() != 0 || child == null) return false;
         stop();
+        phase = "idle";
+        reclaims++;
+        record("reclaimed");
         return true;
+    }
+
+    String diagnostic() {
+        String current = available() ? phase : "abi-or-executable-unavailable";
+        if ("ready".equals(current) && !running(child)) current = "child-exited";
+        return "state=" + current + " starts=" + starts + " failures=" + failures +
+            " lastFailure=" + lastFailure + " startMs=" + lastStartMs + " reclaims=" + reclaims +
+            " leases=" + leases.get() + " lowRam=" + lowMemory;
+    }
+
+    private void record(String event) {
+        // Use only fixed event names and counters. No command line, URL, ports, token or peer data.
+        android.util.Log.i("WatchlistEngine", event + " " + diagnostic());
     }
 
     @Override public void onConfigurationChanged(Configuration configuration) {}
@@ -127,15 +147,31 @@ final class EmbeddedTorrServer implements ComponentCallbacks2 {
 
     private synchronized void ensureReady() throws IOException {
         if (running(child)) return;
+        if (child != null) record("child-exited");
         stop();
-        if (!available() || SystemClock.elapsedRealtime() < retryAt ||
-                !(state.isDirectory() || state.mkdirs())) throw new IOException("Engine unavailable");
+        if (!available() || SystemClock.elapsedRealtime() < retryAt) throw new IOException("Engine unavailable");
+        if (!(state.isDirectory() || state.mkdirs())) {
+            phase = "unavailable";
+            lastFailure = "private-directory";
+            failures++;
+            record("startup-failed");
+            throw new IOException("Engine unavailable");
+        }
         for (int attempt = 0; attempt < 2; attempt++) {
+            long started = SystemClock.elapsedRealtime();
             try {
                 start(attempt == 0 ? 5200 : 2800);
+                lastStartMs = SystemClock.elapsedRealtime() - started;
+                phase = "ready";
+                starts++;
+                record("started");
                 return;
             } catch (IOException | RuntimeException error) {
+                lastFailure = phase;
+                failures++;
                 stop();
+                phase = "retry";
+                record("startup-failed");
                 if (Thread.currentThread().isInterrupted()) break;
             }
         }
@@ -144,6 +180,7 @@ final class EmbeddedTorrServer implements ComponentCallbacks2 {
     }
 
     private void start(int startupMs) throws IOException {
+        phase = "reserve-ports";
         InetAddress loopback = InetAddress.getByName("127.0.0.1");
         int peer;
         try (ServerSocket api = new ServerSocket(0, 1, loopback);
@@ -163,7 +200,9 @@ final class EmbeddedTorrServer implements ComponentCallbacks2 {
         builder.environment().put("WATCHLIST_LOW_MEMORY", lowMemory ? "1" : "0");
         builder.environment().put("GOMEMLIMIT", lowMemory ? "96MiB" : "160MiB");
         builder.environment().put("GOMAXPROCS", "2");
+        phase = "execute";
         child = builder.start();
+        phase = "readiness-probe";
         CountDownLatch ready = drainOutput(child);
         long deadline = SystemClock.elapsedRealtime() + startupMs;
         try {

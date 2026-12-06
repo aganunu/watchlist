@@ -404,6 +404,9 @@ public final class MainActivity extends Activity {
                 i.putExtra("playbackId",id).putExtra("refreshOnRetry",data.optBoolean("refreshOnRetry"));
                 i.putExtra("stream",valid);i.putExtra("format",StreamPolicy.normalizeFormat(data.optString("format")));
                 i.putExtra("title",title);i.putExtra("label",label);i.putExtra("positionMs",position);i.putExtra("tv",tv);i.putExtra("nativeOffer",true);
+                JSONObject segments=data.optJSONObject("segments");
+                if (segments!=null&&bundled&&"index.html".equals(StreamPolicy.bundledAsset(page,"GET"))&&
+                    StreamPolicy.embeddedPath(valid)==null) i.putExtra("segments",segments.toString());
                 for(String action:new String[]{"previous","next","autoNext"})i.putExtra(action,data.optBoolean(action));
                 JSONObject checkpoint=PlaybackJournal.request(data);
                 if(checkpoint!=null){
@@ -537,7 +540,7 @@ public final class MainActivity extends Activity {
             else if(w==3)confirmPlayback(TORRENT,"auto",false);
             else if(w==4)startActivity(new Intent(this,UpdateActivity.class));
             else if(w==6)web.reload();
-            else new AlertDialog.Builder(this).setTitle(stagingAppTitle()).setMessage("Android "+android.os.Build.VERSION.RELEASE+" · Android TV: "+(tv?"да":"нет")+"\nВеб-часть: "+(bundled&&"index.html".equals(StreamPolicy.bundledAsset(web.getUrl(),"GET"))?"встроенная в APK":"опубликованный STAGING")+"\nГотовность оболочки: "+(webReadyMs>=0?webReadyMs+" мс":"ожидание")+"\n"+posters.diagnostic()+"\nAndroid System WebView: "+webViewVersion()+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
+            else new AlertDialog.Builder(this).setTitle(stagingAppTitle()).setMessage("Android "+android.os.Build.VERSION.RELEASE+" · Android TV: "+(tv?"да":"нет")+"\nВеб-часть: "+(bundled&&"index.html".equals(StreamPolicy.bundledAsset(web.getUrl(),"GET"))?"встроенная в APK":"опубликованный STAGING")+"\nГотовность оболочки: "+(webReadyMs>=0?webReadyMs+" мс":"ожидание")+"\n"+posters.diagnostic()+"\nAndroid System WebView: "+webViewVersion()+"\nВеб-исправления: "+patchStatus+"\nMedia3: 1.5.1\nTorrServer: "+(engine==null?"транспорт WebView недоступен":engine.diagnostic())+"\nОбновить страницу — загрузка веб-части, не обновление APK.").setPositiveButton("OK",null).show();
         }).setNegativeButton("Назад",null).show();
     }
     private void confirmPlayback(String url,String format,boolean stopWebPlayer){

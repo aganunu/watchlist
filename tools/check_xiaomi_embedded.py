@@ -154,12 +154,17 @@ def main():
                 raise ValueError("Physical fixture failed: " + mode)
         if args.suite=="full":
             report(adb("shell","dumpsys","meminfo",APP))
-            report(adb("logcat","-d","-t","200","-s","WatchlistStartup:I","*:S"))
         report("PASS: selected physical Android checks.")
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, OSError) as error:
         detail = getattr(error,"stderr",None) or getattr(error,"stdout",None) or str(error)
         report("FAIL: " + detail)
         raise SystemExit(1) from None
+    finally:
+        if args.suite == "full" and not args.preflight_only:
+            try:
+                report(adb("logcat", "-d", "-t", "800", "-s", "WatchlistStartup:I", "WatchlistEngine:I", "*:S"))
+            except (subprocess.SubprocessError, OSError):
+                report("Couldn't collect the bounded startup and engine logs.")
 
 
 if __name__ == "__main__":
