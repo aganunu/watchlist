@@ -148,7 +148,7 @@ def main():
         if args.open_media:
             modes.append(args.open_media)
         for mode in modes:
-            result = adb("shell","am","instrument","-w","-e","fixture",mode,f"{APP}.test/{RUNNER}",timeout=120)
+            result = adb("shell","am","instrument","-w","-r","-e","fixture",mode,f"{APP}.test/{RUNNER}",timeout=120)
             report(result)
             if FIXTURES.get(mode,FIXTURES["dpad"]) not in result or "INSTRUMENTATION_CODE: -1" not in result:
                 raise ValueError("Physical fixture failed: " + mode)

@@ -148,11 +148,11 @@ class Television:
             raise ValueError("ADB did not install the verified instrumentation package.")
 
     def playback(self, mode, torrent):
-        args = ["am", "instrument", "-w", "-e", "fixture", mode]
+        args = ["am", "instrument", "-w", "-r", "-e", "fixture", mode]
         if mode in {"torrent-dpad", "embedded-torrent-dpad"}:
             args.extend(["-e", "torrent", torrent])
         result = self.shell(*args, RUNNER, timeout=120)
-        if "PASS: native center" not in result:
+        if "PASS: native center" not in result or "INSTRUMENTATION_CODE: -1" not in result:
             stage=re.search(r"Native remote stage timed out: ([a-z ]{1,60})", result)
             suffix=": "+stage[1].strip() if stage else ""
             raise ValueError("The native playback fixture did not pass"+suffix+".")
