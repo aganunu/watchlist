@@ -730,13 +730,17 @@ async function main() {
         await page.locator('#view-detail.active').waitFor();
         await page.locator('#detailBack').click();
         await page.waitForFunction(()=>document.activeElement.id==='b101OpenFilms');
+        const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA14AAAAASUVORK5CYII=','base64');
+        await page.route('https://image.tmdb.org/t/p/**/tv-fixture.png',route=>route.fulfill({contentType:'image/png',body:png}));
         await page.evaluate(()=>{
           showView('search');
           globalSearchQuery='Movie';globalSearchState.status='ok';
-          globalSearchState.results=Array.from({length:6},(_,i)=>({id:9000+i,media_type:'movie',title:'Movie '+i,overview:'A long description',release_date:'2022-01-02'}));
+          globalSearchState.results=Array.from({length:6},(_,i)=>({id:9000+i,media_type:'movie',title:'Movie '+i,overview:'A long description',release_date:'2022-01-02',poster_path:'/tv-fixture.png'}));
+          addDetailsCache.set(tmdbDetailsCacheKey('movie',9001),globalSearchState.results[1]);
           renderSearch();
         });
         const posters=page.locator('#searchResults .tmdb-result-poster');
+        await page.waitForFunction(()=>document.querySelector('#searchResults .tmdb-result-poster img')?.naturalWidth===1);
         assert.equal(await posters.count(),6);
         const first=await posters.nth(0).boundingBox(),second=await posters.nth(1).boundingBox();
         assert.equal(first.y,second.y);assert.ok(second.x>first.x);
@@ -748,6 +752,8 @@ async function main() {
         await page.keyboard.press('ArrowRight');
         assert.equal(await page.evaluate(()=>document.activeElement.matches('#searchResults article:nth-child(2) .tmdb-result-poster')),true);
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>document.querySelector('#view-detail.active .detail-page-poster img')?.naturalWidth===1);
       }finally{await app.close()}
     });
 
