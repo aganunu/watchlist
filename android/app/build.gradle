@@ -7,8 +7,8 @@ android {
         minSdk 24
         targetSdk 34
         testInstrumentationRunner 'io.github.aganunu.watchlistnative.UpdateVerifierFixture'
-        versionCode 131001
-        versionName '131.0-native-staging.1'
+        versionCode 141001
+        versionName '141.0-native-staging.1'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
@@ -39,7 +39,7 @@ if (watchlistBundle.isPresent()) {
             if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-native-release" content="106"')) {
                 throw new GradleException('Missing Beta 100 verified native release marker.')
             }
-            if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-build" content="beta140-staging-release-readiness-1"')) {
+            if (!new File(source, 'index.html').getText('UTF-8').contains('name="watchlist-build" content="beta150-staging-dynamic-discovery-1"')) {
                 throw new GradleException('The native bundle must use the compatible staging shell.')
             }
         }

@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#07090c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="watchlist-build" content="beta140-release-readiness-1">
-<title>Watchlist Beta 140</title>
+<meta name="watchlist-build" content="beta150-dynamic-discovery-1">
+<title>Watchlist Beta 150</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vidstack@1.15.6/player/styles/base.css">
@@ -5521,7 +5521,7 @@ function openTorrentCatalogSettings(backFn){
 }
 function openAboutPanel(options={}){
   markProfileRouteSection('about',{route:options.route!==false});
-  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 140 · Cinema & Providers</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
+  openModal(`<h2>ℹ️ О приложении</h2><p>Watchlist Beta 150 · Cinema & Providers</p><p style="color:var(--muted)">Личный каталог фильмов и сериалов с поиском, синхронизацией и встроенным Player.</p>`);
 }
 
 function addedItemFromTmdb(x){
@@ -7862,8 +7862,9 @@ async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProg
         else if((row.seedEstimate??-1)>(prior.seedEstimate??-1))prior.seedEstimate=row.seedEstimate;
       }
     }
-    const exact=new Set([...merged.values()].filter(row=>!row.metadataPending).map(row=>row.hash));
-    const rows=[...merged.values()].filter(row=>!row.metadataPending||!exact.has(row.hash)).slice(0,200);
+    const identity=row=>row.key+'|'+row.hash;
+    const exact=new Set([...merged.values()].filter(row=>!row.metadataPending).map(identity));
+    const rows=[...merged.values()].filter(row=>!row.metadataPending||!exact.has(identity(row))).slice(0,500);
     for(const row of rows)if(row.seedEstimate===-1)row.seedEstimate=null;
     Object.defineProperty(rows,'diagnostics',{value:reports});return rows;
   };
@@ -7873,7 +7874,8 @@ async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProg
       const valid=()=>trusted?b109ProviderRevision===revision&&b141Connections('torznab').includes(entry):entry.endpoint===b80CatalogSetting();
       const all=await b109TorrentCatalogue(entry.endpoint,{signal,fresh,target,valid,hints:entry.hints===true,scope:trusted?String(revision):''});
       if(!valid())throw Error('Catalogue changed');
-      const rows=all.filter(row=>row.key===key&&(!trusted||/^(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain|Authorized)$/i.test(row.rights)))
+      const exactEndpoint=trusted||new URL(entry.endpoint).pathname.endsWith('/torznab/v1/catalog.json');
+      const rows=all.filter(row=>(!exactEndpoint||row.key===key)&&(!trusted||/^(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain|Authorized)$/i.test(row.rights)))
         .map(row=>trusted?{...row,managedGateway:entry.id}:row);
       Object.defineProperty(rows,'diagnostics',{value:(all.diagnostics||[]).map(report=>({...report,name:entry.name+' / '+report.name}))});
       results.set(entry,{rows,report:{name:entry.name,count:rows.length,status:(all.diagnostics||[]).some(row=>['failed','partial'].includes(row.status))?'partial':rows.length?'found':'empty'}});
@@ -8589,11 +8591,53 @@ const B25Torr=(()=>{
   function isOpenFilm(target){return target?.kind==='movie'&&target.mediaType==='movie'&&String(target.tmdbId)==='10378'}
   function exactOpen(target,torrent,f){return isOpenFilm(target)&&torrent.hash===OPEN_HASH&&f.id===2&&f.name==='Big Buck Bunny.mp4'}
   function magnet(value){if(typeof value!=='string'||value.length>8192||/[\u0000-\u001f]/.test(value))throw Error('Некорректная magnet-ссылка.');const u=new URL(value.trim());if(u.protocol!=='magnet:'||u.pathname||u.hash||u.host||u.username||u.password)throw Error('Введите magnet-ссылку.');const ids=u.searchParams.getAll('xt');if(ids.length!==1||!/^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(ids[0]))throw Error('Нужна magnet-ссылка с BTIH.');for(const k of u.searchParams.keys())if(!['xt','dn','tr'].includes(k))throw Error('Неподдерживаемый параметр magnet.');return u.href}
+  async function torrentMagnet(bytes,subtle=globalThis.crypto?.subtle){
+    const invalid=()=>new Error('Нужен корректный файл .torrent с BTIH (до 512 КиБ).');
+    if(!(bytes instanceof Uint8Array)||!subtle||bytes.length>512*1024||bytes[0]!==100)throw invalid();
+    let pos=1,nodes=0;
+    const digit=code=>code>=48&&code<=57;
+    const string=()=>{
+      const start=pos;let size=0;
+      while(digit(bytes[pos])){size=size*10+bytes[pos++]-48;if(size>bytes.length)throw invalid()}
+      if(pos===start||pos-start>1&&bytes[start]===48||bytes[pos++]!==58||pos+size>bytes.length)throw invalid();
+      const offset=pos;pos+=size;return bytes.subarray(offset,pos);
+    };
+    const equals=(data,key)=>data.length===key.length&&data.every((code,i)=>code===key.charCodeAt(i));
+    function skip(depth){
+      if(depth>32||++nodes>20000)throw invalid();
+      const type=bytes[pos];
+      if(digit(type)){string();return}
+      pos++;
+      if(type===105){
+        const negative=bytes[pos]===45;if(negative)pos++;
+        const first=pos;while(digit(bytes[pos])&&pos-first<20)pos++;
+        if(pos===first||bytes[first]===48&&(negative||pos-first>1)||bytes[pos++]!==101)throw invalid();
+      }else if(type===100||type===108){
+        while(bytes[pos]!==101){if(type===100)string();skip(depth+1)}pos++;
+      }else throw invalid();
+    }
+    let info=null;
+    while(bytes[pos]!==101){
+      const key=string();
+      if(!equals(key,'info')){skip(1);continue}
+      if(info||bytes[pos]!==100)throw invalid();
+      const start=pos++;let pieces=false;
+      while(bytes[pos]!==101){
+        if(!equals(string(),'pieces')){skip(2);continue}
+        if(pieces)throw invalid();
+        const hashes=string();if(!hashes.length||hashes.length%20)throw invalid();pieces=true;
+      }
+      pos++;if(!pieces)throw invalid();info=bytes.subarray(start,pos);
+    }
+    if(!info||pos+1!==bytes.length)throw invalid();
+    const digest=new Uint8Array(await subtle.digest('SHA-1',info));
+    return 'magnet:?xt=urn:btih:'+Array.from(digest,value=>value.toString(16).padStart(2,'0')).join('');
+  }
   async function add(server,link,opts={}){const safe=link===OPEN_LINK?OPEN_LINK:magnet(link);const raw=JSON.parse(await read(server,'/torrents',{...opts,timeout:60000,body:{action:'add',link:safe,save_to_db:true}}));if(!raw||typeof raw.hash!=='string'||!HASH.test(raw.hash))throw Error('Сервер не подтвердил добавление. Обновите список.');return hash(raw.hash)}
   async function preload(server,rows,torrentHash,fileId,opts={}){const h=hash(torrentHash),f=rows.find(t=>t.hash===h)?.files.find(f=>f.id===fileId);if(!f)throw Error('Файл не найден.');const u=new URL('/stream/'+encodeURIComponent(f.name),base(server));u.searchParams.set('link',h);u.searchParams.set('index',String(f.id));return read(server,u.pathname+u.search+'&preload',{...opts,timeout:65000,limit:16384})}
   function normalizeProbe(raw){if(!raw||!Array.isArray(raw.Tracks)||raw.Tracks.length>256)throw Error('Некорректный ответ анализа видео.');const seen=new Set(),tracks=[];for(const t of raw.Tracks){if(!t||!['audio','video','subtitle'].includes(t.Type)||!Number.isSafeInteger(t.Index)||t.Index<0||t.Index>1024)continue;const key=t.Type+':'+t.Index;if(seen.has(key))continue;seen.add(key);const label=v=>typeof v==='string'?v.slice(0,100):'';tracks.push({type:t.Type,index:t.Index,language:label(t.Language),title:label(t.Title),codec:label(t.Codec),width:count(t.Width),height:count(t.Height),channels:count(t.Channels)})}return {container:typeof raw.Container==='string'?raw.Container.slice(0,120):'',tracks}}
   async function probe(server,rows,torrentHash,fileId,opts={}){const h=hash(torrentHash),f=rows.find(t=>t.hash===h)?.files.find(f=>f.id===fileId);if(!f||f.ext!=='mkv')throw Error('Анализ GStreamer доступен для выбранного MKV.');return normalizeProbe(JSON.parse(await read(server,`/gst/${h}/probe?index=${f.id}`,{...opts,timeout:45000,limit:262144})))}
-  return Object.freeze({base,embedded,ENGINE,isLan,isRemote,normalizeProbe,probe,normalize,source,diagnose,list,matchFile,awaitFiles,add,magnet,isOpenFilm,exactOpen,OPEN_LINK,preload});
+  return Object.freeze({base,embedded,ENGINE,isLan,isRemote,normalizeProbe,probe,normalize,source,diagnose,list,matchFile,awaitFiles,add,magnet,torrentMagnet,isOpenFilm,exactOpen,OPEN_LINK,preload});
 })();
 
 
@@ -9055,13 +9099,13 @@ function openTorrentFileChoice(target,torrent,files,{server,gst,backFn}){
   }
 }
 function b25MountTorrent(target,pane,backFn){
-  pane.innerHTML=`<legend>Торренты</legend><p class="b16-muted">Выберите разрешённую раздачу и видеофайл для текущей позиции. Поиск идёт в подключённых каталогах; раздачи добавляются только по вашему подтверждению.</p><div class="b25-actions"><button type="button" class="small-btn b25-refresh">Обновить список</button><button type="button" class="small-btn b25-settings">Настройки TorrServer</button></div><p class="b25-status" role="status"></p><button type="button" class="small-btn b109-torr-cancel" hidden>Отменить ожидание</button><label>Фильтр локальных раздач<input type="search" class="b25-filter" autocomplete="off" placeholder="Название раздачи или файла"></label><div class="b25-rows"></div><details class="b25-add-panel"><summary>Добавить свою раздачу</summary><label>Magnet-ссылка<input type="text" class="b25-magnet" autocomplete="off" spellcheck="false" placeholder="magnet:?xt=urn:btih:…"></label><button type="button" class="small-btn b25-add">Добавить в TorrServer</button></details><button type="button" class="small-btn b25-open-add" hidden>Добавить открытый Big Buck Bunny</button>`;
-  const q=s=>pane.querySelector(s),status=q('.b25-status'),root=q('.b25-rows'),refresh=q('.b25-refresh'),filter=q('.b25-filter'),magnet=q('.b25-magnet'),add=q('.b25-add'),openAdd=q('.b25-open-add'),cancel=q('.b109-torr-cancel');const owner=b25Owner();let ctl=null,rows=[],diag=null,server='',catalog=null,pollCtl=null,operation='';
+  pane.innerHTML=`<legend>Торренты</legend><p class="b16-muted">Выберите разрешённую раздачу и видеофайл для текущей позиции. Поиск идёт в подключённых каталогах; раздачи добавляются только по вашему подтверждению.</p><div class="b25-actions"><button type="button" class="small-btn b25-refresh">Обновить список</button><button type="button" class="small-btn b25-settings">Настройки TorrServer</button></div><p class="b25-status" role="status"></p><button type="button" class="small-btn b109-torr-cancel" hidden>Отменить ожидание</button><label>Фильтр локальных раздач<input type="search" class="b25-filter" autocomplete="off" placeholder="Название раздачи или файла"></label><div class="b25-rows"></div><details class="b25-add-panel"><summary>Добавить свою раздачу</summary><label>Magnet-ссылка<input type="text" class="b25-magnet" autocomplete="off" spellcheck="false" placeholder="magnet:?xt=urn:btih:…"></label><label>Файл .torrent<input type="file" class="b150-torrent-file" accept=".torrent,application/x-bittorrent"></label><button type="button" class="small-btn b25-add">Добавить в TorrServer</button></details><button type="button" class="small-btn b25-open-add" hidden>Добавить открытый Big Buck Bunny</button>`;
+  const q=s=>pane.querySelector(s),status=q('.b25-status'),root=q('.b25-rows'),refresh=q('.b25-refresh'),filter=q('.b25-filter'),magnet=q('.b25-magnet'),add=q('.b25-add'),openAdd=q('.b25-open-add'),cancel=q('.b109-torr-cancel');const owner=b25Owner();let ctl=null,rows=[],diag=null,server='',catalog=null,pollCtl=null,operation='',fileRequest=0;
   const alive=()=>pane.isConnected&&!pane.hidden&&!pane.closest('#modalBg')?.classList.contains('hidden')&&b25Owner()===owner;
   const setBusy=busy=>{refresh.disabled=add.disabled=openAdd.disabled=busy;cancel.hidden=!busy};
   function begin(kind){pollCtl?.abort();pollCtl=null;const req=new AbortController();ctl=req;operation=kind;setBusy(true);return req}
   function end(req,{redraw=true}={}){if(ctl!==req)return;const wasCancel=document.activeElement===cancel;ctl=null;operation='';setBusy(false);if(redraw&&alive()){draw();catalog?.draw();if(wasCancel){const next=pane.querySelector('.b25-quick:not([hidden]):not(:disabled), .b25-match button[data-tv-source-choice]:not(:disabled)')||refresh;next.focus()}}}
-  const suspend=()=>{catalog?.stop();pollCtl?.abort();pollCtl=null;ctl?.abort();ctl=null;operation='';setBusy(false)};
+  const suspend=()=>{fileRequest++;catalog?.stop();pollCtl?.abort();pollCtl=null;ctl?.abort();ctl=null;operation='';setBusy(false)};
   const stop=()=>{suspend();rows=[];diag=null;server='';root.replaceChildren();magnet.value=''};b25Watch(pane,alive,stop,{suspend});
   cancel.onclick=()=>{if(!alive()||!ctl)return;const kind=operation,req=ctl;req.abort();
     if(kind==='add'||kind==='refresh'){rows=[];diag=null;root.replaceChildren()}
@@ -9135,6 +9179,17 @@ function b25MountTorrent(target,pane,backFn){
     finally{end(req)}
   }
   refresh.onclick=()=>run();filter.oninput=draw;q('.b25-settings').onclick=()=>{if(alive())b25OpenSettings(()=>openPlaybackSourceSetup(target,{backFn}))};add.onclick=()=>{if(!alive()||ctl)return;let link;try{link=B25Torr.magnet(magnet.value)}catch(e){status.textContent=e.message;return}if(confirm('Добавить раздачу в TorrServer? Используйте только контент, на который у вас есть права. Торрент-клиент может обмениваться данными с другими участниками.'))run(link)};openAdd.hidden=!B25Torr.isOpenFilm(target);openAdd.onclick=()=>{if(alive()&&!ctl&&confirm('Добавить открытый фильм Blender Foundation в TorrServer?'))run(B25Torr.OPEN_LINK)};
+  const torrentFile=q('.b150-torrent-file');
+  torrentFile.onchange=async()=>{
+    const request=++fileRequest,file=torrentFile.files?.[0],initial=magnet.value;torrentFile.value='';
+    if(!file||!alive()||ctl)return;
+    try{
+      if(file.size>512*1024)throw Error('Файл .torrent больше 512 КиБ.');
+      const link=await B25Torr.torrentMagnet(new Uint8Array(await file.arrayBuffer()));
+      if(!alive()||ctl||request!==fileRequest||magnet.value!==initial)return;
+      magnet.value=link;status.textContent='BTIH получен из файла. Нажмите «Добавить в TorrServer», чтобы подтвердить.';
+    }catch(error){if(alive()&&request===fileRequest)status.textContent=error.message}
+  };
   catalog=b25MountCatalog(target,pane,{snapshot:()=>({rows,diag,busy:!!ctl}),chooseFile:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.chooseFile&&v.hash===c.hash);if(match){const file=b141SuggestedTorrentFile(match,target,b25SupportsMkv(diag));if(c.suggested&&file)verifySelection(match.torrent,file);else openTorrentFileChoice(target,match.torrent,match.torrent.files.slice(0,100),{server,gst:b25SupportsMkv(diag),backFn})}},select:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)verifySelection(match.torrent,match.file)},add:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>!v.torrent&&v.compatible&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)run(B25Torr.isOpenFilm(target)&&match.hash==='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c'?B25Torr.OPEN_LINK:B25Catalog.magnet(match),match.hash)},preload:async c=>{
     if(!alive()||ctl||!diag||server!==b25Server()||resumablePlaybackProgress(target))return;
     const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(!match)return;
@@ -10016,7 +10071,7 @@ function updateWatchlistNetworkStatus(){
 }
 window.addEventListener('offline',updateWatchlistNetworkStatus);window.addEventListener('online',updateWatchlistNetworkStatus);updateWatchlistNetworkStatus();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta140-release-readiness-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=beta150-dynamic-discovery-1',{updateViaCache:'none'}).catch(error=>console.warn('Service worker registration failed',error)),{once:true});
 }
 </script>
 </body>

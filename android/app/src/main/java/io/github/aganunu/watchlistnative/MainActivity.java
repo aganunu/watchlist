@@ -115,16 +115,17 @@ public final class MainActivity extends Activity {
                     callback.onReceiveValue(null);
                     return true;
                 }
-                boolean json=false,video=false;
+                boolean json=false,video=false,torrent=false;
                 for(String group:params.getAcceptTypes()){
                     for(String type:group.split(",")){
                         switch(type.trim()){
                             case ".json": case "application/json": json=true;break;
                             case ".mov": case ".qt": case "video/*": video=true;break;
+                            case ".torrent": case "application/x-bittorrent": torrent=true;break;
                         }
                     }
                 }
-                if(json==video||params.isCaptureEnabled()||params.getMode()!=FileChooserParams.MODE_OPEN){
+                if((json?1:0)+(video?1:0)+(torrent?1:0)!=1||params.isCaptureEnabled()||params.getMode()!=FileChooserParams.MODE_OPEN){
                     callback.onReceiveValue(null);
                     return true;
                 }
@@ -132,6 +133,7 @@ public final class MainActivity extends Activity {
                     .setType(video?"video/*":"*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 // Some Android providers expose JSON as text/plain or application/octet-stream.
                 if(json)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"});
+                if(torrent)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/x-bittorrent","application/octet-stream"});
                 documentCallback=callback;documentGeneration=pageGeneration;
                 try{startActivityForResult(intent,PICK_DOCUMENT_REQUEST);}
                 catch(android.content.ActivityNotFoundException unavailable){finishDocumentSelection(null);}

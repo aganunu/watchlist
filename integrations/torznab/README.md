@@ -48,3 +48,9 @@ python integrations/torznab/acceptance.py --catalogue https://gateway.example/to
 ```
 
 This read-only probe checks the actual HTTP gateway, exact CORS origin, response format, advertised search support and exact target identities. It reports empty results separately from failures and counts pending file metadata. Exit 0 means discovery succeeded for all requested targets; exit 1 means acceptance failed, exit 2 invalid configuration. It never submits a torrent and never claims playback. Keep credentials server-side. HTTP is accepted only for loopback testing. Test with `python -B -m unittest discover -s integrations/torznab -p "test_*.py"`.
+
+## Beta 150 search declarations
+
+The signed Watchlist registry can declare this existing route with `adapter: "torznab"`. A declaration with `hints: true` sends title metadata on the exact movie or episode route. Enable `nameSearch: true` per configured provider, or `WATCHLIST_TORZNAB_NAME_SEARCH=1` for the single-provider setup, if the authorized indexer supports `q`. The bridge tries the exact ID first, then the original title and localized title when needed. It still verifies the exact TMDB identity, episode and rights for dynamic results. The bounded text fallback is opt-in. Ordinary clients continue to send only the exact route.
+
+The adapter also accepts exact BTIH in a Torznab magnet field, while discarding its tracker URLs. It rejects conflicting hashes. A seed count is an index estimate. An episode file becomes a playback candidate only after TorrServer reports matching metadata. [Registry and discovery evidence](../../docs/BETA150-DYNAMIC-DISCOVERY.md)

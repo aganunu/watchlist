@@ -1,7 +1,7 @@
-const CACHE = 'watchlist-beta140-release-readiness-1';
+const CACHE = 'watchlist-beta150-dynamic-discovery-1';
 const CACHE_PREFIX = 'watchlist-';
-const BUILD_MARKER = 'beta140-release-readiness-1';
-const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta140-release-readiness-1["'])[^>]*>/i;
+const BUILD_MARKER = 'beta150-dynamic-discovery-1';
+const BUILD_META_PATTERN = /<meta\b(?=[^>]*\bname\s*=\s*["']watchlist-build["'])(?=[^>]*\bcontent\s*=\s*["']beta150-dynamic-discovery-1["'])[^>]*>/i;
 const ROOT_URL = new URL('./', self.location.href).href;
 const INDEX_URL = new URL('./index.html', self.location.href).href;
 const ROOT_PATH = new URL(ROOT_URL).pathname;

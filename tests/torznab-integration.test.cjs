@@ -61,3 +61,16 @@ test('suggested file requires signed discovery and exactly one unambiguous episo
   a.equal(pick({...candidate,managedGateway:null},tv,true),null);
   a.equal(pick({...candidate,torrent:{files:[file,{...file,id:4,name:'Another.S02E03.mp4'}]}},tv,true),null);
 });
+
+test('local .torrent computes only BTIH over the original info bytes',async()=>{
+  const {createHash,webcrypto}=require('node:crypto');
+  const start=html.indexOf('const B25Torr=(()=>{'),end=html.indexOf('const B25Profiles=(()=>{',start);
+  const torrent=vm.runInNewContext(html.slice(start,end)+'\nB25Torr',{Uint8Array});
+  const info='d6:lengthi8e4:name8:open.mp412:piece lengthi16384e6:pieces20:'+'a'.repeat(20)+'e';
+  const fixture=Buffer.from('d8:announce27:https://tracker.example/abc4:info'+info+'e');
+  const expected=createHash('sha1').update(info).digest('hex');
+  a.equal(await torrent.torrentMagnet(fixture,webcrypto.subtle),'magnet:?xt=urn:btih:'+expected);
+  for(const payload of ['d4:infod4:name8:open.mp4ee','d4:info'+info+'4:info'+info+'e',fixture.toString()+'x','d4:info99999999999:x']){
+    await a.rejects(torrent.torrentMagnet(Buffer.from(payload),webcrypto.subtle),/\.torrent/);
+  }
+});
