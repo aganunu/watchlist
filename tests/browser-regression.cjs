@@ -289,6 +289,7 @@ async function main() {
         assert.deepEqual(await page.evaluate(()=>b106LegacyEndpoints()),[]);
       }finally{await app.close()}
     });
+
     await run('TV held OK opens library actions and short OK opens the card',async()=>{
       const {page,close}=await openApp({viewport:{width:1280,height:720}});
       try{

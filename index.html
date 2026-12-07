@@ -7862,8 +7862,9 @@ async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProg
         else if((row.seedEstimate??-1)>(prior.seedEstimate??-1))prior.seedEstimate=row.seedEstimate;
       }
     }
-    const exact=new Set([...merged.values()].filter(row=>!row.metadataPending).map(row=>row.hash));
-    const rows=[...merged.values()].filter(row=>!row.metadataPending||!exact.has(row.hash)).slice(0,200);
+    const identity=row=>row.key+'|'+row.hash;
+    const exact=new Set([...merged.values()].filter(row=>!row.metadataPending).map(identity));
+    const rows=[...merged.values()].filter(row=>!row.metadataPending||!exact.has(identity(row))).slice(0,500);
     for(const row of rows)if(row.seedEstimate===-1)row.seedEstimate=null;
     Object.defineProperty(rows,'diagnostics',{value:reports});return rows;
   };
@@ -7873,7 +7874,8 @@ async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProg
       const valid=()=>trusted?b109ProviderRevision===revision&&b141Connections('torznab').includes(entry):entry.endpoint===b80CatalogSetting();
       const all=await b109TorrentCatalogue(entry.endpoint,{signal,fresh,target,valid,hints:entry.hints===true,scope:trusted?String(revision):''});
       if(!valid())throw Error('Catalogue changed');
-      const rows=all.filter(row=>row.key===key&&(!trusted||/^(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain|Authorized)$/i.test(row.rights)))
+      const exactEndpoint=trusted||new URL(entry.endpoint).pathname.endsWith('/torznab/v1/catalog.json');
+      const rows=all.filter(row=>(!exactEndpoint||row.key===key)&&(!trusted||/^(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain|Authorized)$/i.test(row.rights)))
         .map(row=>trusted?{...row,managedGateway:entry.id}:row);
       Object.defineProperty(rows,'diagnostics',{value:(all.diagnostics||[]).map(report=>({...report,name:entry.name+' / '+report.name}))});
       results.set(entry,{rows,report:{name:entry.name,count:rows.length,status:(all.diagnostics||[]).some(row=>['failed','partial'].includes(row.status))?'partial':rows.length?'found':'empty'}});
