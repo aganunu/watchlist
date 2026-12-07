@@ -131,3 +131,15 @@ test('quality probes respect HTTP 429 rather than probing another quality on the
  const result=await B.commonsProbeVariants(variants,async()=>{calls++;return new Response('',{status:429})});
  assert.equal(result.kind,'unavailable');assert.equal(calls,1);
 });
+
+test('Commons imageinfo attribution parameters are stripped before accepting the exact original and its derivative',async()=>{
+ const online=vm.runInNewContext(code+'\nB24Online',{URL,AbortController,DOMException,TextDecoder,fetch,setTimeout,clearTimeout});
+ const tag='?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original';
+ const url=info().url;
+ const metadata=query=>page({imageinfo:[info({url:url+query})],videoinfo:[{derivatives:[derivative()]}]});
+ const rows=await online.commonsLookup(movie,fixture({pages:[metadata(tag)]}).fetcher);
+ assert.deepEqual(Array.from(rows,r=>r.url),[derivative().src,url]);
+ for(const query of [tag+'&token=private',tag+'&utm_content=original',tag.replace('imageinfo','other'),'?utm_content=original']){
+  assert.equal((await online.commonsLookup(movie,fixture({pages:[metadata(query)]}).fetcher)).length,0);
+ }
+});

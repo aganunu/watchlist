@@ -6993,7 +6993,19 @@ function b100OpenRows(id){
       }
     }emit('entity_claims',titles.size?'found':'empty',titles.size);return [...titles];
   }
-  function commonsVideoUrl(value,format){try{const u=https(value);return u.origin==='https://upload.wikimedia.org'&&u.pathname.startsWith('/wikipedia/commons/')&&!u.search&&u.pathname.toLowerCase().endsWith('.'+format)?u:null}catch(_){return null}}
+  function commonsVideoUrl(value,format,{original=false}={}){
+    try{
+      const url=https(value);
+      if(url.origin!=='https://upload.wikimedia.org'||!url.pathname.startsWith('/wikipedia/commons/')||!url.pathname.toLowerCase().endsWith('.'+format))return null;
+      if(url.search){
+        const attribution={utm_source:'commons.wikimedia.org',utm_campaign:'imageinfo',utm_content:'original'};
+        const parameters=[...url.searchParams];
+        if(!original||parameters.length!==3||Object.entries(attribution).some(([key,expected])=>url.searchParams.get(key)!==expected))return null;
+        url.search='';
+      }
+      return url;
+    }catch(_){return null}
+  }
   function commonsRows(page,titles){
     if(!titles.has(page?.title?.replace(/_/g,' '))||page.missing||page.ns!==6)return [];
     const info=page.imageinfo?.[0],lic=info?.extmetadata?.LicenseShortName?.value;
@@ -7002,7 +7014,7 @@ function b100OpenRows(id){
     const format=mime==='video/webm'&&ext==='webm'?'webm':mime==='video/mp4'&&ext==='mp4'?'mp4':null;
     const legacy=(ext==='ogv'&&['video/ogg','application/ogg'].includes(mime))||(['mpg','mpeg'].includes(ext)&&mime==='video/mpeg');
     if(!format&&!legacy)return [];
-    const u=commonsVideoUrl(info.url,ext);if(!u||u.pathname.startsWith('/wikipedia/commons/transcoded/'))return [];
+    const u=commonsVideoUrl(info.url,ext,{original:true});if(!u||u.pathname.startsWith('/wikipedia/commons/transcoded/'))return [];
     try{if(decodeURIComponent(u.pathname.split('/').pop()).replace(/_/g,' ')!==page.title.slice(5).replace(/_/g,' '))return [];}catch(_){return [];}
     const author=clean(String(info.extmetadata?.Artist?.value||'').replace(/<[^>]*>/g,' '),60);
     const pageUrl='https://commons.wikimedia.org/wiki/'+encodeURIComponent(page.title.replace(/ /g,'_'));
