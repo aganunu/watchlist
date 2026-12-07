@@ -24,9 +24,12 @@ test('bundled shell uses only the native bridge and keeps external profiles avai
       return JSON.stringify([{hash:'a'.repeat(40),file_stats:[{id:2,path:'Episode.mkv'}]}]);
     }});
   const [core,profiles]=vm.runInContext(code+'\n[B25Torr,B25Profiles]',context);
-  a.deepEqual([...profiles.candidates({...raw,embedded:true})],[local,home,remote,core.ENGINE]);
+  a.deepEqual([...profiles.candidates({...raw,embedded:true})],[core.ENGINE,local,home,remote]);
+  a.deepEqual([...profiles.candidates({...raw,mode:'local',embedded:true})],[local]);
+  const fallback=await profiles.find({...raw,embedded:true},{diagnose:async v=>{if(v===core.ENGINE)throw Error('offline');return {version:'MatriX.142'}},list:async()=>[]});
+  a.equal(fallback.server,local);
   a.deepEqual([...profiles.candidates({mode:'online',embedded:true})],[]);
-  const found=await profiles.find({mode:'embedded',embedded:true});
+  const found=await profiles.find({...raw,embedded:true});
   a.equal(found.diag.native,true);
   a.equal(core.source(found.server,found.rows,'a'.repeat(40),2).format,'mkv');
   a.deepEqual(calls,['/echo','/torrents']);

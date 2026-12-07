@@ -38,6 +38,13 @@ def open_xml(**over):
 class DiscoveryTests(unittest.TestCase):
  def test_dynamic(self):
   row=discover(T,parse_releases(open_xml()))[0]; self.assertTrue(row['metadataPending']); self.assertNotIn('fileId',row); self.assertEqual(row['seeds'],7)
+ def test_release_metadata_is_allowlisted_and_not_file_length(self):
+  raw=open_xml(codec="x265",hdr="HDR10+",resolution="1080p").replace(b"</title>",b"</title><enclosure length='50000000'/>")
+  row=discover(T,parse_releases(raw))[0]
+  self.assertEqual((row['releaseBytes'],row['codec'],row['hdr']),(50000000,'HEVC','HDR10+'))
+  self.assertNotIn('length',row)
+  row=discover(T,parse_releases(open_xml(size='9007199254740992',codec='http://untrusted.invalid',hdr='unknown')))[0]
+  self.assertTrue({'releaseBytes','codec','hdr'}.isdisjoint(row))
  def test_hash_from_magnet_preserves_only_identity(self):
   import base64
   magnet='magnet:?xt=urn%3Abtih%3A'+base64.b32encode(bytes.fromhex(H)).decode()

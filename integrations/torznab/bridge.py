@@ -51,6 +51,8 @@ def parse_releases(raw):
         if len(hashes)!=1: continue
         h=hashes.pop()
         s=attrs.get('seeders',''); seeds=int(s) if re.fullmatch(r'[0-9]{1,9}',s) else None
+        if 'size' not in attrs:
+            attrs['size']=item.findtext('size') or (enclosure.get('length','') if enclosure is not None else '')
         out.append((h.lower(),seeds,attrs,(item.findtext('title') or '')[:160]))
     return out
 
@@ -64,6 +66,20 @@ def parse_feed(raw):
 # exact per-release identity and a recognized open-license declaration. Do not infer
 # rights from a title or from the fact that a torrent is indexed.
 LICENSE=re.compile(r'(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain)',re.I)
+def release_metadata(attrs):
+    # Size here describes the release, never an individual verified file.
+    row={}
+    size=str(attrs.get('size',''))
+    if re.fullmatch(r'[0-9]{1,16}',size) and 0<int(size)<2**53:
+        row['releaseBytes']=int(size)
+    codec={'avc':'H.264','h264':'H.264','x264':'H.264','hevc':'HEVC','h265':'HEVC','x265':'HEVC',
+           'av1':'AV1','vp9':'VP9','mpeg2':'MPEG-2'}.get(str(attrs.get('codec','')).strip().lower().replace('.','').replace('-',''))
+    if codec: row['codec']=codec
+    hdr={'sdr':'SDR','hdr':'HDR','hdr10':'HDR10','hdr10+':'HDR10+','hlg':'HLG',
+         'dolby vision':'Dolby Vision'}.get(str(attrs.get('hdr','')).strip().lower())
+    if hdr: row['hdr']=hdr
+    return row
+
 def discover(target,releases,year=''):
     out=[]; seen=set()
     for h,seeds,attrs,title in releases:
@@ -81,7 +97,8 @@ def discover(target,releases,year=''):
         if resolution: row['quality']=int(resolution[1])
         audio=attrs.get('audio','').strip()
         if audio and len(audio)<=80 and not re.search(r'[\x00-\x1f\x7f]',audio): row['audio']=audio
-        # No file ID, path or size guessed from a release title.
+        row.update(release_metadata(attrs))
+        # Never guess a file identity from a release title.
         out.append(row)
     return out[:100]
 
