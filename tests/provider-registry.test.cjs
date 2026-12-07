@@ -97,6 +97,30 @@ test('stores bounded skip marks only with the verified exact rendition',async()=
   assert.equal(f.eval("b120SignedRows({media:'tv',tmdbId:123,season:2,episode:3},'open-episodes').length"),0);
 });
 
+test('signed dynamic lookup sends optional title hints and restricts exact sources to licensed approved origins',async()=>{
+  const connection={id:'open-lookup',name:'Open lookup',adapter:'lookup',endpoint:'https://publisher.example.org/lookup',hints:true,
+    mediaOrigins:['https://video.example.org'],evidenceOrigins:['https://publisher.example.org']};
+  const f=fixture({network:signRegistry(2,{providers:[],connections:[connection]})});
+  await f.eval('b120ProviderRefresh()');
+  const declared=f.eval("b141Connections('lookup')[0]");
+  assert.equal(declared.endpoint,connection.endpoint);
+  const target={kind:'episode',mediaType:'tv',tmdbId:123,seasonNumber:2,episodeNumber:2,title:'Локальное название',originalTitle:'Original title',year:'2020'};
+  const payload={version:1,target:second,license:'CC BY 4.0',sourcePage:'https://publisher.example.org/copyright',attribution:'Publisher',sources:[
+    {url:'https://video.example.org/ep2.mp4',format:'mp4'},{url:'https://unapproved.example.org/ep2.mp4',format:'mp4'}]};
+  const accept=f.eval('B120Registry.acceptLookup');
+  const lookup=f.eval('B24Online.lookup');
+  const rows=await lookup(declared.endpoint,target,async raw=>{
+    const url=new URL(raw);assert.equal(url.searchParams.get('title'),target.title);assert.equal(url.searchParams.get('originalTitle'),target.originalTitle);
+    assert.equal(url.searchParams.get('year'),'2020');assert.equal(url.searchParams.get('episode'),'2');
+    return new Response(JSON.stringify(payload),{headers:{'content-type':'application/json'}});
+  },undefined,{hints:declared.hints,accept:(value,id,work)=>accept(value,id,work,declared)});
+  assert.equal(rows.length,1);assert.equal(rows.partial,true);assert.match(rows[0].attribution,/Publisher · CC BY 4.0/);
+  assert.throws(()=>accept({...payload,target:{...second,episode:3}},second,target,declared),/identity/);
+  assert.throws(()=>accept({...payload,license:null},second,target,declared),/rights/);
+  const unsafe=fixture({network:signRegistry(3,{providers:[],connections:[{...connection,endpoint:'https://192.168.1.1/search'}]})});
+  await unsafe.eval('b120ProviderRefresh()');assert.equal(unsafe.eval('b120Registry'),null);
+});
+
 test('device ranking keeps unknown sources and adapts to decoder, language and data saving',()=>{
   const rank = vm.runInNewContext(html.slice(html.indexOf('function b35ResPixels'),html.indexOf('// Beta 38: online chooser'))+'\nb120RankSources');
   const rows=[

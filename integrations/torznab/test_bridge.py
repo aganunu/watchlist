@@ -38,6 +38,25 @@ def open_xml(**over):
 class DiscoveryTests(unittest.TestCase):
  def test_dynamic(self):
   row=discover(T,parse_releases(open_xml()))[0]; self.assertTrue(row['metadataPending']); self.assertNotIn('fileId',row); self.assertEqual(row['seeds'],7)
+ def test_hash_from_magnet_preserves_only_identity(self):
+  import base64
+  magnet='magnet:?xt=urn%3Abtih%3A'+base64.b32encode(bytes.fromhex(H)).decode()
+  parsed=parse_releases(open_xml(infohash='',magneturl=magnet))
+  self.assertEqual(discover(T,parsed)[0]['hash'],H)
+  self.assertNotIn('magneturl',discover(T,parsed)[0])
+  self.assertEqual(parse_releases(open_xml(infohash='b'*40,magneturl=magnet)),[])
+ def test_title_fallback_still_requires_exact_id_and_year(self):
+  bridge=Bridge('https://catalog.example/api','fixture',[],open_discovery=True,name_search=True)
+  calls=[]
+  def request(params):
+   calls.append(params)
+   if 'tmdbid' in params: return b'<rss/>'
+   if params['q']=='Original title': return open_xml(year='2022')
+   return open_xml(year='2020',resolution='720p',audio='English')
+  bridge.request=request
+  row=bridge.lookup(T,{'year':'2020','originalTitle':'Original title','title':'Localized title'})['entries'][0]
+  self.assertEqual([q.get('q') for q in calls],[None,'Original title','Localized title'])
+  self.assertEqual((row['quality'],row['audio']),(720,'English'))
  def test_reject(self):
   for attrs in [dict(tmdbid='43'),dict(license=''),dict(license='unknown'),dict(mediatype='tv'),dict(season='1')]:
    self.assertEqual(discover(T,parse_releases(open_xml(**attrs))),[])
