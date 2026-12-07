@@ -1370,7 +1370,7 @@ async function runCloudSync({reason='manual',manual=false}={}){
   }catch(err){if(controller?.signal.aborted||loadCloudRecoverySession())return false;cloudUiStatus=navigator.onLine===false?'Нет сети · изменения сохранены локально':'Есть несинхронизированные изменения · '+err.message;if(!manual&&!permanentCloudWriteRejection(err))scheduleCloudRetry(err);else if(manual)alert('Синхронизация: '+err.message);return false}finally{if(cloudSyncAbortController===controller)cloudSyncAbortController=null;cloudSyncBusy=false;releaseCloudLease();renderSyncCard()}
 }
 async function syncCloudNow(){return runCloudSync({reason:'manual',manual:true})}
-async function fetchBase(){for(const u of BASE_URLS){try{const r=await fetch(u,{cache:'force-cache'});if(!r.ok)continue;const t=await r.text();const m=t.match(/const DATA = (\{[\s\S]*?\});\nconst GENRE_COLORS/);if(m)return JSON.parse(m[1])}catch(e){console.warn(e)}}throw new Error('Не удалось загрузить базовый список')}
+async function fetchBase(){for(const u of BASE_URLS){try{const r=await fetch(u,{cache:'force-cache'});if(!r.ok)continue;const t=await r.text();const m=t.match(/const DATA = (\{[\s\S]*?\});\r?\nconst GENRE_COLORS/);if(m)return JSON.parse(m[1])}catch(e){console.warn(e)}}throw new Error('Не удалось загрузить базовый список')}
 function metaEntryFor(it){
   const exact=idFor(it);
   if(state.tmdbMeta[exact]) return [exact,state.tmdbMeta[exact]];

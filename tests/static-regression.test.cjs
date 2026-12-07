@@ -18,6 +18,20 @@ test('canonical shell contains the Beta 15 build marker and valid JavaScript', (
   assert.doesNotThrow(() => new Function(script[1]));
 });
 
+test('base catalogue loads with both Windows and Unix line endings', async () => {
+  const {runInNewContext}=require('node:vm');
+  const source=html.split('\n').find(line=>line.startsWith('async function fetchBase()'));
+  const catalogue={movies:[{title:'Synthetic film'}],series:[]};
+  for(const newline of ['\n','\r\n']){
+    const document='const DATA = '+JSON.stringify(catalogue)+';'+newline+'const GENRE_COLORS = {};';
+    const load=runInNewContext(source+'\nfetchBase',{
+      BASE_URLS:['https://example.test/staging-base.js'],console,
+      fetch:async()=>({ok:true,text:async()=>document})
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(await load())),catalogue);
+  }
+});
+
 test('native TV compatibility hook accepts the staging bundle marker', () => {
   const marker = read('tools/build_staging.cjs').match(/const MARKER = '([^']+)'/)[1];
   const tv = read('android/app/src/main/assets/beta27-tv.js');

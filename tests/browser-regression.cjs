@@ -751,7 +751,7 @@ async function main() {
       }finally{await app.close()}
     });
 
-    await run('staging artwork decodes direct and relay images and revokes them after sign-out',async()=>{
+    await run('staging artwork starts with a Windows catalogue, decodes images and revokes them after sign-out',async()=>{
       const dir=fs.mkdtempSync(path.join(os.tmpdir(),'watchlist-artwork-test-'));
       const app=await openApp({autoSync:false}),{page}=app;
       const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA14AAAAASUVORK5CYII=','base64');
@@ -760,7 +760,7 @@ async function main() {
         buildStaging(dir,'sb_publishable_isolated_fixture');
         await page.route('**/watchlist-staging/**',async route=>{
           const name=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
-          if(name==='staging-base.js')return route.fulfill({body:BASE_DOCUMENT,contentType:'text/javascript'});
+          if(name==='staging-base.js')return route.fulfill({body:BASE_DOCUMENT.replaceAll('\n','\r\n'),contentType:'text/javascript'});
           const file=path.join(dir,name);
           return fs.existsSync(file)?route.fulfill({path:file,contentType:contentType(file)}):route.fulfill({status:404});
         });
