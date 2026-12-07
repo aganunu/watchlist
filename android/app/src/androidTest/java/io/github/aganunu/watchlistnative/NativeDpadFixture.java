@@ -92,6 +92,34 @@ final class NativeDpadFixture {
         }
     }
 
+    // Observe real playback for five minutes without seeking or restarting the player.
+    static void runSoak(Instrumentation test,String source) {
+        final long runMs=300_000L;
+        PlayerActivity activity=open(test,source,0);
+        try {
+            PlayerView[] holder=new PlayerView[1];
+            test.runOnMainSync(()->holder[0]=findView(activity.getWindow().getDecorView()));
+            PlayerView view=holder[0];
+            if(view==null)throw new AssertionError("Native player missing");
+            until(test,"ready for sustained playback",()->view.getPlayer()!=null&&view.getPlayer().isPlaying());
+            long start=SystemClock.elapsedRealtime(),lastAdvance=start,lastPosition=position(test,view);
+            while(SystemClock.elapsedRealtime()-start<runMs){
+                SystemClock.sleep(1000);
+                long now=SystemClock.elapsedRealtime(),current=position(test,view);
+                if(current>lastPosition){
+                    lastAdvance=now;
+                    lastPosition=current;
+                }
+                if(now-lastAdvance>10_000)throw new AssertionError("Sustained playback stalled for more than 10 seconds");
+            }
+            if(lastPosition<280_000)throw new AssertionError("Sustained playback did not reach 280 seconds");
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            until(test,"Back closes sustained player",activity::isDestroyed);
+        }finally{
+            test.runOnMainSync(activity::finish);
+        }
+    }
+
     private static boolean controlsHidden(PlayerView view) {
         View controls=view.findViewById(androidx.media3.ui.R.id.exo_controller);
         return controls!=null&&controls.getVisibility()!=View.VISIBLE;

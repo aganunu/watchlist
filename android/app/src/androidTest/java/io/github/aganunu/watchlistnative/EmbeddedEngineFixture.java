@@ -67,7 +67,7 @@ final class EmbeddedEngineFixture {
     }
 
     // Instrumentation only: load metainfo from the test runner's private ADB reverse binding.
-    static void controlledMedia(android.app.Instrumentation test,String hash) throws Exception {
+    static void controlledMedia(android.app.Instrumentation test,String hash,boolean soak) throws Exception {
         check(hash.matches("[a-f0-9]{40}"),"Expected a controlled fixture BTIH");
         EmbeddedTorrServer engine=EmbeddedTorrServer.get(test.getTargetContext());
         engine.retain();
@@ -96,9 +96,11 @@ final class EmbeddedEngineFixture {
                     check(hash.equals(new JSONObject(body.toString("UTF-8")).optString("hash")),"Exact fixture metadata hash");
                 }
             } finally {add.disconnect();}
-            for(int file=1;file<=2;file++){
+            for(int file=1;file<=(soak?1:2);file++){
                 String name=file==1?"BlenderOpen.S01E01.mp4":"BlenderOpen.S01E02.mp4";
-                NativeDpadFixture.run(test,StreamPolicy.ENGINE+"/stream/"+name+"?link="+hash+"&index="+file+"&play");
+                String stream=StreamPolicy.ENGINE+"/stream/"+name+"?link="+hash+"&index="+file+"&play";
+                if(soak)NativeDpadFixture.runSoak(test,stream);
+                else NativeDpadFixture.run(test,stream);
             }
         } finally {
             engine.release();
