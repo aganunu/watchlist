@@ -4,11 +4,12 @@ const os = require('node:os');
 const http = require('node:http');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
+const {generateKeyPairSync,sign} = require('node:crypto');
 const {chromium} = require('playwright-core');
 const {buildStaging} = require('../tools/build_staging.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUILD_MARKER = 'beta140-release-readiness-1';
+const BUILD_MARKER = 'beta150-dynamic-discovery-1';
 const PRODUCTION_BASELINE = '9d0134d24061d295f3d8adab850f8b856b2d8209';
 const BETA20_BASELINE = 'c1b43878105144f5b564a8fc6acfa71ec744004f';
 const RECOVERY_KEY = 'watchlist_supabase_recovery_session';
@@ -242,7 +243,7 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => {if (message.type() === 'error') errors.push(message.text())});
     await page.goto(origin + pathName, {waitUntil: 'domcontentloaded'});
-    await page.waitForFunction(() => !document.querySelector('#heroCount')?.textContent.includes('Загрузка'), null, {timeout: 10000});
+    await page.waitForFunction(() => typeof applyAppRoute === 'function' && typeof addDetailsCache !== 'undefined' && !!document.querySelector('#heroCount') && !document.querySelector('#heroCount').textContent.includes('Загрузка'), null, {timeout: 10000});
     const close = async ({expectedConsoleErrors = []} = {}) => {
       await page.waitForTimeout(0);
       const captured = [...errors];
@@ -257,6 +258,37 @@ async function main() {
   try {
     // Beta 24 integrated regression cases. All external traffic uses synthetic fixtures.
 
+    await run('a signed online API plays an arbitrary exact episode without a saved provider or a catalog row',async()=>{
+      const app=await playerApp(),{page}=app;
+      try{
+        const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+        const registry='https://registry.example.org/wl.json',endpoint='https://publisher.example.org/lookup';
+        const trust={url:registry,publicKey:publicKey.export({format:'jwk'})};
+        const now=Date.now(),payload=Buffer.from(JSON.stringify({schema:1,revision:1,issuedAt:now-60000,expiresAt:now+60000,commons:false,providers:[],connections:[{
+          id:'publisher-api',name:'Publisher API',adapter:'lookup',endpoint,hints:true,mediaOrigins:['https://video.example.org'],evidenceOrigins:['https://publisher.example.org']
+        }]}));
+        const envelope={alg:'ES256',payload:payload.toString('base64url'),signature:sign('sha256',payload,{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url')};
+        const cors={'access-control-allow-origin':'*'};
+        await page.route(registry,route=>route.fulfill({headers:cors,json:envelope}));
+        await page.route(endpoint+'?**',route=>{
+          const query=new URL(route.request().url()).searchParams;
+          assert.equal(query.get('tmdbId'),'8');assert.equal(query.get('season'),'1');assert.equal(query.get('episode'),'1');
+          assert.equal(query.get('originalTitle'),'Fixture original');
+          return route.fulfill({headers:cors,json:{version:1,target:{media:'tv',tmdbId:8,season:1,episode:1},
+            license:'CC BY 4.0',sourcePage:'https://publisher.example.org/rights',attribution:'Fixture studio',
+            sources:[{url:'https://video.example.org/s1e1.mp4',quality:'720p',format:'mp4',label:'Publisher episode'}]}});
+        });
+        await page.evaluate(async data=>{
+          const element=document.createElement('script');element.type='application/json';element.id='watchlist-provider-registry';
+          element.textContent=JSON.stringify(data);document.head.append(element);
+          await b120ProviderRefresh({fresh:true});
+          fixtureEpisode.originalTitle='Fixture original';openPlaybackSourceSetup(fixtureEpisode,{initialMode:'online',permitAuto:false});
+        },trust);
+        await page.locator('.b24-online-results button').filter({hasText:'Publisher episode'}).click();
+        await page.waitForFunction(()=>activePlayerElement()?.fixtureSource?.src==='https://video.example.org/s1e1.mp4');
+        assert.deepEqual(await page.evaluate(()=>b106LegacyEndpoints()),[]);
+      }finally{await app.close()}
+    });
     await run('TV held OK opens library actions and short OK opens the card',async()=>{
       const {page,close}=await openApp({viewport:{width:1280,height:720}});
       try{
@@ -2570,7 +2602,7 @@ async function main() {
     });
 
     await run('unrelated local backup data survives reload', async () => {
-      const app = await openApp({backupValue: '{"fixture":true}'});await app.page.reload();await app.page.waitForFunction(() => !document.querySelector('#heroCount')?.textContent.includes('Загрузка'));assert.equal(await app.page.evaluate(() => localStorage.getItem('fixture_backup')), '{"fixture":true}');await app.close();
+      const app = await openApp({backupValue: '{"fixture":true}'});await app.page.reload();await app.page.waitForFunction(() => typeof applyAppRoute === 'function' && typeof addDetailsCache !== 'undefined' && !!document.querySelector('#heroCount') && !document.querySelector('#heroCount').textContent.includes('Загрузка'));assert.equal(await app.page.evaluate(() => localStorage.getItem('fixture_backup')), '{"fixture":true}');await app.close();
     });
 
     await run('null or malformed watchlist state boots without overwriting stored data', async () => {
@@ -4256,7 +4288,7 @@ async function main() {
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 
-    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1'],['78ed2b5e364972714b2f25e45f9cd0ded682f75e','beta32-connected-media-1'],['ca3ec5fda17582bb4c9afebb8717f356d56a2793','beta33-media-platform-1'],['920ce6149474852bdc0d141f16a22867fa36af90','beta34-native-control-1'],['fc49365100d38dd289221197ea4c47de4ad03b90','beta112-native-cinema-1']]){
+    for(const [baseline,oldMarker] of [[PRODUCTION_BASELINE,'beta15-pwa-1'],[BETA20_BASELINE,'beta20-integration-1'],['a692f5659e8d65f97db340d4c90497a537b559ea','beta24-online-candidate-5'],['772e206f745665d2250e90b9ab2ec08d555c2f77','beta25-torrent-candidate-6'],['8c3bf3f20e8bef112c3b5af9e23039af237eee60','beta252-playback-candidate-1'],['5107b5d11e99940338bdc557c6b363ae4a41bca7','beta29-native-media-1'],['d547c09f3624ac903aae496f1e0b212e4e071965','beta30-native-playback-1'],['5c8ec9383c7aedf31941d7c1a43c0030ebbfc74d','beta31-media-experience-1'],['78ed2b5e364972714b2f25e45f9cd0ded682f75e','beta32-connected-media-1'],['ca3ec5fda17582bb4c9afebb8717f356d56a2793','beta33-media-platform-1'],['920ce6149474852bdc0d141f16a22867fa36af90','beta34-native-control-1'],['fc49365100d38dd289221197ea4c47de4ad03b90','beta112-native-cinema-1'],['a08ff5d51d152a7fe31cc6e17c546b74037246b5','beta140-release-readiness-1']]){
     await run(`PWA upgrades from ${oldMarker} offline with saved state, session and isolated cache cleanup`,async()=>{
       let generation=1;
       const pwaServer=createServer({pwaGeneration:()=>generation,baseline});
