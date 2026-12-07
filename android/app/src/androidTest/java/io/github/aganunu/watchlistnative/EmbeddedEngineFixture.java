@@ -66,6 +66,46 @@ final class EmbeddedEngineFixture {
         }
     }
 
+    // Instrumentation only: load metainfo from the test runner's private ADB reverse binding.
+    static void controlledMedia(android.app.Instrumentation test,String hash) throws Exception {
+        check(hash.matches("[a-f0-9]{40}"),"Expected a controlled fixture BTIH");
+        EmbeddedTorrServer engine=EmbeddedTorrServer.get(test.getTargetContext());
+        engine.retain();
+        try {
+            echo(engine);
+            java.lang.reflect.Method method=EmbeddedTorrServer.class.getDeclaredMethod("connection",String.class,int.class);
+            method.setAccessible(true);
+            HttpURLConnection add;
+            synchronized(engine){add=(HttpURLConnection)method.invoke(engine,"/torrents",15000);}
+            try {
+                byte[] payload=new JSONObject().put("action","add")
+                    .put("link","http://127.0.0.1:18844/open.torrent").put("save_to_db",false)
+                    .toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                add.setDoOutput(true);
+                add.setFixedLengthStreamingMode(payload.length);
+                add.setRequestProperty("Content-Type","application/json");
+                try(java.io.OutputStream out=add.getOutputStream()){out.write(payload);}
+                check(add.getResponseCode()==200,"Private fixture metadata registration");
+                try(java.io.InputStream in=add.getInputStream()){
+                    java.io.ByteArrayOutputStream body=new java.io.ByteArrayOutputStream();
+                    byte[] data=new byte[1024];
+                    for(int n;(n=in.read(data))!=-1;){
+                        body.write(data,0,n);
+                        check(body.size()<=4096,"Bounded fixture metadata response");
+                    }
+                    check(hash.equals(new JSONObject(body.toString("UTF-8")).optString("hash")),"Exact fixture metadata hash");
+                }
+            } finally {add.disconnect();}
+            for(int file=1;file<=2;file++){
+                String name=file==1?"BlenderOpen.S01E01.mp4":"BlenderOpen.S01E02.mp4";
+                NativeDpadFixture.run(test,StreamPolicy.ENGINE+"/stream/"+name+"?link="+hash+"&index="+file+"&play");
+            }
+        } finally {
+            engine.release();
+            engine.reclaimIdle();
+        }
+    }
+
     private static int status(int port, String token) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/echo")
             .openConnection(Proxy.NO_PROXY);

@@ -11,7 +11,7 @@ import org.json.JSONObject;
 /** Run against a disposable emulator with the staging APK copied to cache/updater_fixture.apk. */
 public final class UpdateVerifierFixture extends Instrumentation {
     private boolean remoteFixture, embeddedFixture, episodeFixture;
-    private String torrentFixture;
+    private String torrentFixture, controlledHash;
     @Override public void onCreate(Bundle options){
         super.onCreate(options);
         final String mode=options==null?"":options.getString("fixture","");
@@ -19,6 +19,7 @@ public final class UpdateVerifierFixture extends Instrumentation {
         switch(mode){
             case "episode-journal":episodeFixture=true;remoteFixture=false;break;
             case "embedded-engine":embeddedFixture=true;remoteFixture=false;break;
+            case "embedded-controlled-media":controlledHash=options.getString("hash","");remoteFixture=false;break;
             case "dpad":break;
             case "torrent-dpad":
                 torrentFixture=options.getString("torrent","");
@@ -45,6 +46,12 @@ public final class UpdateVerifierFixture extends Instrumentation {
             if(episodeFixture){
                 EpisodeJournalFixture.run(getTargetContext());
                 report.putString("stream","\nPASS: episode journal isolation, reopen, progress and stale receipt\n");
+                finish(android.app.Activity.RESULT_OK,report);
+                return;
+            }
+            if(controlledHash!=null){
+                EmbeddedEngineFixture.controlledMedia(this,controlledHash);
+                report.putString("stream","\nPASS: controlled two-file embedded TorrServer playback\n");
                 finish(android.app.Activity.RESULT_OK,report);
                 return;
             }
