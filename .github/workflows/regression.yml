@@ -3,7 +3,7 @@ name: Beta 15 regression
 on:
   pull_request:
   push:
-    branches: [main, codex/beta106-provider-catalogs]
+    branches: [main, codex/beta106-provider-catalogs, codex/beta150-local-integration]
 
 permissions:
   contents: read
