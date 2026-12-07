@@ -59,3 +59,15 @@ class TelevisionAcceptanceTest(unittest.TestCase):
         self.assertFalse(accepted(events[:1] + events[2:]))
         self.assertFalse(accepted([event.replace("rangeStart=500", "rangeStart=0") for event in events]))
         self.assertFalse(accepted(events[:-1]))
+
+    def test_instrumentation_requests_raw_mode_and_checks_exact_success_code(self):
+        instance = object.__new__(tv.Television)
+        stream = tv.ENGINE_ORIGIN + "/stream/Fixture.mp4?link=" + "a" * 40 + "&index=1&play"
+        marker = "PASS: native center, right and left keys, playback position and Back"
+        with patch.object(instance, "shell", return_value=marker + "\nINSTRUMENTATION_CODE: -1\n") as shell:
+            self.assertEqual(instance.playback("embedded-torrent-dpad", stream), "PASS")
+            self.assertEqual(shell.call_args.args[:6], ("am", "instrument", "-w", "-r", "-e", "fixture"))
+        for result in (marker, marker + "\nINSTRUMENTATION_CODE: -10\n"):
+            with patch.object(instance, "shell", return_value=result):
+                with self.assertRaisesRegex(ValueError, "fixture did not pass"):
+                    instance.playback("embedded-torrent-dpad", stream)

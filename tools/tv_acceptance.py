@@ -152,7 +152,7 @@ class Television:
         if mode in {"torrent-dpad", "embedded-torrent-dpad"}:
             args.extend(["-e", "torrent", torrent])
         result = self.shell(*args, RUNNER, timeout=120)
-        if "PASS: native center" not in result or "INSTRUMENTATION_CODE: -1" not in result:
+        if "PASS: native center" not in result or not re.search(r"^INSTRUMENTATION_CODE: -1\s*$", result, re.M):
             stage=re.search(r"Native remote stage timed out: ([a-z ]{1,60})", result)
             suffix=": "+stage[1].strip() if stage else ""
             raise ValueError("The native playback fixture did not pass"+suffix+".")
