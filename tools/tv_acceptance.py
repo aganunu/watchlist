@@ -28,7 +28,7 @@ PLAYBACK = re.compile(
     r"WatchlistPlayback:\s+(first-frame|seek|state=\d+|error=\d+|open-timeout|rate-limit retryMs=\d+|"
     r"http=\d{3} rangeStart=\d+ requestedLength=-?\d+ contentLength=-?\d+|"
     r"return ready=(?:true|false) ended=(?:true|false) journaled=(?:true|false)|"
-    r"source=(?:https|torrserver|bundled) target=(?:none|verified) format=(?:hls|mp4|webm|auto))"
+    r"source=(?:https|embedded-torrserver|torrserver|bundled) target=(?:none|verified) format=(?:hls|mp4|webm|auto))"
     r" posMs=(-?\d+) durationMs=(-?\d+)\s*$"
 )
 
@@ -40,12 +40,18 @@ def playback_events(lines):
 
 
 def has_playback_evidence(events, mode):
-    source = "torrserver" if mode == "torrent-dpad" else "bundled" if mode == "dpad" else "https"
+    source = {"dpad": "bundled", "torrent-dpad": "torrserver",
+              "embedded-torrent-dpad": "embedded-torrserver"}.get(mode, "https")
     starts = [index for index,row in enumerate(events) if row["event"].startswith("source="+source+" ")]
     if len(starts)<2:
         return False
     initial = events[starts[-2]:starts[-1]]
     reopened = events[starts[-1]:]
+    if mode == "embedded-torrent-dpad" and (
+        not any(re.match(r"http=206 rangeStart=[1-9][0-9]* ", row["event"]) for row in initial)
+        or not any(row["event"] == "first-frame" for row in reopened)
+    ):
+        return False
     return (any(row["event"] == "first-frame" for row in initial)
             and sum(row["event"] == "seek" for row in initial) >= 2
             and any(row["event"] == "state=3" for row in reopened))
@@ -143,7 +149,7 @@ class Television:
 
     def playback(self, mode, torrent):
         args = ["am", "instrument", "-w", "-e", "fixture", mode]
-        if mode == "torrent-dpad":
+        if mode in {"torrent-dpad", "embedded-torrent-dpad"}:
             args.extend(["-e", "torrent", torrent])
         result = self.shell(*args, RUNNER, timeout=120)
         if "PASS: native center" not in result:
@@ -160,10 +166,15 @@ class Television:
         return playback_events(line for line in lines if current(line))
 
 
+ENGINE_ORIGIN = "https://watchlist-engine.invalid"
+EXTERNAL_TORRSERVER = "http://127.0.0.1:8090"
+
+
 def torrent_url(value):
-    if not re.fullmatch(r"http://127\.0\.0\.1:8090/stream/[A-Za-z0-9_.~-]+\.(?:mp4|webm|mkv)"
+    origin = ENGINE_ORIGIN if value.startswith(ENGINE_ORIGIN + "/") else EXTERNAL_TORRSERVER
+    if not re.fullmatch(re.escape(origin) + r"/stream/[A-Za-z0-9_.~-]+\.(?:mp4|webm|mkv)"
                         r"\?link=[a-f0-9]{40}&index=[1-9][0-9]{0,5}&play", value):
-        raise argparse.ArgumentTypeError("Expected the exact local TorrServer file stream.")
+        raise argparse.ArgumentTypeError("Expected an exact external loopback or embedded TorrServer file stream.")
     return value
 
 
@@ -178,11 +189,15 @@ def main():
     parser.add_argument("--build-tools", type=Path, default=sdk / "build-tools" / "35.0.0")
     parser.add_argument("--steps", nargs="+", choices=KEYS, default=[])
     parser.add_argument("--test-apk", type=Path, help="Optional Watchlist instrumentation APK installed for this run only.")
-    parser.add_argument("--playback", choices=["dpad", "open-mp4-dpad", "spring-dpad", "cosmos-dpad", "tears-dpad", "xiph-dpad", "sintel-dpad", "torrent-dpad"])
+    parser.add_argument("--playback", choices=["dpad", "open-mp4-dpad", "spring-dpad", "cosmos-dpad", "tears-dpad", "xiph-dpad", "sintel-dpad", "torrent-dpad", "embedded-torrent-dpad"])
     parser.add_argument("--torrent", type=torrent_url)
     options = parser.parse_args()
-    if (options.playback == "torrent-dpad") != bool(options.torrent):
-        parser.error("--torrent is required only with --playback torrent-dpad")
+    torrent_modes = {"torrent-dpad": EXTERNAL_TORRSERVER, "embedded-torrent-dpad": ENGINE_ORIGIN}
+    expected_origin = torrent_modes.get(options.playback)
+    if bool(expected_origin) != bool(options.torrent):
+        parser.error("--torrent is required only for the two TorrServer playback modes")
+    if expected_origin and not options.torrent.startswith(expected_origin + "/"):
+        parser.error("The stream origin must match the selected TorrServer playback mode")
     if options.test_apk and not options.playback:
         parser.error("--test-apk requires a playback mode")
     options.output.mkdir(parents=True, exist_ok=False)

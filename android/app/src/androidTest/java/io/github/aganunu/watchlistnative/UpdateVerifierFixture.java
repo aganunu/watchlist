@@ -20,7 +20,14 @@ public final class UpdateVerifierFixture extends Instrumentation {
             case "episode-journal":episodeFixture=true;remoteFixture=false;break;
             case "embedded-engine":embeddedFixture=true;remoteFixture=false;break;
             case "dpad":break;
-            case "torrent-dpad":torrentFixture=options.getString("torrent","");break;
+            case "torrent-dpad":
+                torrentFixture=options.getString("torrent","");
+                if(StreamPolicy.validate(torrentFixture)==null)throw new IllegalArgumentException("Expected an external loopback stream");
+                break;
+            case "embedded-torrent-dpad":
+                torrentFixture=options.getString("torrent","");
+                if(StreamPolicy.embeddedPath(torrentFixture)==null)throw new IllegalArgumentException("Expected an embedded stream");
+                break;
             case "open-mp4-dpad":torrentFixture=NativeDpadFixture.OPEN_MP4;break;
             case "spring-dpad":torrentFixture=NativeDpadFixture.SPRING;break;
             case "cosmos-dpad":torrentFixture=NativeDpadFixture.COSMOS;break;

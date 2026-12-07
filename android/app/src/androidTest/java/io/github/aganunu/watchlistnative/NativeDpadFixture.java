@@ -34,7 +34,7 @@ final class NativeDpadFixture {
 
     static void run(Instrumentation test, String source) {
         if(source!=null&&!OPEN_MP4.equals(source)&&!SPRING.equals(source)&&!COSMOS.equals(source)&&
-            !TEARS.equals(source)&&!XIPH_TEARS.equals(source)&&!SINTEL.equals(source)&&StreamPolicy.validate(source)==null)throw new IllegalArgumentException("Expected a validated local TorrServer or fixed open movie fixture.");
+            !TEARS.equals(source)&&!XIPH_TEARS.equals(source)&&!SINTEL.equals(source)&&StreamPolicy.validate(source)==null&&StreamPolicy.embeddedPath(source)==null)throw new IllegalArgumentException("Expected a validated TorrServer or fixed open movie fixture.");
         PlayerActivity activity=open(test,source,5000L);
         long checkpoint;
         try{

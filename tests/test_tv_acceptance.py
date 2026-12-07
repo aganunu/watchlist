@@ -38,3 +38,24 @@ class TelevisionAcceptanceTest(unittest.TestCase):
         self.assertTrue(tv.has_playback_evidence(rows, "torrent-dpad"))
         self.assertFalse(tv.has_playback_evidence(rows[:-1], "torrent-dpad"))
         self.assertFalse(tv.has_playback_evidence(rows, "xiph-dpad"))
+
+    def test_embedded_stream_evidence_requires_its_own_range_and_decoded_reopen(self):
+        url = tv.ENGINE_ORIGIN + "/stream/Fixture.S01E02.mp4?link=" + "a" * 40 + "&index=2&play"
+        self.assertEqual(tv.torrent_url(url), url)
+        for value in (url.replace(".invalid", ".invalid.example"), url + "&auth=x", url.replace("index=2", "index=0")):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                tv.torrent_url(value)
+        flags = {"positionMs": 5000, "durationMs": 23000}
+        events = ["source=embedded-torrserver target=none format=mp4",
+                  "http=206 rangeStart=500 requestedLength=-1 contentLength=1000",
+                  "first-frame", "seek", "seek",
+                  "source=embedded-torrserver target=none format=mp4", "state=3", "first-frame"]
+
+        def accepted(values, mode="embedded-torrent-dpad"):
+            return tv.has_playback_evidence([dict(event=event, **flags) for event in values], mode)
+
+        self.assertTrue(accepted(events))
+        self.assertFalse(accepted(events, "torrent-dpad"))
+        self.assertFalse(accepted(events[:1] + events[2:]))
+        self.assertFalse(accepted([event.replace("rangeStart=500", "rangeStart=0") for event in events]))
+        self.assertFalse(accepted(events[:-1]))
