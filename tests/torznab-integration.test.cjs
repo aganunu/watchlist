@@ -20,6 +20,14 @@ test('release metadata stays separate from verified file identity and size',()=>
   const invalid=C.parse({version:1,entries:[{...pending,releaseBytes:Infinity,codec:'https://untrusted.invalid',hdr:'unspecified'}]})[0];
   a.equal(invalid.releaseBytes,null);a.equal(invalid.codec,'');a.equal(invalid.hdr,'');
 });
+test('only signed discovery can use the fixed Archive public trackers',()=>{
+  const entry=C.parse({version:1,entries:[{...pending,publicTracker:'internet-archive'}]})[0];
+  const hash='magnet:?xt=urn:btih:'+h;
+  a.equal(C.magnet(entry),hash);
+  a.deepEqual(new URL(C.magnet({...entry,managedGateway:'signed'})).searchParams.getAll('tr'),
+    ['http://bt1.archive.org:6969/announce','http://bt2.archive.org:6969/announce']);
+  a.equal(C.magnet({...entry,managedGateway:'signed',publicTracker:'http://192.168.0.1/'}),hash);
+});
 test('catalogue seed estimates sort without claiming live seeds',()=>{const other={...pending,hash:'b'.repeat(40),seeds:12};const r=C.candidates(target,C.parse({version:1,entries:[pending,other]}),[],{sort:'seeds'});a.equal(r[0].hash,other.hash);a.equal(r[0].seeds,null);});
 test('actual cached catalogue remains isolated by target and account',async()=>{const calls=[];ctx.fetch=async(u)=>{calls.push(u);return new Response(JSON.stringify({version:1,entries:[pending]}),{headers:{'content-type':'application/json'}})};const s=new AbortController().signal;await ctx.b109TorrentCatalogue(url,{target,signal:s});await ctx.b109TorrentCatalogue(url,{target,signal:s});await ctx.b109TorrentCatalogue(url,{target:tv,signal:s});ctx.b25Owner=()=> 'account-B';await ctx.b109TorrentCatalogue(url,{target,signal:s});a.equal(calls.length,3);});
 test('provider diagnostics are bounded, sanitized and independent of playback rows',()=>{const r=C.diagnostics({diagnostics:[{id:'one',status:'ok',count:2},{id:'two',status:'unavailable',count:500},{id:'one',status:'ok',count:9},{id:'<script>',status:'ok',count:1},{id:'three',status:'ok',count:-1}]});a.equal(r.length,3);a.equal(r[0].status,'found');a.equal(r[1].count,0);a.equal(r[2].status,'partial');a.match(C.diagnosticText(r[1]),/недоступен/);});

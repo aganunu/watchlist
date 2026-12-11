@@ -290,6 +290,67 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('signed gateway discovers a movie and offers the verified file to the embedded engine',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
+      const hash='e'.repeat(40),registry='https://gateway.example.org/registry.json';
+      const endpoint='https://gateway.example.org/torznab/v1/catalog.json',path='https://gateway.example.org/torznab/v1/movie/52230.json';
+      try{
+        const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+        const trust={url:registry,publicKey:publicKey.export({format:'jwk'})};
+        const now=Date.now(),payload=Buffer.from(JSON.stringify({schema:1,revision:1,issuedAt:now-60000,expiresAt:now+60000,commons:false,providers:[],connections:[
+          {id:'licensed-search',name:'Authorized provider',adapter:'torznab',endpoint}
+        ]}));
+        const signature=sign('sha256',payload,{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
+        const headers={'access-control-allow-origin':'*'};
+        await page.route(registry,r=>r.fulfill({headers,json:{alg:'ES256',payload:payload.toString('base64url'),signature}}));
+        let lookups=0;
+        await page.route(path,r=>{
+          lookups++;
+          return r.fulfill({headers,json:{version:1,entries:[{target:{kind:'movie',mediaType:'movie',tmdbId:52230},
+            hash,title:'Licensed movie release',rights:'Public Domain',metadataPending:true,publicTracker:'internet-archive'}]}});
+        });
+        page.on('dialog',dialog=>dialog.accept());
+        await page.evaluate(async ({trust,hash})=>{
+          document.documentElement.dataset.watchlistNativeTv='true';
+          window.gatewayCalls=[];
+          window.watchlistEmbeddedTorrRequest=async (path,body)=>{
+            if(path==='/echo')return 'MatriX.152';
+            if(body?.action==='add'){
+              window.gatewayCalls.push(body.link);
+              return JSON.stringify({hash});
+            }
+            return JSON.stringify(window.gatewayCalls.length?[{hash,file_stats:[{id:2,path:'Licensed.mp4',length:320000}]}]:[]);
+          };
+          window.gatewayOffers=[];
+          window.watchlistNativeOffer=value=>{window.gatewayOffers.push(value);return true};
+          const element=document.createElement('script');
+          element.type='application/json';element.id='watchlist-provider-registry';
+          element.textContent=JSON.stringify(trust);document.head.append(element);
+          await b120ProviderRefresh({fresh:true});
+          addDetailsCache.set(tmdbDetailsCacheKey('movie',52230),{
+            id:52230,media_type:'movie',title:'Licensed archive movie',release_date:'1951-01-01',genres:[]
+          });
+          await openTmdbDetail('movie',52230);
+        },{trust,hash});
+        await page.locator('#detailPlay').click();
+        await selectSourceTab(page,'torrent');
+        assert.equal(await page.evaluate(()=>b80CatalogSetting()),'');
+        const release=page.locator('.b25-match').filter({hasText:'Licensed movie release'});
+        const add=release.getByRole('button',{name:'Добавить раздачу'});
+        await add.focus();
+        await page.keyboard.press('Enter');
+        await release.getByRole('button',{name:'Смотреть · Licensed.mp4'}).click();
+        await page.waitForFunction(()=>gatewayOffers.length===1);
+        assert.equal(lookups,1);
+        const evidence=await page.evaluate(()=>({magnet:gatewayCalls[0],offer:gatewayOffers[0]}));
+        assert.equal(new URL(evidence.magnet).searchParams.get('xt'),'urn:btih:'+hash);
+        assert.equal(new URL(evidence.magnet).searchParams.getAll('tr').length,2);
+        assert.equal(evidence.offer.target.tmdbId,52230);
+        assert.equal(new URL(evidence.offer.url).origin,'https://watchlist-engine.invalid');
+        assert.equal(new URL(evidence.offer.url).searchParams.get('index'),'2');
+      }finally{await app.close()}
+    });
+
     await run('TV held OK opens library actions and short OK opens the card',async()=>{
       const {page,close}=await openApp({viewport:{width:1280,height:720}});
       try{
