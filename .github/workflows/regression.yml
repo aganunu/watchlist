@@ -78,7 +78,10 @@ jobs:
             --env WATCHLIST_TORZNAB_CONFIG=/run/watchlist/providers.json \
             --env WATCHLIST_TORZNAB_SIGNED_REGISTRY=/run/watchlist/registry.json watchlist-torznab-ci
           address=$(docker port watchlist-gateway-ci 8080/tcp)
-          curl --retry 8 --retry-connrefused --retry-delay 1 --max-time 10 --fail --silent "http://$address/readyz"
+          if ! curl --retry 8 --retry-all-errors --retry-delay 1 --max-time 2 --fail --silent --show-error "http://$address/readyz"; then
+            docker logs watchlist-gateway-ci
+            exit 1
+          fi
           curl --fail --silent "http://$address/registry.json" | cmp - "$config/registry.json"
 
       - name: Static, server and browser regression tests
