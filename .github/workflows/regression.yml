@@ -61,6 +61,26 @@ jobs:
           node --check tests/static-regression.test.cjs
           python -m py_compile tools/serve_local.py tests/test_local_server.py
 
+      - name: Validate the hosted torrent gateway image
+        shell: bash
+        run: |
+          set -euo pipefail
+          config=$(mktemp -d)
+          chmod 755 "$config"
+          trap 'docker rm -f watchlist-gateway-ci >/dev/null 2>&1 || true; rm -f "$config/registry.json" "$config/providers.json"; rmdir "$config"' EXIT
+          cp integrations/torznab/deploy/archive.example.json "$config/providers.json"
+          node -e 'process.stdout.write(JSON.stringify({alg:"ES256",keyId:"test-fixture",payload:"ab",signature:"a".repeat(86)}))' > "$config/registry.json"
+          chmod 644 "$config/providers.json" "$config/registry.json"
+          docker build --tag watchlist-torznab-ci integrations/torznab
+          docker run --detach --name watchlist-gateway-ci --publish 127.0.0.1::8080 \
+            --volume "$config:/run/watchlist:ro" \
+            --env WATCHLIST_APP_ORIGIN=https://aganunu.github.io \
+            --env WATCHLIST_TORZNAB_CONFIG=/run/watchlist/providers.json \
+            --env WATCHLIST_TORZNAB_SIGNED_REGISTRY=/run/watchlist/registry.json watchlist-torznab-ci
+          address=$(docker port watchlist-gateway-ci 8080/tcp)
+          curl --retry 8 --retry-connrefused --retry-delay 1 --max-time 10 --fail --silent "http://$address/readyz"
+          curl --fail --silent "http://$address/registry.json" | cmp - "$config/registry.json"
+
       - name: Static, server and browser regression tests
         run: npm test
 
