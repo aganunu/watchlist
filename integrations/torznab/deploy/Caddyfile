@@ -1,0 +1,45 @@
+{
+	auto_https disable_redirects
+}
+
+{$WATCHLIST_GATEWAY_HOST} {
+	tls /etc/watchlist/tls/fullchain.pem /etc/watchlist/tls/privkey.pem
+
+	@devices remote_ip {$WATCHLIST_ALLOWED_CIDRS}
+	handle @devices {
+		@registry {
+			method GET
+			path /registry.json
+		}
+		handle @registry {
+			root * /var/lib/watchlist-registry
+			header {
+				Access-Control-Allow-Origin "https://aganunu.github.io"
+				Vary Origin
+				Cache-Control "private, max-age=60"
+				X-Content-Type-Options nosniff
+			}
+			file_server
+		}
+
+		@search {
+			method GET
+			path_regexp search ^/torznab/v1/(health|movie/[1-9][0-9]{0,8}|tv/[1-9][0-9]{0,8}/[1-9][0-9]{0,3}/[1-9][0-9]{0,3})\.json$
+		}
+		handle @search {
+			reverse_proxy 127.0.0.1:8767 {
+				transport http {
+					dial_timeout 1s
+					response_header_timeout 7s
+				}
+			}
+		}
+
+		handle {
+			respond 404
+		}
+	}
+	handle {
+		respond 403
+	}
+}

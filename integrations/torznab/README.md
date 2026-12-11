@@ -33,7 +33,7 @@ Set `WATCHLIST_TORZNAB_CONFIG` to a private JSON file with a `providers` array (
 
 The gateway queries up to three providers concurrently, accepts at most two concurrent lookup batches, and uses a three-second upstream socket timeout in multi-provider mode to fit the existing client search budget under normal conditions. Socket timeouts are not absolute wall-clock deadlines; slow trickle responses and DNS may take longer. Partial results survive upstream failures; all failed providers produce HTTP 502. Results are deduplicated by hash and exact file identity, verified file matches take precedence over metadata-pending results, and reported seed estimates are not summed. Output is limited to 200 rows and 256 KiB. JSON includes sanitized per-provider counts/status and provenance; the existing client ignores these extra fields, so per-provider diagnostics are currently available in the gateway response and `--check`, not yet in the TV interface.
 
-No change to the client catalogue URL or deployment requirements. A real authorized upstream, private HTTPS gateway and end-to-end playback still require acceptance.
+No change to the client catalogue URL. The [deployment guide](deploy/README.md) includes the direct Internet Archive provider and managed HTTPS configuration, with separate acceptance for catalogue lookup and playback.
 
 ## Provider diagnostics (follow-up)
 

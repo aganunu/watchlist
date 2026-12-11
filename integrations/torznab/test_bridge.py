@@ -116,6 +116,14 @@ class MultiTests(unittest.TestCase):
  def test_dedup(self):
   result=MultiBridge([('a',self.provider([dict(E,seeds=2)])),('b',self.provider([dict(E,seeds=9)]))]).lookup(T)
   self.assertEqual(len(result['entries']),1); self.assertEqual(result['entries'][0]['seeds'],9); self.assertEqual(result['entries'][0]['providers'],['a','b'])
+ def test_all_configured_providers_start_in_one_wave(self):
+  barrier=threading.Barrier(6)
+  class Provider:
+   def lookup(self,target):
+    barrier.wait(timeout=2)
+    return {'version':1,'entries':[]}
+  result=MultiBridge([(f'index{i}',Provider()) for i in range(6)]).lookup(T)
+  self.assertEqual([row['status'] for row in result['diagnostics']],['ok']*6)
  def test_exact_preferred(self):
   pending=dict(target=T,hash=H,metadataPending=True,rights='CC BY 4.0')
   result=MultiBridge([('a',self.provider([pending])),('b',self.provider([E]))]).lookup(T)
@@ -147,4 +155,33 @@ class HealthTests(unittest.TestCase):
   self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
   with urllib.request.urlopen('http://127.0.0.1:%s/torznab/v1/health.json'%server.server_port,timeout=3) as r:
    data=json.load(r); self.assertEqual(data['diagnostics'][0]['status'],'ready'); self.assertEqual(r.headers['Cache-Control'],'no-store')
+class HostedTests(unittest.TestCase):
+ def test_only_exact_registry_path_serves_config_and_checks_origin(self):
+  raw=json.dumps({'alg':'ES256','keyId':'staging-01','payload':'ab','signature':'a'*86}).encode()
+  with tempfile.TemporaryDirectory() as d:
+   from bridge import release_envelope
+   path=os.path.join(d,'registry.json')
+   with open(path,'wb') as f: f.write(raw)
+   envelope=release_envelope(path)
+  b=MultiBridge([('one',MultiTests().provider())])
+  with ThreadingHTTPServer(('127.0.0.1',0),make_handler(b,'https://watchlist.example',envelope)) as server:
+   threading.Thread(target=server.serve_forever,daemon=True).start()
+   base=f'http://127.0.0.1:{server.server_port}'
+   try:
+    with urllib.request.urlopen(base+'/registry.json',timeout=3) as response:
+     self.assertEqual(response.read(),raw)
+     self.assertEqual(response.headers['Access-Control-Allow-Origin'],'https://watchlist.example')
+     self.assertIn('private',response.headers['Cache-Control'])
+    with urllib.request.urlopen(base+'/readyz',timeout=3) as response:
+     self.assertEqual(json.load(response),{'ready':True})
+    for path,origin,expected in [('/registry.json','https://foreign.example',403),
+                                 ('/registry-v1.json','https://watchlist.example',404),
+                                 ('/registry.json?unexpected=1','https://watchlist.example',404),
+                                 ('/providers.json','https://watchlist.example',404)]:
+     request=urllib.request.Request(base+path,headers={'Origin':origin})
+     with self.assertRaises(urllib.error.HTTPError) as err:
+      urllib.request.urlopen(request,timeout=3)
+     self.assertEqual(err.exception.code,expected)
+   finally:
+    server.shutdown()
 if __name__=='__main__': unittest.main()

@@ -2,6 +2,7 @@
 import base64, json, os, re, urllib.request, urllib.parse, xml.etree.ElementTree as ET, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from archive_provider import ArchiveProvider
 MAX=262144
 HASH=re.compile(r'[a-fA-F0-9]{40}')
 PATH=re.compile(r'/torznab/v1/(movie/[1-9][0-9]{0,8}|tv/[1-9][0-9]{0,8}/[1-9][0-9]{0,3}/[1-9][0-9]{0,3})\.json')
@@ -177,7 +178,9 @@ class MultiBridge:
                 name, bridge=pair
                 try: return name, operation(bridge), 'ok'
                 except Exception: return name, None, 'unavailable'
-            with ThreadPoolExecutor(max_workers=3) as pool:
+            # Keep configured providers in one wave. Each name-enabled provider
+            # can consume up to three socket timeout windows on an exact lookup.
+            with ThreadPoolExecutor(max_workers=len(self.providers)) as pool:
                 return list(pool.map(run,self.providers))
         finally: self.slots.release()
     def capabilities(self):
@@ -218,6 +221,11 @@ def configured_bridge():
         if not isinstance(rows,list) or not 1<=len(rows)<=6: raise ValueError('Expected 1–6 providers')
         providers=[]
         for row in rows:
+            adapter=row.get('adapter','torznab')
+            if adapter=='archive':
+                providers.append((row['id'],ArchiveProvider(row['collections'],urllib.request.build_opener(NoRedirect()))))
+                continue
+            if adapter!='torznab': raise ValueError('Unknown provider adapter')
             names=row.get('nameSearch') is True
             providers.append((row['id'],Bridge(row['url'],os.environ[row['keyEnv']],load_manifest(row.get('manifest')),open_discovery=row.get('openDiscovery') is True,timeout=2 if names else 3,name_search=names)))
         return MultiBridge(providers)
@@ -240,13 +248,27 @@ def health_report(bridge):
         rows.append({'id':p['id'],'status':'unavailable' if p['status']!='ok' else 'ready' if movie or tv else 'unsupported','movie':movie,'episode':tv})
     return {'version':1,'entries':[],'diagnostics':rows}
 
-def make_handler(bridge,origin):
+def make_handler(bridge,origin,registry=None):
     u=urllib.parse.urlsplit(origin)
     if u.scheme!='https' or not u.hostname or u.path or u.query or u.fragment or u.username or u.password: raise ValueError('Exact HTTPS origin required')
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
+        def json_response(self,data,cache='no-store'):
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Cache-Control',cache)
+            self.send_header('Access-Control-Allow-Origin',origin)
+            self.send_header('Vary','Origin')
+            self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('Content-Length',str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         def do_GET(self):
             if self.headers.get('Origin') not in (None,origin): self.send_error(403); return
+            if registry is not None and self.path=='/readyz':
+                self.json_response(b'{"ready":true}'); return
+            if registry is not None and self.path=='/registry.json':
+                self.json_response(registry,'private, max-age=60'); return
             health=self.path=='/torznab/v1/health.json'
             if not health:
                 try:
@@ -269,8 +291,21 @@ def make_handler(bridge,origin):
                 data=json.dumps(result,ensure_ascii=False).encode()
                 if len(data)>MAX: raise ValueError('Oversized output')
             except Exception: self.send_error(502,'Provider unavailable'); return
-            self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Cache-Control','no-store'); self.send_header('Access-Control-Allow-Origin',origin); self.send_header('Vary','Origin'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
+            self.json_response(data)
     return Handler
+
+def release_envelope(path):
+    with open(path,'rb') as file:
+        data=file.read(512*1024+1)
+    if len(data)>512*1024: raise ValueError('Oversized signed registry')
+    obj=json.loads(data)
+    if (not isinstance(obj,dict) or obj.get('alg')!='ES256' or
+        set(obj)!={'alg','keyId','payload','signature'} or
+        not isinstance(obj.get('keyId'),str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,31}',obj['keyId']) or
+        not isinstance(obj.get('payload'),str) or not re.fullmatch(r'[A-Za-z0-9_-]+',obj['payload']) or
+        not isinstance(obj.get('signature'),str) or not re.fullmatch(r'[A-Za-z0-9_-]{86}',obj['signature'])):
+        raise ValueError('Expected a signed release envelope')
+    return data
 
 def serve():
     bridge=configured_bridge()
@@ -278,5 +313,14 @@ def serve():
         try: print(json.dumps(bridge.capabilities(),indent=2))
         except Exception: sys.exit('Provider capabilities unavailable (check endpoint and credentials)')
         return
-    ThreadingHTTPServer(('127.0.0.1',8767),make_handler(bridge,os.environ['WATCHLIST_APP_ORIGIN'])).serve_forever()
+    if sys.argv[1:]==['--managed']:
+        # A managed HTTPS edge must own admission control for this private container port.
+        registry=release_envelope(os.environ['WATCHLIST_TORZNAB_SIGNED_REGISTRY'])
+        address=('0.0.0.0',8080)
+    elif not sys.argv[1:]:
+        registry=None
+        address=('127.0.0.1',8767)
+    else:
+        sys.exit('Use --check, --managed, or no arguments')
+    ThreadingHTTPServer(address,make_handler(bridge,os.environ['WATCHLIST_APP_ORIGIN'],registry)).serve_forever()
 if __name__=='__main__': serve()

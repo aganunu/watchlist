@@ -1,0 +1,11 @@
+{
+  "providers": [
+    {
+      "id": "licensed-index",
+      "url": "https://index.example.org/api",
+      "keyEnv": "WATCHLIST_LICENSED_INDEX_KEY",
+      "openDiscovery": true,
+      "nameSearch": true
+    }
+  ]
+}

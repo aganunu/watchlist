@@ -1,0 +1,9 @@
+{
+  "providers": [
+    {
+      "id": "internet-archive-prelinger",
+      "adapter": "archive",
+      "collections": ["prelinger"]
+    }
+  ]
+}
