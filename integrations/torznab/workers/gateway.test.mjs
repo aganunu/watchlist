@@ -237,3 +237,14 @@ test('offline identity map skips third-party lookup but still checks live torren
   assert.deepEqual(await series.lookup({kind:'episode',mediaType:'tv',tmdbId:123,seasonNumber:1,episodeNumber:1},null,get),[]);
   assert.equal(n,2);
 });
+
+test('HTTPS fallback requires an exact IA host, item directory, license and verified video',async()=>{
+  const [movie]=nativeProviders({films:{42:['OpenFilm']}});
+  const lookup=async diff=>(await movie.lookup({kind:'movie',mediaType:'movie',tmdbId:42},null,async()=>Response.json({
+    metadata:{title:'Open Film',identifier:'OpenFilm',mediatype:'movies',collection:'silent_films',licenseurl:'http://creativecommons.org/licenses/publicdomain/'},
+    files:[{name:'Open Film.mp4',source:'derivative'},{name:'OpenFilm_archive.torrent',source:'metadata',format:'Archive BitTorrent',btih:hash}],
+    d1:'dn601201.us.archive.org',dir:'/0/items/OpenFilm',...diff})))[0];
+  assert.equal((await lookup({})).archiveMirror,'https://dn601201.us.archive.org/0/items/OpenFilm/Open%20Film.mp4');
+  for(const diff of [{is_dark:true},{d1:'dn601201.us.archive.org.example.org'},{dir:'/0/items/Other'},{dir:'/0/items/../OpenFilm'}])
+    assert.equal((await lookup(diff)).archiveMirror,undefined);
+});

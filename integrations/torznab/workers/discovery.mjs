@@ -71,15 +71,28 @@ async function archiveItems(provider,target,get,links) {
   const candidates=multiple?[...items].filter(id=>title&&slug(title)&&/^(18|19|20|21)\d{2}$/.test(year)
     &&!/(trailer|preview|sample|extract|clip|part\d)/i.test(id)).sort((a,b)=>Number(slug(b).includes(slug(title)))-Number(slug(a).includes(slug(title)))).slice(0,3):[...items];
   const releases=await Promise.allSettled(candidates.map(async id=>{
-    const {metadata:m,files}=await get(ARCHIVE+id);
+    const doc=await get(ARCHIVE+id),{metadata:m,files}=doc;
     if(multiple&&(typeof m?.title!=='string'||m.title.trim().toLowerCase()!==title||
         String(m.year||m.date||'').slice(0,4)!==year))return [];
     const rows=archiveRelease(id,m,files,provider,target);
+    for(const row of rows)attachMirror(row,doc,id);
     if(multiple)for(const row of rows)row.title=(row.title+' · '+id).slice(0,160);
     return rows;
   }));
   if(releases.length&&releases.every(r=>r.status==='rejected'))throw Error('Archive unavailable');
   return releases.flatMap(r=>r.status==='fulfilled'?r.value:[]);
+}
+
+// Only a directly verified public item may supply an alternative. Never follow
+// arbitrary links from a tracker, imported catalogue or item description.
+function attachMirror(row,doc,id){
+  if(!['Public Domain','CC0 1.0'].includes(row.rights)||doc.is_dark||doc.metadata['access-restricted-item']||
+     !ID.test(id)||typeof doc.d1!=='string'||!/^(dn|ia)\d{5,9}\.(us|ca)\.archive\.org$/.test(doc.d1)||
+     typeof doc.dir!=='string'||!/^\/\d{1,3}\/items\//.test(doc.dir)||doc.dir.split('/').length!==4||doc.dir.split('/')[3]!==id)return;
+  const files=row.verifiedFiles?.filter(name=>/^[a-z0-9][a-z0-9 _.,()'-]{1,230}\.mp4$/i.test(name));
+  if(!files?.length)return;
+  const file=files.find(v=>/_512kb\.mp4$/i.test(v))||files[0];
+  row.archiveMirror='https://'+doc.d1+doc.dir+'/'+encodeURIComponent(file);
 }
 
 function archiveRelease(id,m,files,provider,target,verified=null) {
@@ -167,14 +180,18 @@ async function classicRelease(provider,target,get,show,ep){
   const list=await get('https://archive.org/advancedsearch.php',{q:'collection:classic_tv AND title:"'+series+'" AND title:"'+episode+'"','fl[]':'identifier,title,date',rows:25,output:'json'});
   const hits=list.response.docs.filter(x=>ID.test(x.identifier)&&(exact({...x,date:null})||exact(x))).slice(0,3);
   const responses=await Promise.allSettled(hits.map(async ({identifier:id})=>{
-    const {metadata:m,files}=await get(ARCHIVE+id);
+    const doc=await get(ARCHIVE+id),{metadata:m,files}=doc;
     if(!m||!exact(m)||!Array.isArray(files))return [];
     const episodeFiles=files.filter(f=>f&&typeof f.name==='string'&&f.name.length<=240&&FILE.test(f.name)&&!/[\\/\x00-\x1f]/.test(f.name)&&
       ['original','derivative'].includes(f.source)&&![true,'true'].includes(f.private)&&!/\b(sample|trailer|preview)\b/.test(clean(f.name))&&
       (' '+clean(f.name)+' ').includes(' '+episode+' ')&&!/(?:s\d+e\d+|ep\s*\d+)\s*[-+–]\s*e?\d+/i.test(f.name)&&
       !Array.from(clean(f.name).matchAll(/\bep(?:isode)? *(\d+)\b/g)).some(x=>Number(x[1])!==e)&&!Array.from(f.name.matchAll(/s(\d+)e(\d+)/gi)).some(x=>Number(x[1])!==s||Number(x[2])!==e));
     if(!episodeFiles.length)return [];
-    return archiveRelease(id,m,files,provider,target,episodeFiles).map(row=>({...row,verifiedFiles:episodeFiles.map(f=>f.name).slice(0,20)}));
+    return archiveRelease(id,m,files,provider,target,episodeFiles).map(row=>{
+      row.verifiedFiles=episodeFiles.map(f=>f.name).slice(0,20);
+      attachMirror(row,doc,id);
+      return row;
+    });
   }));
   if(responses.length&&responses.every(r=>r.status==='rejected'))throw Error('Episode metadata unavailable');
   return responses.flatMap(r=>r.status==='fulfilled'?r.value:[]);
