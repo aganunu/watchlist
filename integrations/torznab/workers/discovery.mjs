@@ -48,6 +48,8 @@ async function archiveLookup(provider,target,fetcher,signal) {
   if (target.kind !== 'movie') return [];
   const tmdb = String(target.tmdbId);
   const get=api(fetcher,signal);
+  const linked=provider.index?.films?.[tmdb];
+  if(linked?.length)return archiveItems(provider,target,get,linked);
   const search = await get(WIKIDATA,{format:'json',action:'query',list:'search',srnamespace:'0',srlimit:'4',srsearch:'haswbstatement:P4947='+tmdb});
   if(!search.query?.search)throw Error('Missing Wikidata search');
   const ids = search.query.search.slice(0,4).map(row=>row.title).filter(id=>/^Q[1-9]\d{0,15}$/.test(id));
@@ -115,6 +117,11 @@ function api(fetcher,signal) {
 }
 async function classicTV(provider,target,fetcher,signal) {
   const get=api(fetcher,signal);
+  const show=provider.index?.series?.[target.tmdbId];
+  const entry=show?.episodes[target.seasonNumber+'x'+target.episodeNumber];
+  if(entry&&(!provider.airDate||entry[1]===provider.airDate)){
+    return classicRelease(provider,target,get,show,{season:target.seasonNumber,number:target.episodeNumber,name:entry[0],airdate:entry[1]});
+  }
   const cached=provider.series.get(target.tmdbId);
   if(cached?.until>Date.now())return classicItems(provider,target,get,cached.name,cached.imdb);
   const tv=String(target.tmdbId);
@@ -137,30 +144,35 @@ async function classicItems(provider,target,get,name,imdb){
   const shows=(await get(maze+'/search/shows',{q:name})).map(x=>x.show).filter(x=>x?.externals?.imdb===imdb[0]&&Number.isSafeInteger(x.id));
   if(shows.length!==1)return [];
   const show=shows[0];
+  const ep=await get(maze+'/shows/'+show.id+'/episodebynumber',{season:s,number:e});
+  return classicRelease(provider,target,get,show,ep);
+}
+async function classicRelease(provider,target,get,show,ep){
+  const s=target.seasonNumber,e=target.episodeNumber;
   const clean=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
   const series=clean(show.name).replace(/^the /,'');
   if(series.length<3||!/[a-z]/.test(series))return [];
-  const ep=await get(maze+'/shows/'+show.id+'/episodebynumber',{season:s,number:e});
   if(ep.season!==s||ep.number!==e||!ep.name||!ep.airdate||provider.airDate&&ep.airdate!==provider.airDate)return [];
   const episode=clean(ep.name);
   if(!episode||/^(episode|part) \d+$/.test(episode))return [];
   function exact(m){
     const title=clean(m.title).replace(/^the /,'');
     if(!title.startsWith(series+' '))return false;
-    const tail=title.slice(series.length+1);
+    const tail=title.slice(series.length+1).replace(/^hq | hq$/g,'');
     const code=tail.match(/^(?:s0*(\d+) *e|ep(?:isode)? *)0*(\d+) (.+)$/);
     if(code)return Number(code[1]||1)===s&&Number(code[2])===e&&code[3]===episode&&
-      (!m.date||String(m.date).slice(0,10)===ep.airdate||String(m.date).slice(0,10)===ep.airdate.slice(0,4)+'-01-01');
+      (!m.date||String(m.date).slice(0,10)===ep.airdate||String(m.date).slice(0,10)===ep.airdate.slice(0,4)+'-01-01'||(Number(String(m.date).slice(0,4))>=2000&&Number(ep.airdate.slice(0,4))<1970&&typeof m.publicdate==='string'&&m.publicdate.slice(0,7)===String(m.date).slice(0,7)));
     return tail===episode&&String(m.date||'').slice(0,10)===ep.airdate;
   }
   const list=await get('https://archive.org/advancedsearch.php',{q:'collection:classic_tv AND title:"'+series+'" AND title:"'+episode+'"','fl[]':'identifier,title,date',rows:25,output:'json'});
-  const hits=list.response.docs.filter(x=>ID.test(x.identifier)&&exact(x)).slice(0,3);
+  const hits=list.response.docs.filter(x=>ID.test(x.identifier)&&(exact({...x,date:null})||exact(x))).slice(0,3);
   const responses=await Promise.allSettled(hits.map(async ({identifier:id})=>{
     const {metadata:m,files}=await get(ARCHIVE+id);
     if(!m||!exact(m)||!Array.isArray(files))return [];
     const episodeFiles=files.filter(f=>f&&typeof f.name==='string'&&f.name.length<=240&&FILE.test(f.name)&&!/[\\/\x00-\x1f]/.test(f.name)&&
       ['original','derivative'].includes(f.source)&&![true,'true'].includes(f.private)&&!/\b(sample|trailer|preview)\b/.test(clean(f.name))&&
-      clean(f.name).includes(episode)&&!Array.from(f.name.matchAll(/s(\d+)e(\d+)/gi)).some(x=>Number(x[1])!==s||Number(x[2])!==e));
+      (' '+clean(f.name)+' ').includes(' '+episode+' ')&&!/(?:s\d+e\d+|ep\s*\d+)\s*[-+–]\s*e?\d+/i.test(f.name)&&
+      !Array.from(clean(f.name).matchAll(/\bep(?:isode)? *(\d+)\b/g)).some(x=>Number(x[1])!==e)&&!Array.from(f.name.matchAll(/s(\d+)e(\d+)/gi)).some(x=>Number(x[1])!==s||Number(x[2])!==e));
     if(!episodeFiles.length)return [];
     return archiveRelease(id,m,files,provider,target,episodeFiles).map(row=>({...row,verifiedFiles:episodeFiles.map(f=>f.name).slice(0,20)}));
   }));
@@ -171,7 +183,7 @@ async function classicItems(provider,target,get,name,imdb){
 // APK adapters are compiled in. No executable code, credentials or URLs from a catalogue.
 function discoverySpecs(){return [{id:'archive-direct',name:'Internet Archive',adapter:'archive',collections:['prelinger','feature_films','silent_films','Film_Noir','animationandcartoons','classic_cartoons','short_films','educationalfilms']},
     {id:'classic-direct',name:'Classic TV · TVmaze',adapter:'classic',episodes:true,collections:['classic_tv']}];}
-function nativeProviders() {
+function nativeProviders(index=null) {
   const cooldown=new Map(),series=new Map();
   const adapters = new Map([['archive',archiveLookup],['classic',classicTV]]);
   const specs=discoverySpecs();
@@ -198,7 +210,7 @@ function nativeProviders() {
           return response;
         });
       };
-      return adapters.get(spec.adapter)({...spec,series,airDate:target.episodeAirDate,originalTitle:target.originalTitle||target.title,year:target.year},safe,request,signal);
+      return adapters.get(spec.adapter)({...spec,series,index,airDate:target.episodeAirDate,originalTitle:target.originalTitle||target.title,year:target.year},safe,request,signal);
     }
   })));
 }

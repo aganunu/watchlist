@@ -221,3 +221,19 @@ test('Classic TV requires series crosswalk, episode and authorized matching file
   name='The Wind.mp4';licenseurl='';assert.deepEqual(await lookup(),[]);
   imdb='tt9999999';licenseurl='http://creativecommons.org/licenses/publicdomain/';assert.deepEqual(await lookup(),[]);
 });
+
+test('offline identity map skips third-party lookup but still checks live torrent metadata',async()=>{
+  const [movie,series]=nativeProviders({films:{42:['OpenFilm']},series:{123:{name:'Example',episodes:{'1x1':['Pilot','1951-01-02']}}}});
+  let n=0;
+  const get=async href=>{
+    const url=new URL(href);
+    assert.equal(url.hostname,'archive.org');n++;
+    if(url.pathname==='/advancedsearch.php')return Response.json({response:{docs:[]}});
+    return Response.json({metadata:{title:'Open Film',identifier:'OpenFilm',mediatype:'movies',collection:'silent_films',licenseurl:'http://creativecommons.org/licenses/publicdomain/'},
+      files:[{name:'Open Film_512kb.mp4',source:'derivative'},{name:'OpenFilm_archive.torrent',source:'metadata',format:'Archive BitTorrent',btih:hash}]});
+  };
+  const rows=await movie.lookup({kind:'movie',mediaType:'movie',tmdbId:42},null,get);
+  assert.deepEqual(rows[0].verifiedFiles,['Open Film_512kb.mp4']);
+  assert.deepEqual(await series.lookup({kind:'episode',mediaType:'tv',tmdbId:123,seasonNumber:1,episodeNumber:1},null,get),[]);
+  assert.equal(n,2);
+});
