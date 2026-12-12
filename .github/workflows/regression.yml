@@ -84,6 +84,15 @@ jobs:
           fi
           curl --fail --silent "http://$address/registry.json" | cmp - "$config/registry.json"
 
+      - name: Test and dry-run the Cloudflare Workers gateway
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+          WRANGLER_HIDE_BANNER: 'true'
+        run: |
+          npm ci --prefix integrations/torznab/workers --ignore-scripts --no-audit --no-fund
+          npm --prefix integrations/torznab/workers test
+          npm --prefix integrations/torznab/workers run build:check
+
       - name: Static, server and browser regression tests
         run: npm test
 

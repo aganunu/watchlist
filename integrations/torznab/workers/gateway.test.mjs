@@ -14,7 +14,7 @@ function archiveFetch({collection='prelinger',license='http://creativecommons.or
   const calls=[];
   const fetcher=async (url,options)=>{
     calls.push(url.href);
-    assert.equal(options.redirect,'error');
+    assert.equal(options.redirect,'manual');
     assert.ok(options.signal);
     if(url.hostname==='www.wikidata.org'){
       if(url.searchParams.get('action')==='query'){
@@ -97,7 +97,7 @@ const authorized={infohash:hash,tmdbid:'42',mediatype:'tv',season:'2',ep:'3',lic
 test('Torznab supports exact episode plus title fallback, with no upstream link or secret in payload',async()=>{
   const queries=[];
   const response=await handle(req(episode+'?originalTitle=Real+title'),torznabEnv,async (url,options)=>{
-    assert.equal(options.redirect,'error');
+    assert.equal(options.redirect,'manual');
     assert.equal(url.searchParams.get('apikey'),'fixture-secret');
     assert.equal(url.searchParams.get('season'),'2');
     assert.equal(url.searchParams.get('ep'),'3');
@@ -138,4 +138,17 @@ test('configured verified files remain compatible without enabling open discover
   const [row]=(await response.json()).entries;
   assert.deepEqual(row,{target,hash,fileId:2,fileName:'Licensed.mp4',title:'Licensed.mp4',rights:'Authorized',length:2000,
     seeds:1,providers:['authorized']});
+});
+
+test('upstream redirects are errors and never forward query credentials',async()=>{
+  let requests=0;
+  const response=await handle(req(episode),torznabEnv,async (url,options)=>{
+    requests++;
+    assert.equal(url.origin,'https://index.example.org');
+    assert.equal(options.redirect,'manual');
+    return Response.redirect('https://unapproved.example.org/',302);
+  });
+  assert.equal(response.status,502);
+  assert.equal(requests,1);
+  assert.doesNotMatch(await response.text(),/unapproved|fixture-secret/);
 });

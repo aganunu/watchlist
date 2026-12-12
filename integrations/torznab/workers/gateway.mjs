@@ -71,7 +71,8 @@ async function body(response, limit) {
 
 async function upstream(fetcher, url, format, limit, signal) {
   return body(await fetcher(url,{
-    redirect:'error', signal,
+    // Workerd supports manual redirects. A 3xx is rejected by body() before it can be followed.
+    redirect:'manual', signal,
     headers:{Accept:format,'User-Agent':'Watchlist/150 (open film catalogue lookup)'},
   }),limit);
 }
