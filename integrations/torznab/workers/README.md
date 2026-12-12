@@ -1,6 +1,6 @@
 # Watchlist gateway на Workers Free
 
-[Workers Free](https://www.cloudflare.com/products/workers/) доступен без платёжной карты. Cloudflare выдаёт HTTPS-адрес <code>watchlist-torznab-staging.&lt;subdomain&gt;.workers.dev</code> без покупки домена. На Free действуют [100 000 запросов в сутки, 10 мс CPU и 50 исходящих запросов на вызов](https://developers.cloudflare.com/workers/platform/limits/). Ожидание сети не входит в CPU time. Сервис не требует фонового процесса или отдельного ПК. Не включайте Workers Paid, Workers for Platforms, платные базы или зоны. Конфигурация использует только Workers и Static Assets.
+[Workers Free](https://www.cloudflare.com/products/workers/) доступен без платёжной карты. Cloudflare выдаёт HTTPS-адрес <code>watchlist-torznab.&lt;subdomain&gt;.workers.dev</code> без покупки домена. На Free действуют [100 000 запросов в сутки, 10 мс CPU и 50 исходящих запросов на вызов](https://developers.cloudflare.com/workers/platform/limits/). Ожидание сети не входит в CPU time. Сервис не требует фонового процесса или отдельного ПК. Не включайте Workers Paid, Workers for Platforms, платные базы или зоны. Конфигурация использует только Workers и Static Assets.
 
 ## Запуск
 
