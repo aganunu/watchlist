@@ -7834,7 +7834,7 @@ function b110TorrentEndpoint(url,target){
 }
 function b110HealthEndpoint(url){const u=new URL(B25Catalog.endpoint(url));if(!u.pathname.endsWith('/torznab/v1/catalog.json'))throw Error('Проверка подключения доступна для Torznab-адаптера.');u.pathname=u.pathname.replace(/catalog\.json$/,'health.json');return u.href;}
 async function b109TorrentCatalogue(url,{signal,fresh=false,target,direct=null,scope='',hints=false,valid=()=>url===b80CatalogSetting()}={}){
-  const owner=b25Owner(),endpoint=direct?direct.endpoint+'/'+B25Catalog.identity(target):b110TorrentEndpoint(url,target),key=JSON.stringify([owner,endpoint,scope,hints?[target.title,target.originalTitle,target.year,target.episodeTitle]:null]),cached=b109TorrentCache.get(key);
+  const owner=b25Owner(),endpoint=direct?direct.endpoint+'/'+B25Catalog.identity(target):b110TorrentEndpoint(url,target),key=JSON.stringify([owner,endpoint,scope,(hints||direct)?[target.title,target.originalTitle,target.year,target.episodeTitle]:null]),cached=b109TorrentCache.get(key);
   if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
   if(!fresh&&cached?.until>Date.now())return cached.rows;
   if(fresh)b109TorrentCache.delete(key);

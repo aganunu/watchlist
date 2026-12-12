@@ -59,9 +59,27 @@ async function archiveLookup(provider,target,fetcher,signal) {
   const exact = Object.entries(found.entities).filter(([id,row])=>ids.includes(id)&&row.id===id&&statements(row,'P4947').includes(tmdb));
   if (exact.length !== 1) return [];
   const items = new Set(statements(exact[0][1],'P724').filter(id=>ID.test(id)));
-  if (items.size !== 1) return [];
-  const [id] = items;
-  const {metadata:m,files} = await get(ARCHIVE+id);
+  const multiple=items.size>1;
+  const title=String(provider.originalTitle||'').trim().toLowerCase();
+  const year=String(provider.year||'');
+  // Different editions on the same entity require an independent title/year check.
+  // Never send the device's title or year to either service.
+  const slug=value=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
+  const candidates=multiple?[...items].filter(id=>title&&slug(title)&&/^(18|19|20|21)\d{2}$/.test(year)
+    &&[slug(title)+year,slug(title)].includes(slug(id))).slice(0,3):[...items];
+  const releases=await Promise.allSettled(candidates.map(async id=>{
+    const {metadata:m,files}=await get(ARCHIVE+id);
+    if(multiple&&(typeof m?.title!=='string'||m.title.trim().toLowerCase()!==title||
+        String(m.year||m.date||'').slice(0,4)!==year))return [];
+    const rows=archiveRelease(id,m,files,provider,target);
+    if(multiple)for(const row of rows)row.title=(row.title+' · '+id).slice(0,160);
+    return rows;
+  }));
+  if(signal?.aborted||releases.length&&releases.every(r=>r.status==='rejected'))throw Error('Archive unavailable');
+  return releases.flatMap(r=>r.status==='fulfilled'?r.value:[]);
+}
+
+function archiveRelease(id,m,files,provider,target) {
   const rights = archiveRights(m?.licenseurl);
   const collections = typeof m?.collection === 'string' ? [m.collection] : m?.collection;
   if (/\bpart\s+(?:[ivxl]+|\d+)\b/i.test(m?.title)||m?.identifier !== id || m.mediatype !== 'movies' || !rights || typeof m.title !== 'string' || !m.title.trim()
@@ -81,6 +99,7 @@ async function archiveLookup(provider,target,fetcher,signal) {
 
 // APK adapters are compiled in. No executable code, credentials or URLs from a catalogue.
 function nativeProviders() {
+  const cooldown=new Map();
   const adapters = new Map([['archive',archiveLookup]]);
   const specs = [{id:'archive-direct',name:'Internet Archive',adapter:'archive',collections:['prelinger','feature_films']}];
   return Object.freeze(specs.map(spec=>Object.freeze({
@@ -92,10 +111,17 @@ function nativeProviders() {
         const url=new URL(endpoint);
         if(url.origin==='https://www.wikidata.org'&&url.pathname==='/w/api.php')url.searchParams.set('origin','*');
         else if(url.origin!=='https://archive.org'||!url.pathname.startsWith('/metadata/'))throw Error('Unknown origin');
+        if(cooldown.get(url.origin)>Date.now())throw Error('Rate limited');
         return fetcher(url.href,{signal:options.signal,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',
-          headers:{Accept:'application/json'}});
+          headers:{Accept:'application/json'}}).then(response=>{
+          if(response.status===429){
+            const delay=Number(response.headers.get('Retry-After'))||60;
+            cooldown.set(url.origin,Date.now()+Math.max(1,Math.min(3600,delay))*1000);
+          }
+          return response;
+        });
       };
-      return adapters.get(spec.adapter)(spec,safe,request,signal);
+      return adapters.get(spec.adapter)({...spec,originalTitle:target.originalTitle||target.title,year:target.year},safe,request,signal);
     }
   })));
 }

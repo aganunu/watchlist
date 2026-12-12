@@ -168,3 +168,31 @@ test('APK adapter enforces exact identity, rights, collections and credential-fr
   }
   assert.deepEqual(await direct.lookup({...target,kind:'episode'},null,deny),[]);
 });
+
+test('multiple editions require linked archive id, original title and year without transmitting hints',async()=>{
+  const [direct]=nativeProviders(),target={kind:'movie',mediaType:'movie',tmdbId:42,originalTitle:'Open Film',year:1954};
+  let requests=0;
+  const fetcher=async href=>{
+    const url=new URL(href);
+    if(url.hostname==='www.wikidata.org'){
+      assert.ok(!href.includes('Open'));
+      if(url.searchParams.get('action')==='query')return Response.json({query:{search:[{title:'Q42'}]}});
+      return Response.json({entities:{Q42:{id:'Q42',claims:{P4947:[claim('42')],P724:['Open_Film','Open_Film_1954','Open_Film_trailer'].map(claim)}}}});
+    }
+    const id=url.pathname.split('/').pop();requests++;
+    assert.ok(!id.includes('trailer'));
+    return Response.json({metadata:{identifier:id,title:'Open Film',year:id.endsWith('1954')?'1954':'2001',mediatype:'movies',collection:'feature_films',licenseurl:'http://creativecommons.org/publicdomain/mark/1.0/'},
+      files:[{source:'metadata',format:'Archive BitTorrent',name:id+'_archive.torrent',btih:hash},{source:'original',name:id+'.mp4'}]});
+  };
+  const rows=await direct.lookup(target,null,fetcher);
+  assert.equal(rows.length,1);assert.equal(requests,2);assert.match(rows[0].title,/Open_Film_1954/);
+  assert.deepEqual(await direct.lookup({...target,year:''},null,fetcher),[]);
+  assert.equal(requests,2);
+});
+test('native adapter honours server backoff across searches',async()=>{
+  const [direct]=nativeProviders();let n=0;
+  const lookup=()=>direct.lookup({kind:'movie',mediaType:'movie',tmdbId:42},null,async()=>{
+    n++;return new Response('',{status:429,headers:{'Retry-After':'60'}});
+  });
+  await assert.rejects(lookup);await assert.rejects(lookup);assert.equal(n,1);
+});
