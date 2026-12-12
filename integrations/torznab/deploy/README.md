@@ -13,7 +13,7 @@ Jackett и Prowlarr полезны как адаптеры уже выбранн
 | [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) | ВМ с постоянным процессом в пределах квоты. Oracle может изъять простаивающую ВМ. DNS, TLS и обслуживание остаются у оператора. |
 | [Hetzner CX23](https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/#cloud-servers) | В Германии и Финляндии 5,49 EUR/месяц без НДС и дополнительных услуг. Одна Linux ВМ, 443 только для разрешённых клиентов. Нужен DNS-адрес и общедоверенный сертификат. |
 
-Первый выбор для стенда — Northflank Sandbox. Зарегистрируйтесь через [Start free](https://app.northflank.com/) и выберите Developer Sandbox. Платный план для теста не нужен. Зарегистрированный аккаунт, доступ к выбранному проекту и разрешённые внешние IP устройств необходимы для развёртывания. Исходники и готовый Dockerfile уже находятся на отдельной ветке. Оплата, DNS и production-ресурсы не требуются для запуска Sandbox.
+Если требуется размещение без карты и покупки домена, используйте [Cloudflare Workers Free](../workers/README.md). Параметры Northflank ниже оставлены для владельцев действующего аккаунта. Зарегистрируйтесь через [Start free](https://app.northflank.com/) и выберите Developer Sandbox. Платный план для теста не нужен. Зарегистрированный аккаунт, доступ к выбранному проекту и разрешённые внешние IP устройств необходимы для развёртывания. Исходники и готовый Dockerfile уже находятся на отдельной ветке. Оплата, DNS и production-ресурсы не требуются для запуска Sandbox.
 
 ## Northflank Developer Sandbox
 

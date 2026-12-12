@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
+import {handle} from './gateway.mjs';
+
+const origin='https://aganunu.github.io', ip='203.0.113.8', hash='a'.repeat(40);
+const env={APP_ORIGIN:origin,ALLOWED_CLIENT_IPS:ip,PROVIDERS:[{adapter:'archive',id:'prelinger',collections:['prelinger']}]};
+const root='https://gateway.example.org', movie='/torznab/v1/movie/52230.json';
+const req=(path,headers={},method='GET')=>new Request(root+path,{method,headers:{Origin:origin,'CF-Connecting-IP':ip,...headers}});
+const deny=()=>assert.fail('Denied request must not reach an upstream');
+const claim=value=>({mainsnak:{datavalue:{value}}});
+
+function archiveFetch({collection='prelinger',license='http://creativecommons.org/licenses/publicdomain/',ids=['DuckandC1951'],video='DuckandC1951.ia.mp4'}={}) {
+  const calls=[];
+  const fetcher=async (url,options)=>{
+    calls.push(url.href);
+    assert.equal(options.redirect,'error');
+    assert.ok(options.signal);
+    if(url.hostname==='www.wikidata.org'){
+      if(url.searchParams.get('action')==='query'){
+        assert.equal(url.searchParams.get('srsearch'),'haswbstatement:P4947=52230');
+        return Response.json({query:{search:[{title:'Q42'}]}});
+      }
+      return Response.json({entities:{Q42:{id:'Q42',claims:{P4947:[claim('52230')],P724:ids.map(claim)}}}});
+    }
+    assert.equal(url.href,'https://archive.org/metadata/DuckandC1951');
+    return Response.json({metadata:{identifier:'DuckandC1951',title:'Duck and Cover',mediatype:'movies',collection,licenseurl:license},
+      files:[{source:'metadata',format:'Archive BitTorrent',name:'DuckandC1951_archive.torrent',btih:hash},
+        {source:'derivative',name:video}]});
+  };
+  return {calls,fetcher};
+}
+
+test('ACL defaults closed, precedes both asset and upstream routes and ignores forwarded IPs',async()=>{
+  for (const path of [movie,'/registry.json','/readyz']) {
+    assert.equal((await handle(req(path),{...env,ALLOWED_CLIENT_IPS:''},deny)).status,403);
+    assert.equal((await handle(req(path,{'CF-Connecting-IP':'203.0.113.9','X-Forwarded-For':ip}),env,deny)).status,403);
+    assert.equal((await handle(req(path,{Origin:'https://foreign.example'}),env,deny)).status,403);
+  }
+  assert.equal((await handle(req(movie,{},'POST'),env,deny)).status,405);
+  const config=JSON.parse(readFileSync(new URL('./wrangler.jsonc',import.meta.url)));
+  assert.equal(config.assets.run_worker_first,true);
+  assert.equal(config.preview_urls,false);
+  assert.equal(config.vars.ALLOWED_CLIENT_IPS,undefined);
+});
+
+test('API uses exact bounded paths and query allowlist',async()=>{
+  for(const path of ['/registry-v1.json','/providers.json','/torznab/v1/catalog.json',
+    '/torznab/v1/movie/0.json','/torznab/v1/tv/5/1/0.json',
+    movie+'?url=https://another.example',movie+'?title=a&title=b',movie+'?year=23',movie+'?title=%00','/registry.json?version=1']){
+    assert.equal((await handle(req(path),env,deny)).status,404,path);
+  }
+  const health=await handle(req('/torznab/v1/health.json'),env,deny);
+  assert.deepEqual((await health.json()).diagnostics,[{id:'prelinger',status:'ready',movie:true,episode:false}]);
+});
+
+test('exact discovery finds Archive metadata via live route contract',async()=>{
+  const {calls,fetcher}=archiveFetch();
+  const response=await handle(req(movie),env,fetcher);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('access-control-allow-origin'),origin);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(calls.length,3);
+  assert.deepEqual((await response.json()).entries,[
+    {target:{kind:'movie',mediaType:'movie',tmdbId:52230},hash,title:'Duck and Cover',rights:'Public Domain',
+      metadataPending:true,publicTracker:'internet-archive',providers:['prelinger']}
+  ]);
+});
+
+test('Archive refuses unapproved collection, incomplete files, unrecognized licence or a conflicting item',async()=>{
+  for (const options of [{collection:'unapproved'},{video:'DuckandC1951_trailer.mp4'},{ids:['DuckandC1951','Another']},{license:'https://creativecommons.org/licenses/by-nc/3.0/'}]) {
+    const {fetcher}=archiveFetch(options);
+    assert.deepEqual((await (await handle(req(movie),env,fetcher)).json()).entries,[]);
+  }
+});
+
+test('serves the pre-signed envelope verbatim only at registry.json',async()=>{
+  const raw='{"alg":"ES256","keyId":"staging-01","payload":"AAAA","signature":"AAAA"}\n';
+  const envWithRegistry={...env,REGISTRY_ASSETS:{fetch:async request=>{
+    assert.equal(request.url,root+'/registry.json');
+    assert.equal(request.headers.get('Origin'),null);
+    return new Response(raw);
+  }}};
+  const response=await handle(req('/registry.json'),envWithRegistry,deny);
+  assert.equal(await response.text(),raw);
+  assert.equal(response.headers.get('cache-control'),'private, max-age=60');
+  assert.equal((await handle(req('/registry.json'),env,deny)).status,503);
+});
+
+const torznabEnv={...env,PROVIDERS:[{id:'authorized',adapter:'torznab',url:'https://index.example.org/api',keyEnv:'INDEX_KEY',openDiscovery:true,nameSearch:true}],INDEX_KEY:'fixture-secret'};
+const episode='/torznab/v1/tv/42/2/3.json';
+const attr=(key,value)=>'<t:attr name="'+key+'" value="'+value+'"/>';
+const xml=attributes=>'<rss xmlns:t="http://torznab.com/schemas/2015/feed"><channel><item><title>Licensed episode</title>'
+  +Object.entries(attributes).map(([k,v])=>attr(k,v)).join('')+'</item></channel></rss>';
+const authorized={infohash:hash,tmdbid:'42',mediatype:'tv',season:'2',ep:'3',license:'CC BY 4.0',seeders:'7',
+  resolution:'1080p',codec:'x265',hdr:'HDR10+',size:'4000000',magneturl:'magnet:?xt=urn:btih:'+hash+'&amp;tr=http://private.example'};
+test('Torznab supports exact episode plus title fallback, with no upstream link or secret in payload',async()=>{
+  const queries=[];
+  const response=await handle(req(episode+'?originalTitle=Real+title'),torznabEnv,async (url,options)=>{
+    assert.equal(options.redirect,'error');
+    assert.equal(url.searchParams.get('apikey'),'fixture-secret');
+    assert.equal(url.searchParams.get('season'),'2');
+    assert.equal(url.searchParams.get('ep'),'3');
+    queries.push(url.searchParams.get('q'));
+    return new Response(xml(url.searchParams.has('q')?authorized:{...authorized,ep:'4'}));
+  });
+  assert.equal(response.status,200);
+  assert.deepEqual(queries,[null,'Real title']);
+  const data=await response.text();
+  assert.doesNotMatch(data,/fixture-secret|magnet:|private\.example/);
+  const [row]=JSON.parse(data).entries;
+  assert.equal(row.hash,hash);
+  assert.equal(row.quality,1080);
+  assert.equal(row.codec,'HEVC');
+  assert.equal(row.hdr,'HDR10+');
+  assert.equal(row.releaseBytes,4000000);
+});
+
+test('preserves partial results and deduplicates with max seeds; invalid XML and oversized data fail closed',async()=>{
+  const upstreams=[...torznabEnv.PROVIDERS,...['second','bad'].map(id=>({...torznabEnv.PROVIDERS[0],id,url:'https://'+id+'.example.org/api'}))];
+  const response=await handle(req(episode),{...torznabEnv,PROVIDERS:upstreams},async url=>{
+    if(url.hostname.startsWith('bad.'))return new Response('<!DOCTYPE rss SYSTEM "https://evil.example/"><rss/>');
+    return new Response(xml({...authorized,seeders:url.hostname.startsWith('second.')?'9':'3'}));
+  });
+  const result=await response.json();
+  assert.equal(result.entries.length,1);
+  assert.equal(result.entries[0].seeds,9);
+  assert.deepEqual(result.entries[0].providers,['authorized','second']);
+  assert.equal(result.diagnostics[2].status,'unavailable');
+  assert.equal((await handle(req(episode),torznabEnv,async()=>new Response('x'.repeat(256*1024+1)))).status,502);
+});
+
+test('configured verified files remain compatible without enabling open discovery',async()=>{
+  const target={kind:'episode',mediaType:'tv',tmdbId:42,seasonNumber:2,episodeNumber:3};
+  const manifest=[{target,hash,fileId:2,fileName:'Licensed.mp4',rights:'Authorized',length:2000}];
+  const response=await handle(req(episode),{...torznabEnv,PROVIDERS:[{...torznabEnv.PROVIDERS[0],openDiscovery:false,manifest}]},
+    async()=>new Response(xml({infohash:hash,seeders:'1'})));
+  const [row]=(await response.json()).entries;
+  assert.deepEqual(row,{target,hash,fileId:2,fileName:'Licensed.mp4',title:'Licensed.mp4',rights:'Authorized',length:2000,
+    seeds:1,providers:['authorized']});
+});

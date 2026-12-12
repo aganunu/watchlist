@@ -1,0 +1,27 @@
+{
+  "name": "watchlist-torznab-staging",
+  "main": "gateway.mjs",
+  "compatibility_date": "2026-12-11",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "assets": {
+    "directory": "./registry",
+    "binding": "REGISTRY_ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "APP_ORIGIN": "https://aganunu.github.io",
+    "PROVIDERS": [
+      {
+        "id": "internet-archive-prelinger",
+        "adapter": "archive",
+        "collections": [
+          "prelinger"
+        ]
+      }
+    ]
+  }
+}
