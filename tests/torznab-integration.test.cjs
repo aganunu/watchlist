@@ -106,3 +106,16 @@ test('APK can discover without registry and while a remote gateway fails',async(
   sandbox.fetch=async()=>Response.json({version:1,entries:[pending]});
   a.equal((await search()).length,1);
 });
+
+test('torrent continuation accepts only an unambiguous sibling in an approved pack',()=>{
+  const helpers=html.slice(html.indexOf('function torrentFileMatchesEpisode'),html.indexOf('function openAdjacentEpisodeSource'));
+  const file={id:1,name:'Series.S01E01.mp4'},next={...tv,seasonNumber:1,episodeNumber:2};
+  const sibling={id:2,name:'Series.S01E02.mp4'},torrent={files:[file,sibling]};
+  const pick=vm.runInNewContext(helpers+'\nb151PackFile',{activePlaybackTarget:{...next,episodeNumber:1}});
+  a.equal(pick({file,torrent},next),sibling);
+  torrent.files.push({...sibling,id:3});a.equal(pick({file,torrent},next),null);
+  torrent.files.pop();
+  for(const name of ['Series.S01E02-03.mp4','Other.S01E02.mp4','Series.S01E02E03.mp4','Series.S01E02.sample.mp4']){
+    sibling.name=name;a.equal(pick({file,torrent},next),null);
+  }
+});
