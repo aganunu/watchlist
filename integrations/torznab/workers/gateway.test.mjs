@@ -196,3 +196,28 @@ test('native adapter honours server backoff across searches',async()=>{
   });
   await assert.rejects(lookup);await assert.rejects(lookup);assert.equal(n,1);
 });
+
+test('Classic TV requires series crosswalk, episode and authorized matching files',async()=>{
+  const direct=nativeProviders().find(x=>x.episodes);
+  const target={kind:'episode',mediaType:'tv',tmdbId:123,seasonNumber:1,episodeNumber:2,episodeAirDate:'1950-01-03'};
+  const title='The Test Show Ep02 The Wind',date=target.episodeAirDate;
+  let imdb='tt1234567',name='Test S01E02 The Wind.mp4',licenseurl='http://creativecommons.org/licenses/publicdomain/';
+  const mock=async (href,options)=>{
+    assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+    const url=new URL(href);
+    if(url.hostname==='www.wikidata.org')return Response.json(url.searchParams.get('action')==='query'?{query:{search:[{title:'Q7'}]}}:
+      {entities:{Q7:{id:'Q7',claims:{P4983:[claim('123')],P345:[claim('tt1234567')]},labels:{en:{value:'Test Show'}}}}});
+    if(url.pathname==='/search/shows')return Response.json([{show:{id:5,name:'Test Show',externals:{imdb}}}]);
+    if(url.pathname==='/shows/5/episodebynumber')return Response.json({season:1,number:2,airdate:date,name:'The Wind'});
+    if(url.pathname==='/advancedsearch.php')return Response.json({response:{docs:[{identifier:'Show02',title,date}]}});
+    assert.equal(url.pathname,'/metadata/Show02');
+    return Response.json({metadata:{identifier:'Show02',mediatype:'movies',title,date,licenseurl,collection:'classic_tv'},
+      files:[{name,source:'original'},{name:'sample The Wind.mp4',source:'original'},{name:'Show02_archive.torrent',source:'metadata',format:'Archive BitTorrent',btih:hash}]});
+  };
+  const lookup=(diff={})=>direct.lookup({...target,...diff},null,mock);
+  assert.deepEqual((await lookup())[0].verifiedFiles,[name]);
+  for(const diff of [{seasonNumber:2},{episodeNumber:1},{episodeAirDate:'1950-10-10'}])assert.deepEqual(await lookup(diff),[]);
+  name='S02E02 The Wind.mp4';assert.deepEqual(await lookup(),[]);
+  name='The Wind.mp4';licenseurl='';assert.deepEqual(await lookup(),[]);
+  imdb='tt9999999';licenseurl='http://creativecommons.org/licenses/publicdomain/';assert.deepEqual(await lookup(),[]);
+});

@@ -2737,7 +2737,7 @@ async function adjacentEpisodeTarget(target,direction){
     return (details.episodes||[]).filter(x=>Number.isSafeInteger(Number(x.episode_number))&&Number(x.episode_number)>0)
       .sort((a,b)=>direction*(a.episode_number-b.episode_number));
   };
-  const toTarget=(row,number)=>({...target,seasonNumber:number,episodeNumber:Number(row.episode_number),episodeTitle:typeof row.name==='string'?row.name.trim():''});
+  const toTarget=(row,number)=>({...target,seasonNumber:number,episodeNumber:Number(row.episode_number),episodeAirDate:row.air_date||'',episodeTitle:typeof row.name==='string'?row.name.trim():''});
   const sameSeason=(await seasonEpisodes(season)).find(x=>direction*(x.episode_number-episode)>0);
   if(sameSeason)return toTarget(sameSeason,season);
   const model=playerDetailModelForTarget(target);
@@ -2812,6 +2812,7 @@ async function offerPlayerCompletion(target,request){
   if($('#modalBg').classList.contains('hidden'))(primary||prompt.querySelector('button')).focus({preventScroll:true});
   b23ScheduleNext(prompt,next,attempt,request);
   b24ScheduleOnlineNext(prompt,next,attempt,request);
+  if(activePlaybackSourceRef?.kind==='torrserver')b151ScheduleTorrentNext(prompt,next,attempt,request);
 }
 function destroyNativeLocalFileSession(){
   const session=nativeLocalFileSession;if(!session||!session.active){nativeLocalFileSession=null;document.body.classList.remove('player-theater-active');return}clearTimeout(session.controlsTimer);session.active=false;session.listeners.splice(0).forEach(remove=>{try{remove()}catch(_){} });try{session.video.pause();session.video.removeAttribute('src');session.video.load()}catch(_){}session.frame.classList.remove('native-local-pseudo-fullscreen');document.body.classList.remove('player-theater-active');session.host.remove();if(session.objectUrl)URL.revokeObjectURL(session.objectUrl);nativeLocalFileSession=null;
@@ -3838,7 +3839,7 @@ function renderPlayerPanelSeason(model,target,request,seasonNumber){
     host.querySelectorAll('.player-panel-episode').forEach(button=>{
       const badge=document.createElement('span');badge.className='player-panel-progress';button.append(badge);
       button.onclick=()=>{
-        const nextTarget={...target,seasonNumber:season,episodeNumber:Number(button.dataset.episode),episodeTitle:button.dataset.title||''};
+        const nextTarget={...target,seasonNumber:season,episodeNumber:Number(button.dataset.episode),episodeAirDate:'',episodeTitle:button.dataset.title||''};
         openPlaybackSourceSetup(nextTarget,{backFn:()=>{closeModal();requestAnimationFrame(()=>button.focus({preventScroll:true}))}});
       };
     });
@@ -3871,7 +3872,7 @@ function renderPlayerContentPanel(target,request){
 }
 function playbackTargetFromDetail(model,episode=null){
   const libraryId=model.libraryItem?idFor(model.libraryItem):'',tmdbId=model.tmdbId??tmdbReferenceFor(model.libraryItem||{})?.id,identityKey=tmdbId!=null?`tmdb:${model.mediaType}:${tmdbId}`:`library:${libraryId}`;
-  return {kind:episode?'episode':'movie',identityKey,mediaType:model.mediaType,title:model.title,originalTitle:model.original||'',year:model.year||'',poster:model.poster||'',libraryId:libraryId||undefined,tmdbId:tmdbId??undefined,seasonNumber:episode?.seasonNumber,episodeNumber:episode?.episodeNumber,episodeTitle:episode?.episodeTitle||''};
+  return {kind:episode?'episode':'movie',identityKey,mediaType:model.mediaType,title:model.title,originalTitle:model.original||'',year:model.year||'',poster:model.poster||'',libraryId:libraryId||undefined,tmdbId:tmdbId??undefined,seasonNumber:episode?.seasonNumber,episodeNumber:episode?.episodeNumber,episodeAirDate:episode?.airDate||'',episodeTitle:episode?.episodeTitle||''};
 }
 function playbackSeasonsForDetail(model){
   const matching=activeDetailDetails&&String(activeDetailDetails.id)===String(model.tmdbId)?activeDetailDetails:null;
@@ -4048,7 +4049,7 @@ async function openPlayerSeasonEpisodes(model,seasonNumber,returnFocusId='',{sta
     const host=$('#playerEpisodeList');if(!host||host.dataset.key!==key)return;
     const episodes=(details.episodes||[]).filter(x=>Number.isSafeInteger(Number(x.episode_number))&&Number(x.episode_number)>0).sort((a,b)=>Number(a.episode_number)-Number(b.episode_number));
     host.innerHTML=episodes.map(x=>{const episode=Number(x.episode_number),title=typeof x.name==='string'?x.name.trim():'';return `<button type="button" class="small-btn player-episode-choice" data-episode="${episode}" data-title="${esc(title)}"><span class="episode-choice-main">${episodeCode(season,episode)}${title?' · '+esc(title):''}</span>${x.air_date?`<span class="episode-choice-meta">${esc(x.air_date)}</span>`:''}</button>`}).join('')||'<div class="empty">TMDB не вернул список эпизодов.</div>';
-    host.querySelectorAll('.player-episode-choice').forEach(button=>button.onclick=()=>{const episodeNumber=Number(button.dataset.episode),episodeTitle=button.dataset.title||'',target=playbackTargetFromDetail(model,{seasonNumber:season,episodeNumber,episodeTitle});openPlaybackSourceSetup(target,{backFn:()=>openPlayerSeasonEpisodes(model,season,returnFocusId,{selectorBack})})});
+    host.querySelectorAll('.player-episode-choice').forEach(button=>button.onclick=()=>{const episodeNumber=Number(button.dataset.episode),episodeTitle=button.dataset.title||'',target=playbackTargetFromDetail(model,{seasonNumber:season,episodeNumber,episodeTitle,airDate:episodes.find(x=>Number(x.episode_number)===episodeNumber)?.air_date});openPlaybackSourceSetup(target,{backFn:()=>openPlayerSeasonEpisodes(model,season,returnFocusId,{selectorBack})})});
     bindTonightSelectorNavigation(host);
     const current=Number(focusEpisode)>0?[...host.querySelectorAll('.player-episode-choice')].find(button=>Number(button.dataset.episode)===Number(focusEpisode)):null;
     if(current)current.setAttribute('aria-current','true');
@@ -7849,6 +7850,10 @@ async function b109TorrentCatalogue(url,{signal,fresh=false,target,direct=null,s
         const entries=await direct.lookup(target,ctl.signal);
         if(ctl.signal.aborted)throw Error('Discovery cancelled');
         rows=B25Catalog.parse({version:1,entries});
+        for(const row of rows){
+          const names=entries.find(x=>x.hash===row.hash)?.verifiedFiles;
+          if(names)row.verifiedFiles=names;
+        }
       }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
     }else rows=await B25Catalog.fetchCatalog(endpoint,{signal,hintTarget:hints?target:null,timeout:scope&&typeof b150DirectProviders!=='undefined'&&b150DirectProviders.length?3500:8000});
     if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
@@ -7867,7 +7872,7 @@ function b141TorrentSignature(local,managed=b141Connections('torznab')){
   return JSON.stringify([local,managed.map(row=>row.endpoint),b109ProviderRevision]);
 }
 async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProgress}={}){
-  const entries=[...(local?[{name:'Локальный каталог',endpoint:local}]:[]),...managed.filter(row=>row.endpoint!==local)];
+  const entries=[...(local?[{name:'Локальный каталог',endpoint:local}]:[]),...managed.filter(row=>row.endpoint!==local&&(row.adapter!=='direct'||!!row.episodes===(target.kind==='episode')))];
   const key=B25Catalog.identity(target),revision=b109ProviderRevision,results=new Map();
   const snapshot=()=>{
     const merged=new Map(),reports=[];
@@ -7877,7 +7882,7 @@ async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProg
       for(const row of rows){
         const k=JSON.stringify([row.key,row.hash,row.fileId,row.fileName]);
         const prior=merged.get(k);
-        if(!prior||row.managedGateway&&!prior.managedGateway){merged.set(k,{...row,seedEstimate:Math.max(row.seedEstimate??-1,prior?.seedEstimate??-1)});}
+        if(!prior||row.verifiedFiles&&!prior.verifiedFiles||row.managedGateway&&!prior.managedGateway){merged.set(k,{...row,seedEstimate:Math.max(row.seedEstimate??-1,prior?.seedEstimate??-1)});}
         else if((row.seedEstimate??-1)>(prior.seedEstimate??-1))prior.seedEstimate=row.seedEstimate;
       }
     }
@@ -8703,7 +8708,7 @@ const B25Catalog=(()=>{
   }
   function parse(raw){if(typeof raw==='string'){if(new TextEncoder().encode(raw).length>LIMIT)throw Error('Каталог больше 256 КиБ.');raw=JSON.parse(raw)}if(raw?.version!==1||!Array.isArray(raw.entries)||raw.entries.length>500)throw Error('Некорректный формат каталога.');const out=[],seen=new Set();for(const e of raw.entries){const key=identity(e?.target),hash=typeof e?.hash==='string'&&HASH.test(e.hash)?e.hash.toLowerCase():null,id=integer(e?.fileId),name=e?.fileName;if(key&&hash&&e.metadataPending===true&&typeof e.rights==='string'&&e.rights.trim()&&e.fileId==null&&e.fileName==null){const k=[key,hash,'pending'].join('|');if(!seen.has(k)){seen.add(k);out.push({key,hash,fileId:null,fileName:'',metadataPending:true,...releaseMetadata(e),title:String(e.title||'Раздача').slice(0,160),rights:e.rights.trim().slice(0,200),quality:[360,480,720,1080,1440,2160].includes(e.quality)?e.quality:null,audio:typeof e.audio==='string'?e.audio.slice(0,80):'',length:null,seedEstimate:integer(e.seeds,0)})}continue}if(!key||!hash||!id||typeof name!=='string'||name.length>240||/[\\/\u0000-\u001f]/.test(name)||!/\.(mp4|m4v|webm|mkv)$/i.test(name)||typeof e.rights!=='string'||!e.rights.trim())continue;const unique=[key,hash,id,name].join('|');if(seen.has(unique))continue;seen.add(unique);out.push({key,hash,fileId:id,fileName:name,...releaseMetadata(e),title:String(e.title||name).slice(0,160),rights:e.rights.trim().slice(0,200),quality:[360,480,720,1080,1440,2160].includes(e.quality)?e.quality:null,audio:typeof e.audio==='string'?e.audio.slice(0,80):'',length:integer(e.length),seedEstimate:integer(e.seeds,0)})}return out}
   const open=parse({version:1,entries:[{target:{kind:'movie',mediaType:'movie',tmdbId:10378},hash:'dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c',fileId:2,fileName:'Big Buck Bunny.mp4',title:'Big Buck Bunny · Blender Foundation',rights:'CC BY 3.0',length:276134947}]});
-  function candidates(target,entries,rows,{quality='any',sort='ready',gst=false}={}){const key=identity(target);if(!key)return [];const found=[],seen=new Set();for(const e of [...open,...entries]){if(e.key!==key)continue;const k=[e.hash,e.fileId,e.fileName].join('|');if(seen.has(k))continue;seen.add(k);if(quality!=='any'&&e.quality!==Number(quality))continue;const torrent=rows.find(t=>t.hash===e.hash),file=torrent?.files.find(f=>f.id===e.fileId&&f.name===e.fileName&&(e.length===null||f.length===e.length));const compatible=e.metadataPending?(!torrent?.files.length||torrent.files.some(f=>f.ext!=='mkv'||gst)):(!/\.mkv$/i.test(e.fileName)||gst);found.push({...e,torrent,file,ready:!e.metadataPending&&!!file&&compatible,chooseFile:!!e.metadataPending&&!!torrent?.files.length&&compatible,compatible,conflict:!e.metadataPending&&!!torrent&&torrent.files.length>0&&!file,seeds:torrent?.seeds??null})}return found.sort((a,b)=>{if(sort==='quality')return (b.quality??0)-(a.quality??0)||Number(b.ready)-Number(a.ready);if(sort==='size')return (a.length??a.releaseBytes??Infinity)-(b.length??b.releaseBytes??Infinity)||Number(b.ready)-Number(a.ready);if(sort==='seeds')return (b.seeds??b.seedEstimate??-1)-(a.seeds??a.seedEstimate??-1)||Number(b.ready)-Number(a.ready);return Number(b.ready)-Number(a.ready)||(b.seeds??b.seedEstimate??-1)-(a.seeds??a.seedEstimate??-1)||(b.quality??0)-(a.quality??0)})}
+  function candidates(target,entries,rows,{quality='any',sort='ready',gst=false}={}){const key=identity(target);if(!key)return [];const found=[],seen=new Set();for(const e of [...open,...entries]){if(e.key!==key)continue;const k=[e.hash,e.fileId,e.fileName].join('|');if(seen.has(k))continue;seen.add(k);if(quality!=='any'&&e.quality!==Number(quality))continue;const torrent=rows.find(t=>t.hash===e.hash),file=torrent?.files.find(f=>f.id===e.fileId&&f.name===e.fileName&&(e.length===null||f.length===e.length));const compatible=e.metadataPending?(!torrent?.files.length||torrent.files.some(f=>(!e.verifiedFiles||e.verifiedFiles.includes(f.name))&&(f.ext!=='mkv'||gst))):(!/\.mkv$/i.test(e.fileName)||gst);found.push({...e,torrent,file,ready:!e.metadataPending&&!!file&&compatible,chooseFile:!!e.metadataPending&&!!torrent?.files.length&&compatible,compatible,conflict:!e.metadataPending&&!!torrent&&torrent.files.length>0&&!file,seeds:torrent?.seeds??null})}return found.sort((a,b)=>{if(sort==='quality')return (b.quality??0)-(a.quality??0)||Number(b.ready)-Number(a.ready);if(sort==='size')return (a.length??a.releaseBytes??Infinity)-(b.length??b.releaseBytes??Infinity)||Number(b.ready)-Number(a.ready);if(sort==='seeds')return (b.seeds??b.seedEstimate??-1)-(a.seeds??a.seedEstimate??-1)||Number(b.ready)-Number(a.ready);return Number(b.ready)-Number(a.ready)||(b.seeds??b.seedEstimate??-1)-(a.seeds??a.seedEstimate??-1)||(b.quality??0)-(a.quality??0)})}
   function uniqueReady(rows){const r=rows.filter(x=>x.ready);return r.length===1?r[0]:null}
   function magnet(e){
     if(!HASH.test(e?.hash||''))throw Error('Неверный хеш.');
@@ -9069,11 +9074,55 @@ function torrentFileMatchesEpisode(file,target){
 }
 function b141SuggestedTorrentFile(candidate,target,gst){
   if(!candidate?.managedGateway||!candidate.chooseFile)return null;
-  const files=(candidate.torrent?.files||[]).filter(file=>(gst||file.ext!=='mkv')&&
+  const files=(candidate.torrent?.files||[]).filter(file=>(!candidate.verifiedFiles||candidate.verifiedFiles.includes(file.name))&&(gst||file.ext!=='mkv')&&
     !/(?:^|[ ._-])(?:sample|preview|trailer|трейлер|образец)(?:[ ._-]|$)/iu.test(file.name));
-  const eligible=target.kind==='episode'?files.filter(file=>torrentFileMatchesEpisode(file,target)&&
+  const eligible=target.kind==='episode'&&!candidate.verifiedFiles?files.filter(file=>torrentFileMatchesEpisode(file,target)&&
     !/S\d{1,2}E\d{1,3}\s*[-–+]\s*(?:E)?\d{1,3}(?![a-z0-9])/i.test(file.name)):files;
   return eligible.length===1?eligible[0]:null;
+}
+// Continue within an already accepted pack only. A different hash needs P2P consent.
+function b151PackFile(current,next){
+  if(!current||!torrentFileMatchesEpisode(current.file,activePlaybackTarget))return null;
+  const stem=(file,target)=>torrentFileMatchesEpisode(file,target)&&
+    !/(?:sample|trailer|preview|S\d+E\d+\s*[-–+]\s*E?\d+)/i.test(file.name)&&
+    file.name.match(/^(.{3,}?[ ._-])S\d+E\d+(?:[ ._-]|$)/i)?.[1];
+  const prefix=stem(current.file,activePlaybackTarget);
+  if(!prefix)return null;
+  const files=current.torrent.files.filter(f=>f.id!==current.file.id&&stem(f,next)===prefix&&
+    (f.ext!=='mkv'||current.gst||B25Torr.embedded(current.server)));
+  return files.length===1?files[0]:null;
+}
+function b151ScheduleTorrentNext(prompt,next,attempt,request,seconds=8){
+  const ref=activePlaybackSourceRef,current=b25Refs.get(ref),revision=modalRevision;
+  if(!current||!b23AutoNextEnabled()||next.kind!=='episode'||next.identityKey!==activePlaybackTarget.identityKey)return;
+  const file=b151PackFile(current,next);
+  if(!file)return;
+  const label=document.createElement('span'),cancel=document.createElement('button'),ctl=new AbortController();
+  let timer;
+  function active(){
+    if(ctl.signal.aborted||!prompt.isConnected||document.hidden||tvfixModalOpen()||modalRevision!==revision||
+       currentView!=='player'||playerAttempt!==attempt||request!==playerRequestToken||attempt.phase!=='ended'||
+       activePlaybackSourceRef!==ref||b25Owner()!==current.owner||b25Server()!==current.server||
+       !b23AutoNextEnabled()||resumablePlaybackProgress(next)||playbackProgressForTarget(next)?.completed)return false;
+    const item=b17TargetItem(next);
+    return !item||!b17EpisodeWatched(item,next.seasonNumber,next.episodeNumber);
+  }
+  function stop(){ctl.abort();clearTimeout(timer);cancel.remove();label.remove()}
+  cancel.type='button';cancel.textContent='Отменить автопереход';cancel.className='small-btn';
+  cancel.onclick=()=>{stop();prompt.querySelector('#playerCompletionPrimary')?.focus()};
+  label.setAttribute('role','status');prompt.append(label,cancel);
+  async function tick(){
+    if(!active()){stop();return}
+    if(seconds>0){label.textContent='Следующая серия через '+seconds--+' с';timer=setTimeout(tick,1000);return}
+    try{
+      const rows=await B25Torr.list(current.server,{signal:ctl.signal,timeout:3500});
+      const match=B25Torr.matchFile(rows,current.torrent.hash,file);
+      if(!active()||!match||b151PackFile({...current,torrent:match.torrent},next)?.id!==file.id)return;
+      const source=b25Ref(next,current.server,rows,match.torrent,match.file,current.gst||B25Torr.embedded(current.server));
+      stop();startPlayer(next,source,{mode:'fresh',autoplay:true});
+    }catch(_){/* Keep the explicit selection on the completion screen. */}finally{stop()}
+  }
+  tick();
 }
 function openAdjacentEpisodeSource(target,ref=activePlaybackSourceRef){
   const current=ref?.kind==='torrserver'?b25Refs.get(ref):null;
@@ -9185,6 +9234,7 @@ function b25MountTorrent(target,pane,backFn){
     finally{end(req)}
   }
   async function run(link=null,expectedHash=null){
+    let suggest=false;
     if(!alive()||ctl)return;server=b25Server();if(!server){status.textContent='В режиме «Только онлайн» используйте вкладку «Онлайн»; иначе подключите TorrServer в настройках.';return}
     const req=begin(link?'add':'refresh');root.replaceChildren();catalog.draw();
     status.textContent=link?'Добавляю раздачу. Это может занять до минуты…':'Проверяю сервер и список раздач…';
@@ -9202,12 +9252,13 @@ function b25MountTorrent(target,pane,backFn){
         const result=await B25Torr.awaitFiles(server,actual,{signal:req.signal});if(!current(req))return;
         if(result.rows!==null)rows=result.rows;else rows=[];
         if(result.state!=='ready'){
-          status.textContent=result.state==='pending'?'Раздача добавлена, но видеофайлы пока не подтверждены. Обновите список позднее.':'Сервер подтвердил добавление, но список недоступен. Обновите его перед повтором.';return;
+          suggest=!!expectedHash;
+          status.textContent=result.state==='pending'&&rows.some(t=>t.hash===actual&&t.peers===0&&t.seeds===0)?'Нет активных пиров. Можно обновить список позже.':result.state==='pending'?'Раздача добавлена, но видеофайлы пока не подтверждены. Обновите список позднее.':'Сервер подтвердил добавление, но список недоступен. Обновите его перед повтором.';return;
         }
       }
       if(current(req))status.textContent=`${diag.version} · Раздач: ${rows.length} · ${diag.native?'встроенный Media3':diag.gst?'GStreamer':'без GStreamer'}`;
     }catch(e){if(current(req)){diag=null;rows=[];status.textContent=link?'Не удалось подтвердить добавление. Обновите список перед повтором.':'Не удалось получить список. Проверьте TorrServer и разрешение локальной сети.';root.replaceChildren()}}
-    finally{end(req)}
+    finally{const offer=suggest&&current(req);end(req);if(offer)catalog.alternative(expectedHash)}
   }
   refresh.onclick=()=>run();filter.oninput=draw;q('.b25-settings').onclick=()=>{if(alive())b25OpenSettings(()=>openPlaybackSourceSetup(target,{backFn}))};add.onclick=()=>{if(!alive()||ctl)return;let link;try{link=B25Torr.magnet(magnet.value)}catch(e){status.textContent=e.message;return}if(confirm('Добавить раздачу в TorrServer? Используйте только контент, на который у вас есть права. Торрент-клиент может обмениваться данными с другими участниками.'))run(link)};openAdd.hidden=!B25Torr.isOpenFilm(target);openAdd.onclick=()=>{if(alive()&&!ctl&&confirm('Добавить открытый фильм Blender Foundation в TorrServer?'))run(B25Torr.OPEN_LINK)};
   const torrentFile=q('.b150-torrent-file');
@@ -9225,7 +9276,7 @@ function b25MountTorrent(target,pane,backFn){
       status.textContent='BTIH получен из файла. Нажмите «Добавить в TorrServer», чтобы подтвердить.';
     }catch(error){if(current())status.textContent=error.message}
   };
-  catalog=b25MountCatalog(target,pane,{snapshot:()=>({rows,diag,busy:!!ctl}),chooseFile:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.chooseFile&&v.hash===c.hash);if(match){const file=b141SuggestedTorrentFile(match,target,b25SupportsMkv(diag));if(c.suggested&&file)verifySelection(match.torrent,file);else openTorrentFileChoice(target,match.torrent,match.torrent.files.slice(0,100),{server,gst:b25SupportsMkv(diag),backFn})}},select:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)verifySelection(match.torrent,match.file)},add:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>!v.torrent&&v.compatible&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)run(B25Torr.isOpenFilm(target)&&match.hash==='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c'?B25Torr.OPEN_LINK:B25Catalog.magnet(match),match.hash)},preload:async c=>{
+  catalog=b25MountCatalog(target,pane,{snapshot:()=>({rows,diag,busy:!!ctl}),chooseFile:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.chooseFile&&v.hash===c.hash);if(match){const file=b141SuggestedTorrentFile(match,target,b25SupportsMkv(diag));if(c.suggested&&file)verifySelection(match.torrent,file);else openTorrentFileChoice(target,match.torrent,match.torrent.files.filter(f=>!match.verifiedFiles||match.verifiedFiles.includes(f.name)).slice(0,100),{server,gst:b25SupportsMkv(diag),backFn})}},select:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)verifySelection(match.torrent,match.file)},add:c=>{if(!alive()||ctl||!diag||server!==b25Server())return;const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>!v.torrent&&v.compatible&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(match)run(B25Torr.isOpenFilm(target)&&match.hash==='dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c'?B25Torr.OPEN_LINK:B25Catalog.magnet(match),match.hash)},preload:async c=>{
     if(!alive()||ctl||!diag||server!==b25Server()||resumablePlaybackProgress(target))return;
     const match=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:b25SupportsMkv(diag)}).find(v=>v.ready&&v.hash===c.hash&&v.fileId===c.fileId&&v.fileName===c.fileName);if(!match)return;
     const req=begin('preload'),monitor=new AbortController();let timer=null;
@@ -9264,7 +9315,7 @@ function b25MountCatalog(target,pane,{snapshot,select,chooseFile,add,refresh,pre
   const advanced=document.createElement('details');advanced.className='b251-advanced';const summary=document.createElement('summary');summary.textContent='Дополнительные параметры и локальные раздачи';advanced.append(summary);pane.append(advanced);
   for(const node of [...pane.children])if(node!==host&&node!==advanced&&node!==pane.querySelector('legend')&&node!==pane.querySelector('.b25-status')&&node!==pane.querySelector('.b109-torr-cancel'))advanced.append(node);
   // Keep the main matching cards and quick play visible; tuck quality and catalog controls away.
-  const controls=q('.b25-catalog-controls'),settings=document.createElement('details'),settingsSummary=document.createElement('summary');settingsSummary.textContent='Качество, озвучка, размер и сортировка';settings.append(settingsSummary,controls);const resetFilters=document.createElement('button');resetFilters.type='button';resetFilters.className='small-btn';resetFilters.textContent='Сбросить фильтры раздач';resetFilters.onclick=()=>{q('.b25-quality').value='any';q('.b25-sort').value='ready';q('.b65-torrent-audio').value='';q('.b65-torrent-size').value='any';q('.b65-torrent-ready').checked=false;draw()};settings.append(resetFilters);root.after(settings);root.before(quick);
+  const controls=q('.b25-catalog-controls'),settings=document.createElement('details'),settingsSummary=document.createElement('summary');settingsSummary.textContent='Качество, озвучка, размер и сортировка';settings.append(settingsSummary,controls);const resetFilters=document.createElement('button');resetFilters.type='button';resetFilters.className='small-btn';resetFilters.textContent='Сбросить фильтры раздач';resetFilters.onclick=()=>{q('.b25-quality').value='any';q('.b25-sort').value='ready';q('.b65-torrent-audio').value='';q('.b65-torrent-size').value='any';q('.b65-torrent-ready').checked=false;preferred='';if(target.kind==='episode'&&target.tmdbId)b16Save(voiceKey,'');draw()};settings.append(resetFilters);root.after(settings);root.before(quick);
   // Keep catalog connection and monitoring available without cluttering the first screen.
   for(const node of [...host.children])if(node.matches('details,.b25-actions,.b25-stats')&&node!==settings)advanced.append(node);
   // Settings remain reachable before opening advanced controls on an unconfigured device.
@@ -9273,9 +9324,14 @@ function b25MountCatalog(target,pane,{snapshot,select,chooseFile,add,refresh,pre
   function stop(){cancelPoll();req?.abort();req=null;autoStarted=false;clearTimeout(timer);timer=null;polling=false;toggle.setAttribute('aria-pressed','false');toggle.textContent='Обновлять статистику'}
   b25Watch(host,alive,stop);
   function button(label,fn,disabled=false){const b=document.createElement('button');b.type='button';b.className='small-btn';b.textContent=label;b.disabled=disabled;b.onclick=fn;return b}
+  let failedHash='';
+  const voiceKey='watchlist_tv_voice:'+owner+':'+Number(target.tmdbId);
+  let preferred=target.kind==='episode'&&target.tmdbId?b16Load(voiceKey,''):'';
   function draw(){if(!alive())return;const snap=snapshot();
     const audio=q('.b65-torrent-audio'),size=q('.b65-torrent-size'),ready=q('.b65-torrent-ready'),previousAudio=audio.value;
     const total=B25Catalog.candidates(target,b25CatalogEntries(),snap.rows,{sort:q('.b25-sort').value,gst:b25SupportsMkv(snap.diag)});
+    total.sort((a,b)=>Number(a.hash===failedHash)-Number(b.hash===failedHash)||
+      (preferred?Number(b.audio===preferred)-Number(a.audio===preferred):0));
     const options=b65TorrentAudioOptions(total);
     // Preserve a previously chosen filter even if its metadata temporarily disappears.
     const values=previousAudio&&!options.includes(previousAudio)?[...options,previousAudio]:options;
@@ -9287,17 +9343,32 @@ function b25MountCatalog(target,pane,{snapshot,select,chooseFile,add,refresh,pre
     q('.b65-torrent-count').textContent=b65TorrentSummary(total,rows);
     const active=document.activeElement,focusedCard=root.contains(active)?active.closest('[data-b65-torrent-key]'):null,focusKey=focusedCard?.dataset.b65TorrentKey,focusLabel=focusedCard?active.textContent:'';
     root.replaceChildren();const one=B25Catalog.uniqueReady(rows);quick.hidden=!one;quick.disabled=!!snap.busy;quick.dataset.tvSourceChoice='';quick.onclick=()=>{if(alive()&&one)select(one)};
-    for(const c of rows.slice(0,40)){const card=document.createElement('section');card.className='b25-match';card.dataset.b65TorrentKey=b65TorrentKey(c);const title=document.createElement('b'),info=document.createElement('small');title.textContent=c.title;info.textContent=[c.fileName,c.quality?c.quality+'p (каталог)':'',c.audio,c.codec,c.hdr,c.length?(c.length/1048576).toFixed(0)+' МиБ':c.releaseBytes?(c.releaseBytes/1048576).toFixed(0)+' МиБ (раздача)':'',c.providerName?[c.providerName,...(c.providers||[])].join(' / '):'',c.seeds===null?(c.seedEstimate===null?'':'Сиды (каталог): '+c.seedEstimate):'Сиды: '+c.seeds,c.rights,c.chooseFile?'Выберите видеофайл':c.conflict?'Файл не совпадает':c.ready?'Готов к запуску':!c.compatible?'Нужен GStreamer':c.torrent?'Ожидаются метаданные':'Не добавлен'].filter(Boolean).join(' · ');card.append(title,info);if(c.ready){const play=button('Смотреть',()=>select(c),!!snap.busy);if(c!==one)play.dataset.tvSourceChoice='';if(c!==one||document.documentElement.dataset.watchlistNativeTv!=='true')card.append(play);if(!resumablePlaybackProgress(target))card.append(button('Подготовить начало',()=>{if(alive()&&confirm('Начать предварительную буферизацию? Сервер может обмениваться данными с другими участниками.'))preload(c)},!!snap.busy))}else if(c.chooseFile){const file=b141SuggestedTorrentFile(c,target,b25SupportsMkv(snap.diag));if(file){const suggested=button('Смотреть · '+file.name,()=>chooseFile({...c,suggested:true}),!!snap.busy);suggested.dataset.tvSourceChoice='';card.append(suggested)}const pick=button('Выбрать файл',()=>chooseFile(c),!!snap.busy);pick.dataset.tvSourceChoice='';card.append(pick)}else if(!c.torrent&&snap.diag&&c.compatible){const addRelease=button('Добавить раздачу',()=>{if(alive()&&confirm('Добавить указанную раздачу? Проверьте права на контент. TorrServer может обмениваться данными с другими участниками.'))add(c)},!!snap.busy);addRelease.dataset.tvSourceChoice='';card.append(addRelease)}root.append(card)}
+    for(const c of rows.slice(0,40)){const card=document.createElement('section');card.className='b25-match';card.dataset.b65TorrentKey=b65TorrentKey(c);card.dataset.releaseHash=c.hash;const title=document.createElement('b'),info=document.createElement('small');title.textContent=c.title;info.textContent=[c.fileName,c.quality?c.quality+'p (каталог)':'',c.audio,c.codec,c.hdr,c.length?(c.length/1048576).toFixed(0)+' МиБ':c.releaseBytes?(c.releaseBytes/1048576).toFixed(0)+' МиБ (раздача)':'',c.providerName?[c.providerName,...(c.providers||[])].join(' / '):'',c.seeds===null?(c.seedEstimate===null?'':'Сиды (каталог): '+c.seedEstimate):'Сиды: '+c.seeds,c.rights,c.chooseFile?'Выберите видеофайл':c.conflict?'Файл не совпадает':c.ready?'Готов к запуску':!c.compatible?'Нужен GStreamer':c.torrent?'Ожидаются метаданные':'Не добавлен'].filter(Boolean).join(' · ');card.append(title,info);if(c.ready){const play=button('Смотреть',()=>select(c),!!snap.busy);if(c!==one)play.dataset.tvSourceChoice='';if(c!==one||document.documentElement.dataset.watchlistNativeTv!=='true')card.append(play);if(!resumablePlaybackProgress(target))card.append(button('Подготовить начало',()=>{if(alive()&&confirm('Начать предварительную буферизацию? Сервер может обмениваться данными с другими участниками.'))preload(c)},!!snap.busy))}else if(c.chooseFile){const file=b141SuggestedTorrentFile(c,target,b25SupportsMkv(snap.diag));if(file){const suggested=button('Смотреть · '+file.name,()=>chooseFile({...c,suggested:true}),!!snap.busy);suggested.dataset.tvSourceChoice='';card.append(suggested)}const pick=button('Выбрать файл',()=>chooseFile(c),!!snap.busy);pick.dataset.tvSourceChoice='';card.append(pick)}else if(!c.torrent&&snap.diag&&c.compatible){const addRelease=button('Добавить раздачу',()=>{if(alive()&&confirm('Добавить указанную раздачу? Проверьте права на контент. TorrServer может обмениваться данными с другими участниками.'))add(c)},!!snap.busy);addRelease.dataset.tvSourceChoice='';card.append(addRelease)}root.append(card)}
     if(!rows.length)root.textContent=total.length?'Нет вариантов с выбранными фильтрами. Измените фильтры.':(b80CatalogSetting()||b141Connections('torznab').length||b25CatalogMemory?.owner===owner)?'Точных совпадений в подключённом каталоге нет. Можно выбрать локальный файл раздачи ниже.':'Каталог раздач для автопоиска не подключён. Можно выбрать локальный файл раздачи ниже.';
     if(focusKey){const card=[...root.querySelectorAll('[data-b65-torrent-key]')].find(x=>x.dataset.b65TorrentKey===focusKey);const control=card?[...card.querySelectorAll('button')].find(x=>x.textContent===focusLabel):null;if(control&&!control.disabled)control.focus({preventScroll:true});else settingsSummary.focus({preventScroll:true});}
     drawStats(snap.rows)
+  }
+  q('.b65-torrent-audio').addEventListener('change',event=>{
+    if(target.kind!=='episode'||!target.tmdbId)return;
+    const voice=event.target.value;
+    if(!voice||/^[\p{L}\p{N} ()+.,_-]{1,60}$/u.test(voice)){preferred=voice;b16Save(voiceKey,voice)}
+  });
+  function alternative(hash){
+    failedHash=hash;draw();
+    const card=[...root.querySelectorAll('[data-b65-torrent-key]')].find(el=>el.dataset.releaseHash!==hash&&el.querySelector('button:not(:disabled)'));
+    const control=card?.querySelector('button:not(:disabled)');
+    if(control){pane.querySelector('.b25-status').textContent+=' Попробуйте другую раздачу ниже.';focusTvElement(control)}
+    else refreshButton?.focus();
   }
   function drawStats(rows){const relevant=B25Catalog.candidates(target,b25CatalogEntries(),rows,{gst:true});const list=relevant.filter(c=>c.torrent).slice(0,8);stats.replaceChildren();for(const c of list){const t=c.torrent,m=B25Catalog.stats(t.metrics||{}),p=document.createElement('p');p.textContent=[c.title,t.status,m.downloadSpeed===null?'':(m.downloadSpeed/1048576).toFixed(2)+' МиБ/с',m.preloaded===null?'':'В кеше / preload: '+(m.preloaded/1048576).toFixed(1)+' МиБ',m.preloadPercent===null?'':'Начальный буфер: '+m.preloadPercent+'% (по серверу)'].filter(Boolean).join(' · ');stats.append(p)}}
   function tick(){clearTimeout(timer);if(!polling||!alive())return;timer=setTimeout(async()=>{if(!polling||!alive())return;if(document.hidden){tick();return}await refresh();tick()},4000)}
   toggle.onclick=()=>{if(!alive())return;polling=!polling;toggle.setAttribute('aria-pressed',String(polling));toggle.textContent=polling?'Остановить статистику':'Обновлять статистику';if(polling)tick();else{clearTimeout(timer);cancelPoll()}};
   q('.b25-quality').onchange=q('.b25-sort').onchange=q('.b65-torrent-audio').onchange=q('.b65-torrent-size').onchange=q('.b65-torrent-ready').onchange=draw;
   const providerStatus=document.createElement('ul');providerStatus.className='b25-provider-status';providerStatus.setAttribute('aria-label','Состояние каталогов');root.before(providerStatus);
-  function renderReports(rows){providerStatus.replaceChildren();for(const row of rows.diagnostics||[]){const li=document.createElement('li');li.textContent=B25Catalog.diagnosticText(row);providerStatus.append(li)}}
+  function renderReports(rows){providerStatus.replaceChildren();
+    if(target.kind==='episode'&&b150DirectProviders.some(x=>x.episodes)){
+      const credit=document.createElement('a');credit.href='https://www.tvmaze.com/';credit.rel='noopener noreferrer';credit.textContent='Метаданные эпизодов · TVmaze (CC BY-SA)';providerStatus.append(credit);
+    }for(const row of rows.diagnostics||[]){const li=document.createElement('li');li.textContent=B25Catalog.diagnosticText(row);providerStatus.append(li)}}
   function save(rows){if(!alive())return;b25CatalogMemory={owner,rows};status.textContent=`Загружено записей: ${rows.length}.`+((rows.diagnostics||[]).some(row=>row.status==='failed')?' Часть каталогов недоступна.':'');renderReports(rows);draw()}
   q('.b25-catalog-file').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;req?.abort();const ctl=new AbortController();req=ctl;try{if(f.size>B25Catalog.LIMIT)throw Error('Каталог больше 256 КиБ.');const rows=B25Catalog.parse(await f.text());if(req===ctl&&!ctl.signal.aborted)save(rows)}catch(e){if(alive()&&req===ctl)status.textContent=e.message}finally{if(req===ctl)req=null}};
   const input=q('.b25-catalog-url');input.value=b80CatalogSetting();
@@ -9337,7 +9408,7 @@ function b25MountCatalog(target,pane,{snapshot,select,chooseFile,add,refresh,pre
   };
   q('.b80-catalog-forget').onclick=()=>{if(!alive())return;req?.abort();req=null;autoStarted=true;if(!b16Save(B80_TORRENT_CATALOG_KEY,'')){status.textContent='Не удалось отключить автопоиск.';return;}input.value='';b109TorrentCache.clear();status.textContent='Автопоиск отключён. Текущий импорт можно очистить отдельно.';};
   q('.b25-catalog-clear').onclick=()=>{if(alive()){req?.abort();req=null;b141TorrentMemory=null;save([])}};
-  return {draw,drawStats,stop,auto};
+  return {draw,drawStats,stop,auto,alternative};
 }
 
 // Beta25 F: explicit MKV probe and audio switching, same target and recovery path.
