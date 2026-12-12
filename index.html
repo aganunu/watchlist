@@ -7708,7 +7708,11 @@ const B120_REGISTRY_KEY='watchlist_b120_registry';
 const B125_REGISTRY_BACKUP_KEY='watchlist_b125_registry_backup';
 let b125RegistryStatus='';
 let b120Registry=null,b120EmbeddedCatalogue=null,b120Expiration=0,b120RegistryJob=null,b120LastRegistryCheck=0;
-function b141Connections(adapter){return b120Registry?.expiresAt>Date.now()?(b120Registry.connections||[]).filter(entry=>entry.adapter===adapter):[]}
+const b150DirectProviders=[];
+function b141Connections(adapter){
+  const signed=b120Registry?.expiresAt>Date.now()?(b120Registry.connections||[]).filter(entry=>entry.adapter===adapter):[];
+  return adapter==='torznab'?[...signed,...b150DirectProviders]:signed;
+}
 function b120ManagedCatalogue(){
   if(!b120EmbeddedCatalogue)b120EmbeddedCatalogue=B120Registry.index(B120_BUILTIN_PROVIDERS);
   return b120Registry?.expiresAt>Date.now()?b120Registry:b120EmbeddedCatalogue;
@@ -7829,15 +7833,24 @@ function b110TorrentEndpoint(url,target){
   u.pathname=u.pathname.replace(/catalog\.json$/,key.replace(/:/g,'/')+'.json');return u.href;
 }
 function b110HealthEndpoint(url){const u=new URL(B25Catalog.endpoint(url));if(!u.pathname.endsWith('/torznab/v1/catalog.json'))throw Error('Проверка подключения доступна для Torznab-адаптера.');u.pathname=u.pathname.replace(/catalog\.json$/,'health.json');return u.href;}
-async function b109TorrentCatalogue(url,{signal,fresh=false,target,scope='',hints=false,valid=()=>url===b80CatalogSetting()}={}){
-  const owner=b25Owner(),endpoint=b110TorrentEndpoint(url,target),key=JSON.stringify([owner,endpoint,scope,hints?[target.title,target.originalTitle,target.year,target.episodeTitle]:null]),cached=b109TorrentCache.get(key);
+async function b109TorrentCatalogue(url,{signal,fresh=false,target,direct=null,scope='',hints=false,valid=()=>url===b80CatalogSetting()}={}){
+  const owner=b25Owner(),endpoint=direct?direct.endpoint+'/'+B25Catalog.identity(target):b110TorrentEndpoint(url,target),key=JSON.stringify([owner,endpoint,scope,hints?[target.title,target.originalTitle,target.year,target.episodeTitle]:null]),cached=b109TorrentCache.get(key);
   if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
   if(!fresh&&cached?.until>Date.now())return cached.rows;
   if(fresh)b109TorrentCache.delete(key);
   const request=Symbol();
   b109TorrentRequests.set(key,request);
   try{
-    const rows=await B25Catalog.fetchCatalog(endpoint,{signal,hintTarget:hints?target:null});
+    let rows;
+    if(direct){
+      const ctl=new AbortController(),cancel=()=>ctl.abort(),timer=setTimeout(cancel,7500);
+      signal?.addEventListener('abort',cancel,{once:true});
+      try{
+        const entries=await direct.lookup(target,ctl.signal);
+        if(ctl.signal.aborted)throw Error('Discovery cancelled');
+        rows=B25Catalog.parse({version:1,entries});
+      }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
+    }else rows=await B25Catalog.fetchCatalog(endpoint,{signal,hintTarget:hints?target:null,timeout:scope&&typeof b150DirectProviders!=='undefined'&&b150DirectProviders.length?3500:8000});
     if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
     if(b109TorrentRequests.get(key)===request&&valid()&&owner===b25Owner()&&
       !(rows.diagnostics||[]).some(row=>['failed','partial'].includes(row.status))){
@@ -7876,9 +7889,10 @@ async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProg
   };
   await Promise.all(entries.map(async entry=>{
     try{
-      const trusted=entry.adapter==='torznab';
+      const direct=entry.adapter==='direct'&&b150DirectProviders.includes(entry)?entry:null;
+      const trusted=!!direct||entry.adapter==='torznab';
       const valid=()=>trusted?b109ProviderRevision===revision&&b141Connections('torznab').includes(entry):entry.endpoint===b80CatalogSetting();
-      const all=await b109TorrentCatalogue(entry.endpoint,{signal,fresh,target,valid,hints:entry.hints===true,scope:trusted?String(revision):''});
+      const all=await b109TorrentCatalogue(entry.endpoint,{signal,fresh,target,valid,direct,hints:entry.hints===true,scope:trusted?String(revision):''});
       if(!valid())throw Error('Catalogue changed');
       const exactEndpoint=trusted||new URL(entry.endpoint).pathname.endsWith('/torznab/v1/catalog.json');
       const rows=all.filter(row=>(!exactEndpoint||row.key===key)&&(!trusted||/^(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain|Authorized)$/i.test(row.rights)))
@@ -8707,10 +8721,10 @@ const B25Catalog=(()=>{
     }return result;
   }
   function diagnosticText(row){return row.name+' · '+({found:'найдено: '+row.count,pending:'поиск…',empty:'нет совпадений',partial:'неполный ответ',failed:'недоступен',ready:'подключён · '+[row.movie?'фильмы':'',row.episode?'эпизоды':''].filter(Boolean).join(', '),unsupported:'нет точного поиска TMDB'}[row.status]||'нет данных')}
-  async function fetchCatalog(url,{fetcher=globalThis.fetch,signal,hintTarget=null}={}){
+  async function fetchCatalog(url,{fetcher=globalThis.fetch,signal,hintTarget=null,timeout=8000}={}){
     const requestUrl=new URL(endpoint(url));
     if(hintTarget&&/\/torznab\/v1\/(?:movie\/\d+|tv\/\d+\/\d+\/\d+)\.json$/.test(requestUrl.pathname))B24Online.lookupHints(requestUrl,hintTarget);
-    const safe=requestUrl.href;const ctl=new AbortController(),abort=()=>ctl.abort();if(signal?.aborted)throw Error('Запрос отменён.');signal?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,8000);try{const r=await fetcher(safe,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:ctl.signal});if(!r.ok||!/^application\/(?:[\w.+-]+\+)?json\b/i.test(r.headers.get('content-type')||''))throw Error('Каталог недоступен или не JSON.');const reader=r.body?.getReader();if(!reader)throw Error('Пустой ответ.');let n=0,s='';const decoder=new TextDecoder();try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>LIMIT)throw Error('Каталог больше 256 КиБ.');s+=decoder.decode(value,{stream:true})}const raw=JSON.parse(s+decoder.decode()),rows=parse(raw);Object.defineProperty(rows,"diagnostics",{value:diagnostics(raw)});return rows}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}}
+    const safe=requestUrl.href;const ctl=new AbortController(),abort=()=>ctl.abort();if(signal?.aborted)throw Error('Запрос отменён.');signal?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,timeout);try{const r=await fetcher(safe,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:ctl.signal});if(!r.ok||!/^application\/(?:[\w.+-]+\+)?json\b/i.test(r.headers.get('content-type')||''))throw Error('Каталог недоступен или не JSON.');const reader=r.body?.getReader();if(!reader)throw Error('Пустой ответ.');let n=0,s='';const decoder=new TextDecoder();try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>LIMIT)throw Error('Каталог больше 256 КиБ.');s+=decoder.decode(value,{stream:true})}const raw=JSON.parse(s+decoder.decode()),rows=parse(raw);Object.defineProperty(rows,"diagnostics",{value:diagnostics(raw)});return rows}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}}
   const finite=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0?n:null;
   function stats(r){const loaded=finite(r.loaded_size),total=finite(r.torrent_size),preloaded=finite(r.preloaded_bytes),preloadSize=finite(r.preload_size);return {loaded,total,downloadSpeed:finite(r.download_speed),preloaded,preloadSize,preloadPercent:preloaded!==null&&preloadSize!==null&&preloadSize>0?Math.min(100,Math.floor(preloaded/preloadSize*100)):null}}
   return Object.freeze({identity,endpoint,parse,candidates,uniqueReady,magnet,fetchCatalog,diagnostics,diagnosticText,stats,LIMIT});

@@ -90,3 +90,19 @@ test('local .torrent computes only BTIH over the original info bytes',async()=>{
     await a.rejects(torrent.torrentMagnet(Buffer.from(payload),webcrypto.subtle),/\.torrent/);
   }
 });
+
+test('APK can discover without registry and while a remote gateway fails',async()=>{
+  const direct={id:'direct',adapter:'direct',endpoint:'direct:catalog',name:'Direct',lookup:async()=>[pending,{...pending,target:tv}]};
+  const gateway={id:'gateway',name:'Remote',adapter:'torznab',endpoint:url};
+  const sandbox=vm.createContext({URL,TextEncoder,TextDecoder,AbortController,DOMException,setTimeout,clearTimeout,Response,
+    b150DirectProviders:[direct],b109ProviderRevision:1,b25Owner:()=> 'isolated',b80CatalogSetting:()=>'',b120Registry:null,
+    fetch:async()=>{throw Error('offline')}});
+  vm.runInContext(core+endpoints+(html.match(/function b141Connections[^]*?\n}/)[0]),sandbox);
+  const search=()=>sandbox.b141TorrentLookup('',sandbox.b141Connections('torznab'),target,{fresh:true});
+  a.equal((await search())[0].hash,h);
+  sandbox.b120Registry={expiresAt:Date.now()+10000,connections:[gateway]};
+  const rows=await search();a.equal(rows.length,1);a.equal(rows[0].managedGateway,'direct');
+  a.equal(rows.diagnostics[0].status,'failed');
+  sandbox.fetch=async()=>Response.json({version:1,entries:[pending]});
+  a.equal((await search()).length,1);
+});

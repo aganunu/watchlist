@@ -152,3 +152,19 @@ test('upstream redirects are errors and never forward query credentials',async()
   assert.equal(requests,1);
   assert.doesNotMatch(await response.text(),/unapproved|fixture-secret/);
 });
+import {nativeProviders} from './discovery.mjs';
+test('APK adapter enforces exact identity, rights, collections and credential-free HTTPS',async()=>{
+  const [direct]=nativeProviders(),target={kind:'movie',mediaType:'movie',tmdbId:52230};
+  for(const [options,count] of [[{},1],[{collection:'feature_films'},1],[{license:'unknown'},0],[{collection:'community'},0],[{ids:['one','two']},0]]){
+    const fixture=archiveFetch(options);
+    const rows=await direct.lookup(target,new AbortController().signal,(href,opts)=>{
+      const url=new URL(href);
+      assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
+      assert.equal(opts.referrerPolicy,'no-referrer');assert.equal(url.protocol,'https:');
+      if(url.hostname==='www.wikidata.org')assert.equal(url.searchParams.get('origin'),'*');
+      return fixture.fetcher(url,{...opts,redirect:'manual'});
+    });
+    assert.equal(rows.length,count);
+  }
+  assert.deepEqual(await direct.lookup({...target,kind:'episode'},null,deny),[]);
+});

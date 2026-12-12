@@ -2,13 +2,9 @@ import { SaxesParser } from 'saxes';
 
 const MAX = 256 * 1024;
 const MAX_REGISTRY = 530 * 1024;
-const HASH = /^[0-9a-f]{40}$/i;
-const FILE = /\.(mp4|m4v|webm|mkv)$/i;
-const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+import {HASH,FILE,ID,body,upstream,archiveLookup} from './discovery.mjs';
 const PATH = /^\/torznab\/v1\/(?:(movie)\/([1-9]\d{0,8})|(tv)\/([1-9]\d{0,8})\/([1-9]\d{0,3})\/([1-9]\d{0,3}))\.json$/;
 const RIGHTS = /^(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain)$/i;
-const WIKIDATA = 'https://www.wikidata.org/w/api.php';
-const ARCHIVE = 'https://archive.org/metadata/';
 const HINTS = new Set(['title', 'originalTitle', 'episodeTitle', 'year']);
 const noControls = /^[^\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+$/u;
 
@@ -49,81 +45,6 @@ function providerList(env) {
         || (row.manifest?.length ?? 0) > 500) throw Error('Invalid index configuration');
     return {...row,url,key};
   });
-}
-
-async function body(response, limit) {
-  if (!response.ok || !response.body) throw Error('Unavailable response');
-  const reader = response.body.getReader(), decoder = new TextDecoder('utf-8',{fatal:true});
-  let text = '', size = 0;
-  try {
-    for (;;) {
-      const {done,value} = await reader.read();
-      if (done) return text + decoder.decode();
-      size += value.byteLength;
-      if (size > limit) throw Error('Oversized response');
-      text += decoder.decode(value,{stream:true});
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
-}
-
-async function upstream(fetcher, url, format, limit, signal) {
-  return body(await fetcher(url,{
-    // Workerd supports manual redirects. A 3xx is rejected by body() before it can be followed.
-    redirect:'manual', signal,
-    headers:{Accept:format,'User-Agent':'Watchlist/150 (open film catalogue lookup)'},
-  }),limit);
-}
-
-function statements(entity, property) {
-  return (entity?.claims?.[property] ?? []).flatMap(row => {
-    const value = row?.mainsnak?.datavalue?.value;
-    return row?.rank !== 'deprecated' && typeof value === 'string' ? [value] : [];
-  });
-}
-
-function archiveRights(url) {
-  if (['http://creativecommons.org/licenses/publicdomain/','https://creativecommons.org/publicdomain/mark/1.0/'].includes(url)) return 'Public Domain';
-  if (url === 'https://creativecommons.org/publicdomain/zero/1.0/') return 'CC0 1.0';
-  if (typeof url !== 'string') return '';
-  const match = /^https?:\/\/creativecommons\.org\/licenses\/(by|by-sa)\/([1-4]\.0)(?:\/[a-z]{2})?\/?$/.exec(url);
-  return match ? 'CC '+match[1].toUpperCase()+' '+match[2] : '';
-}
-
-async function archiveLookup(provider,target,fetcher,signal) {
-  if (target.kind !== 'movie') return [];
-  const tmdb = String(target.tmdbId);
-  async function get(url,params) {
-    const endpoint = new URL(url);
-    if (params) endpoint.search = new URLSearchParams({...params,format:'json'});
-    return JSON.parse(await upstream(fetcher,endpoint,'application/json',1024*1024,signal));
-  }
-  const search = await get(WIKIDATA,{action:'query',list:'search',srnamespace:'0',srlimit:'4',srsearch:'haswbstatement:P4947='+tmdb});
-  const ids = search.query.search.slice(0,4).map(row=>row.title).filter(id=>/^Q[1-9]\d{0,15}$/.test(id));
-  if (!ids.length) return [];
-  const found = await get(WIKIDATA,{action:'wbgetentities',ids:ids.join('|'),props:'claims'});
-  const exact = Object.entries(found.entities).filter(([id,row])=>ids.includes(id)&&row.id===id&&statements(row,'P4947').includes(tmdb));
-  if (exact.length !== 1) return [];
-  const items = new Set(statements(exact[0][1],'P724').filter(id=>ID.test(id)));
-  if (items.size !== 1) return [];
-  const [id] = items;
-  const {metadata:m,files} = await get(ARCHIVE+id);
-  const rights = archiveRights(m?.licenseurl);
-  const collections = typeof m?.collection === 'string' ? [m.collection] : m?.collection;
-  if (m?.identifier !== id || m.mediatype !== 'movies' || !rights || typeof m.title !== 'string' || !m.title.trim()
-      || !Array.isArray(collections) || !collections.some(c=>provider.collections.includes(c)) || !Array.isArray(files)) return [];
-  const hashes = new Set(files.filter(f=>f?.source==='metadata'&&f.format==='Archive BitTorrent'&&f.name===id+'_archive.torrent'
-    && typeof f.btih==='string'&&HASH.test(f.btih)).map(f=>f.btih.toLowerCase()));
-  const playable = files.some(f=>{
-    if (!f || [true,'true'].includes(f.private) || !['original','derivative'].includes(f.source)
-        || typeof f.name !== 'string' || !FILE.test(f.name)) return false;
-    return [id,id+'.ia',id+'_512kb'].includes(f.name.slice(0,f.name.lastIndexOf('.')));
-  });
-  return hashes.size === 1 && playable ? [
-    {target,hash:[...hashes][0],title:m.title.slice(0,160),rights,metadataPending:true,publicTracker:'internet-archive'}
-  ] : [];
 }
 
 function parseTorznab(text) {

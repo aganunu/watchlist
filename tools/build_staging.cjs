@@ -78,6 +78,8 @@ function buildStaging(output, key, sourceRef = '', {native = false} = {}) {
     .replace('<body>',native?'<body>':'<body>\n<aside style="padding:8px 12px;background:#78350f;color:white">Watchlist Beta 150 · STAGING · только тестовые данные</aside>')
     .replace('<script>','<script>\nif(location.href.startsWith("https://aganunu.github.io/")&&!location.pathname.startsWith("/watchlist-staging/"))throw new Error("Staging page served outside its assigned path");');
   if (native) {
+    const discovery=read('integrations/torznab/workers/discovery.mjs').replace(/\nexport \{[^}]+\};\s*$/,'');
+    html=html.replace('const b150DirectProviders=[];',()=> 'const b150DirectProviders=(()=>{\n'+discovery+'\nreturn nativeProviders();})();');
     const registration = html.split('\n').find(line => line.includes('navigator.serviceWorker.register(\'./sw.js?v='));
     if (!registration) throw new Error('Missing staged Service Worker registration.');
     html = html.replace(registration, '  // The APK bundles this shell and does not register a candidate web worker.');
