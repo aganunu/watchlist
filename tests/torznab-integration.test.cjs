@@ -119,3 +119,27 @@ test('torrent continuation accepts only an unambiguous sibling in an approved pa
     sibling.name=name;a.equal(pick({file,torrent},next),null);
   }
 });
+
+test('archive continuation is opt-in and rejects changed ownership, stale sessions and ambiguous sources',async()=>{
+  const fragment=html.slice(html.indexOf('const b152EpisodeMirrors='),html.indexOf('function openAdjacentEpisodeSource'));
+  const next={...tv,identityKey:'series'},source={archiveMirror:'https://example.invalid/first.mp4',managedGateway:'classic-direct'};
+  const direct={id:'classic-direct'},attempt={phase:'ended'},calls=[];
+  let enabled=true,owner='one',resume=false,responses;
+  const ctx=vm.createContext({b25Refs:new WeakMap(),playbackSafeUrl:x=>x,b25Owner:()=>owner,
+    activePlaybackTarget:{...next,episodeNumber:2},playerAttempt:attempt,modalRevision:1,playerRequestToken:1,
+    b23AutoNextEnabled:()=>enabled,document:{hidden:false,createElement:()=>({remove(){},setAttribute(){}})},
+    tvfixModalOpen:()=>false,currentView:'player',resumablePlaybackProgress:()=>resume,playbackProgressForTarget:()=>null,
+    b17TargetItem:()=>null,b141Connections:()=>[direct],b150DirectProviders:[direct],B25Catalog:C,
+    b141TorrentLookup:()=>responses(),startPlayer:(t,ref)=>calls.push([t,ref.url]),AbortController,clearTimeout,setTimeout});
+  vm.runInContext(fragment,ctx);
+  const ref=ctx.activePlaybackSourceRef=ctx.b152MirrorRef(source);
+  const row={...source,key:C.identity(next),archiveMirror:'https://example.invalid/next.mp4'};
+  const run=async fn=>{responses=fn;ctx.b151ScheduleTorrentNext({isConnected:true,append(){}},next,attempt,1,0);await new Promise(r=>setImmediate(r))};
+  enabled=false;await run(()=>[row]);enabled=true;
+  resume=true;await run(()=>[row]);resume=false;
+  await run(()=>[row,row]);await run(()=>[{...row,key:'tv:42:2:1'}]);
+  await run(()=>{owner='two';return [row]});owner='one';
+  await run(()=>{ctx.activePlaybackSourceRef=null;return [row]});ctx.activePlaybackSourceRef=ref;
+  a.equal(calls.length,0);
+  await run(()=>[row]);a.deepEqual(calls,[[next,row.archiveMirror]]);
+});
