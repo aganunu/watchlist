@@ -1,141 +1,141 @@
-title,group,year,country_Q,genre_Q,metadata,tmdb,status,torrents,reason,peers,torrent_files,p2p_first_frame,https_range,https_first_frame
-A Trip to the Moon,classic,1902,Q142,Q157394|Q157443|Q226730|Q471839,True,775,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-The Great Train Robbery (1903 film),classic,1903,Q30,Q172980|Q188473|Q21590660|Q226730|Q491158|Q496523,True,5698,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-The Cabinet of Dr. Caligari,classic,1920,Q183,Q109629396|Q1135802|Q114413232|Q157394|Q200092|Q226730|Q5769663|Q790192|Q959790,True,234,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-The Kid (1921 film),classic,1921,Q30,Q130232|Q226730|Q859369|Q95952108,True,10098,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Nosferatu,classic,1922,Q183,Q130232|Q200092|Q2137852|Q226730,True,653,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-Sherlock Jr.,classic,1924,Q30,Q1054574|Q157443|Q188473|Q226730,True,992,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-Battleship Potemkin,classic,1925,Q15180,Q130232|Q1935609|Q226730|Q7168625,True,643,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-The General (1926 film),classic,1926,Q30,Q118612349|Q226730|Q369747,True,961,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-Metropolis (1927 film),classic,1927,Q41304,Q108084492|Q130232|Q20443008|Q226730|Q471839,True,19,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-Un Chien Andalou,classic,1929,Q142,Q1190502|Q157394|Q200092|Q226730,True,626,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-M (1931 film),classic,1931,Q183|Q41304,Q130232|Q185867|Q2484376,True,832,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-King Kong (1933 film),classic,1933,Q30,Q1065444|Q130232|Q157394|Q200092|Q319221|Q471839,True,244,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-The 39 Steps (1935 film),classic,1935,Q145,Q1200678|Q130232|Q2297927|Q2484376|Q959790,True,260,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Modern Times (film),classic,1936,Q30,Q118612349|Q192881|Q226730|Q859369,True,3082,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-The Wizard of Oz (1939 film),classic,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a
-Citizen Kane,classic,1941,Q30,Q1200678|Q12912091|Q130232|Q21401869|Q645928,True,15,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Casablanca (film),classic,1942,Q30,Q1054574|Q130232|Q185867|Q21401869|Q369747,True,289,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Bicycle Thieves,classic,1948,Q38,Q1135802|Q130232,True,5156,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Rashomon,classic,1950,Q17,Q130232|Q169672|Q21401869|Q3327002|Q959790,True,548,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Seven Samurai,classic,1954,Q17,Q130232|Q169672|Q188473|Q319221|Q652256|Q7168625,True,346,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Pather Panchali,classic,1955,Q668,Q102429885|Q130232,True,5801,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-The Seventh Seal,classic,1957,Q34,Q130232|Q157394|Q17013749,True,490,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-The 400 Blows,classic,1959,Q142,Q130232|Q959790,True,147,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-Psycho (1960 film),classic,1960,Q30,Q109629396|Q109733304|Q11304653|Q113485322|Q1200678|Q130232|Q185867|Q19367312|Q200092|Q20442589|Q2484376|Q459290|Q63214877|Q853630|Q959790,True,539,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-La Dolce Vita,classic,1960,Q142|Q38,Q130232|Q157443,True,439,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Carnival of Souls,classic,1962,Q30,Q200092|Q31888058|Q604725,True,16093,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-Night of the Living Dead,classic,1968,Q30,Q10663882|Q1067324|Q11304653|Q114413232|Q1200678|Q130232|Q200092|Q2484376|Q3072049|Q459290|Q471839|Q5769663|Q909586,True,10331,found,1,,unknown,timeout,not reached,206,unmeasured
-Charade (1963 film),classic,1963,Q30,Q1200678|Q16950433|Q19367312|Q22981906|Q860626,True,4808,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-The Gold Rush,classic,1925,Q30,Q118612349|Q157443|Q226730|Q95952108,True,962,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-His Girl Friday,classic,1940,Q30,Q118612349|Q130232|Q5151497|Q859369,True,3085,found,1,,unknown,timeout,not reached,206,yes
-The Godfather,world,1972,Q30|Q38,Q109733630|Q11304653|Q113485322|Q116514801|Q130232|Q17013749|Q19367312|Q2484376|Q652256|Q7444356|Q959790,True,238,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-Solaris (1972 film),world,1972,Q15180,Q108084492|Q1135802|Q130232|Q319221|Q471839,True,593,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Jaws (film),world,1975,Q30,Q10663882|Q109626272|Q11304653|Q15898171|Q200092|Q2484376|Q319221|Q471839,True,578,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Star Wars (film),world,1977,Q30,Q102429885|Q188473|Q319221|Q468478|Q471839,True,11,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Alien (film),world,1979,Q145|Q30,Q102260466|Q10663882|Q11304653|Q1200678|Q1342372|Q157394|Q1776156|Q188473|Q200092|Q20656232|Q2484376|Q319221|Q471839,True,348,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Stalker (1979 film),world,1979,Q15180,Q108084492|Q1135802|Q130232|Q471839,True,1398,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Blade Runner,world,1982,Q30|Q8646,Q113485322|Q130232|Q174526|Q185867|Q188473|Q1894374|Q19367312|Q20443008|Q2421031|Q2484376|Q471839|Q959790,True,78,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Come and See,world,1985,Q15180,Q130232|Q2484376|Q3442060|Q369747|Q80930,True,25237,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Cinema Paradiso,world,1988,Q142|Q38,Q102429885|Q130232,True,11216,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Do the Right Thing,world,1989,Q30,Q130232|Q157443|Q459290|Q5897543,True,925,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Goodfellas,world,1990,Q30,Q109733630|Q11304653|Q113485322|Q116514801|Q130232|Q17013749|Q19367312|Q2484376|Q542475|Q645928|Q7444356|Q959790,True,769,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Jurassic Park (film),world,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a
-Pulp Fiction,world,1994,Q30,Q11304653|Q113485322|Q130232|Q157443|Q1788980|Q188473|Q19367312|Q2421031|Q2484376|Q3990883|Q459290|Q5778924|Q7444356|Q859369|Q959790,True,680,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Chungking Express,world,1994,Q8646,Q1054574|Q859369|Q959790,True,11104,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Dilwale Dulhania Le Jayenge,world,1995,Q668,Q102429885|Q1054574|Q130232|Q157443|Q842256|Q859369,True,19404,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Titanic (1997 film),world,1997,Q30,Q1054574|Q130232|Q17013749|Q1919632|Q21401869|Q652256|Q846544,True,597,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-The Matrix,world,1999,Q30|Q408,Q1341051|Q1535153|Q174526|Q185867|Q188473|Q20443008|Q2484376|Q3990883|Q471839,True,603,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-In the Mood for Love,world,2000,Q142|Q8646|Q869,Q1054574|Q130232,True,843,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Amélie,world,2001,Q142,Q102706436|Q118612349|Q130232|Q157443,True,194,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-City of God (2002 film),world,2002,Q142|Q155,Q102429885|Q130232|Q5897543|Q959790,True,598,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Oldboy (2003 film),world,2003,Q17|Q884,Q1200678|Q130232|Q188473|Q2484376,True,670,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Pan's Labyrinth,world,2006,Q96|Q29,Q157394|Q130232|Q369747|Q1146335,True,1417,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-The Dark Knight,world,2008,Q145|Q30,Q130232|Q1535153|Q188473|Q19367312|Q2421031|Q2484376|Q959790,True,155,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Avatar (2009 film),world,2009,Q30,Q132803402|Q188473|Q25110269|Q319221|Q471839|Q652256|Q904447,True,19995,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Inception,world,2010,Q145|Q30,Q1200678|Q130232|Q188473|Q20656232|Q2484376|Q319221|Q471839|Q496523,True,27205,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-A Separation,world,2011,Q794,Q130232,True,60243,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-The Intouchables,world,2011,Q142,Q130232|Q157443|Q645928,True,77338,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Interstellar (film),world,2014,Q145|Q30,Q104765957|Q130232|Q20443008|Q2484376|Q319221|Q471839|Q725757,True,157336,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Train to Busan,world,2016,Q884,Q188473|Q200092|Q2484376|Q3072049|Q47009776,True,396535,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Roma (2018 film),world,2018,Q30|Q96,Q130232,True,426426,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Parasite (2019 film),world,2019,Q884,Q2484376|Q53094|Q859369,True,496243,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Everything Everywhere All at Once,world,2022,Q30,Q1033891|Q1770859|Q188473|Q21858363|Q471839|Q859369,True,545611,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Barbie (film),world,2023,Q145|Q30,Q1054574|Q1146335|Q118612349|Q1361932|Q138603203|Q1548170|Q157394|Q157443|Q2075808|Q319221|Q842256|Q95440291,True,346698,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Oppenheimer (film),world,2023,Q145|Q30,Q130232|Q17013749|Q2484376|Q645928|Q652256,True,872585,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Dune: Part Two,world,2024,Q1005|Q16|Q28|Q30|Q38|Q664|Q810|Q878,Q188473|Q2973181|Q319221|Q471839|Q652256,True,693134,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Steamboat Willie,animation,1928,Q30,Q157443|Q842256,True,53565,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-Snow White and the Seven Dwarfs (1937 film),animation,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a
-Fantasia (1940 film),animation,1940,Q30,Q157394|Q2118696|Q25110269|Q842256|Q870889,True,756,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Animal Farm (1954 film),animation,1954,Q145,Q128758|Q130232,True,11848,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Fantastic Planet,animation,1973,Q142|Q33946,Q108084492|Q138831212|Q471839,True,16306,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a
-The Lion King,animation,1994,Q30,Q130232|Q1361932|Q319221|Q842256,True,8587,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Toy Story,animation,1995,Q30,Q157394|Q157443|Q319221|Q663106,True,862,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Shrek,animation,2001,Q30,Q157394|Q1637212|Q1957385|Q319221|Q663106,True,808,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Finding Nemo,animation,2003,Q30,Q1361932|Q157443|Q2143665|Q319221,True,12,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Ratatouille (film),animation,2007,Q142|Q17|Q30,Q102429885|Q21401869|Q663106|Q859369,True,2062,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-WALL-E,animation,2008,Q30,Q1054574|Q118612349|Q1341051|Q157443|Q20443008|Q21401869|Q2143665|Q319221|Q4686573|Q471839|Q761469,True,10681,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Frozen (2013 film),animation,2013,Q30,Q102429885|Q1361932|Q157394|Q157443|Q1957385|Q842256|Q859369,True,109445,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Coco (2017 film),animation,2017,Q30|Q96,Q130232|Q1361932|Q157394|Q157443|Q1919632|Q25533274|Q31888058|Q319221|Q842256,True,354912,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Spider-Man: Into the Spider-Verse,animation,2018,Q30,Q130232|Q1535153|Q157443|Q188473|Q319221|Q471839,True,324857,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Flow (2024 film),animation,2024,Q142|Q211|Q31,Q1361932|Q157394|Q319221,True,823219,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Akira (1988 film),anime,1988,Q17,Q1341051|Q174526|Q188473|Q20443008|Q471839,True,149,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-My Neighbor Totoro,anime,1988,Q17,Q130232|Q157394|Q2143665|Q3634883,True,8392,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Grave of the Fireflies,anime,1988,Q17,Q102429885|Q130232|Q15637299|Q21401869|Q31888058|Q4774498,True,12477,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Ghost in the Shell (1995 film),anime,1995,Q145|Q17,Q157394|Q174526|Q188473|Q471839,True,9323,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Princess Mononoke,anime,1997,Q17,Q102429885|Q130232|Q157394|Q188473|Q4774498,True,128,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Spirited Away,anime,2001,Q17,Q102429885|Q130232|Q15637301|Q157394|Q2143665|Q3634883|Q53911753,True,129,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Howl's Moving Castle (film),anime,2004,Q17,Q157394|Q15637301|Q319221|Q471839|Q130232|Q4774498,True,4935,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Paprika (2006 film),anime,2006,Q17,Q109733304|Q174526|Q2484376|Q471839,True,4977,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Your Name,anime,2016,Q17,Q102429885|Q104765957|Q1054574|Q157394,True,372058,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Suzume,anime,2022,Q17,Q102429885|Q130232|Q157394|Q319221|Q628165,True,916224,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-I Love Lucy,tv,,Q30,Q170238|Q9335576,True,2730,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Dragnet (1951 TV series),tv,,Q30,Q2321734,True,3716,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Sherlock Holmes (1954 TV series),tv,,Q30,Q121438691|Q56878968,True,6560,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The Adventures of Robin Hood (TV series),tv,,Q145,Q1366112,True,10393,found,1,,unknown,timeout,not reached,206,yes
-The Twilight Zone (1959 TV series),tv,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a
-The Beverly Hillbillies,tv,,Q30,Q170238,True,1930,found,1,,1,2,no: open timeout,206,yes
-The Lucy Show,tv,,Q30,Q170238,True,2144,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Doctor Who,tv,,Q145,Q104767031|Q1366112|Q140472311|Q343782|Q56064758,True,121,ambiguous,0,,n/a,n/a,n/a,n/a,n/a
-Star Trek: The Original Series,tv,,Q30,Q140472311|Q56064758,True,253,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The Prisoner,tv,,Q145,Q101898470|Q138829387|Q140472311|Q56320653|Q67175872,True,894,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Columbo,tv,1968,Q30,Q9335577,True,873,error,0,"api.tvmaze.com 404, Unavailable response",n/a,n/a,n/a,n/a,n/a
-M*A*S*H (TV series),tv,1972,Q30,Q1786567|Q7696995|Q369747|Q53094|Q859369,True,918,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Twin Peaks,tv,1990,Q30,Q101898470|Q1366112|Q138829387|Q20220309|Q67175872|Q9335577,True,1920,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The X-Files,tv,1993,Q30,Q140472311|Q20220309|Q67175872|Q7644030,True,4087,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Friends,tv,1994,Q30,Q170238|Q84270297|Q9335576,True,1668,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The Sopranos,tv,1999,Q30,Q1366112|Q9335577,True,1398,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The Wire,tv,2002,Q30,Q11396323|Q1366112|Q9335577,True,1438,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Lost (TV series),tv,2004,Q30,Q1366112|Q140472311|Q56064758|Q67175872,True,4607,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Breaking Bad,tv,2008,Q30,Q1366112|Q20652466|Q67175872|Q78528852|Q9335577,True,1396,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Sherlock (TV series),tv,2010,Q145,Q1366112|Q56878968|Q9335577,True,19885,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Game of Thrones,tv,,Q30,Q1366112|Q343782|Q56064758|Q98526245,True,1399,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Black Mirror,tv,,Q145,Q101071244|Q1366112|Q138603206|Q140472311|Q23653|Q67175872,True,42009,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Dark (TV series),tv,,Q183,Q1366112|Q140472311|Q67175872|Q85133165,True,70523,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Money Heist,tv,,Q29,Q20652466|Q343782|Q3990883|Q4984974|Q663106|Q84270297|Q9335577,True,71446,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Squid Game,tv,,Q884,Q101898470|Q1366112|Q15898171|Q343782|Q67175872,True,93405,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The Last of Us (TV series),tv,,Q30,Q104123273|Q1366112|Q67175872,True,100088,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Shōgun (2024 TV series),tv,,Q16|Q30,Q1366112|Q20267837|Q56064758,True,126308,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The Office (American TV series),tv,,Q30,Q170238|Q459435,True,2316,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Stranger Things,tv,2016,Q30,Q102430221|Q1366112|Q140472311|Q1711400|Q20220309|Q98526245,True,66732,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The Crown (TV series),tv,,Q145|Q30,Q1366112|Q20267837,True,65494,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The Flintstones,tv-animation,,Q30,Q170238|Q98526245,True,1996,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-The Simpsons,tv-animation,,Q30,Q4765080|Q53094,True,456,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Futurama,tv-animation,,Q30,Q138600175|Q140472311|Q343782|Q761469|Q9335576,True,615,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-SpongeBob SquarePants,tv-animation,,Q30,Q140472311|Q4765080|Q56064758|Q9335576|Q98526245,True,387,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Avatar: The Last Airbender,tv-animation,,Q30,Q1273568|Q343782|Q56064758|Q859369|Q98526245,True,246,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Adventure Time,tv-animation,,Q30,Q104123273|Q343782|Q56064758|Q9335576|Q98526245,True,15260,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Bluey (2018 TV series),tv-animation,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a
-Rick and Morty,tv-animation,,Q30,Q140472311|Q170238|Q53094,True,60625,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Arcane (TV series),tv-animation,,Q142|Q30,Q223685|Q343782|Q56064758|Q98526245,True,94605,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Gravity Falls,tv-animation,,Q30,Q1273568|Q56064758|Q9335576|Q98526245,True,40075,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Astro Boy (1963 TV series),tv-anime,,Q17,Q15637293|Q5366020,True,10826,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Dragon Ball Z,tv-anime,,Q17,Q15637293|Q15637301|Q15712918|Q5366020,True,12971,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Sailor Moon (TV series),tv-anime,,Q17,Q104530887|Q15286013|Q15637310|Q752321,True,3570,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
-Neon Genesis Evangelion,tv-anime,,Q17,Q101240583|Q1080374|Q15637293|Q15637299|Q3919251|Q4292083,True,890,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Cowboy Bebop,tv-anime,,Q17,Q101240755|Q103016666|Q15712927|Q2421031|Q4235011,True,30991,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Naruto,tv-anime,1999,Q17,Q15637293|Q15637301|Q15712918,True,,missing-id,0,,n/a,n/a,n/a,n/a,n/a
-One Piece (1999 TV series),tv-anime,,Q17,Q111143082|Q135937128|Q15286013|Q15637293|Q15712918,True,37854,error,0,"api.tvmaze.com 404, Unavailable response",n/a,n/a,n/a,n/a,n/a
-Death Note,tv-anime,2003,Q17,Q101240755|Q15637299|Q15637305|Q61942616,True,,missing-id,0,,n/a,n/a,n/a,n/a,n/a
-Attack on Titan (TV series),tv-anime,,Q17,Q101240755|Q103016666|Q138504282|Q15712918|Q794912,True,1429,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a
-Demon Slayer: Kimetsu no Yaiba (TV series),tv-anime,,Q17,Q135684998|Q15637293|Q15637301|Q15712918|Q794912,True,85937,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a
+title,group,year,country_Q,genre_Q,metadata,tmdb,status,torrents,reason,peers,torrent_files,p2p_first_frame,https_range,https_first_frame,commons_variants,commons_range,commons_first_frame
+A Trip to the Moon,classic,1902,Q142,Q157394|Q157443|Q226730|Q471839,True,775,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,4,206,unmeasured
+The Great Train Robbery (1903 film),classic,1903,Q30,Q172980|Q188473|Q21590660|Q226730|Q491158|Q496523,True,5698,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,8,206,unmeasured
+The Cabinet of Dr. Caligari,classic,1920,Q183,Q109629396|Q1135802|Q114413232|Q157394|Q200092|Q226730|Q5769663|Q790192|Q959790,True,234,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,4,206,unmeasured
+The Kid (1921 film),classic,1921,Q30,Q130232|Q226730|Q859369|Q95952108,True,10098,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,4,206,unmeasured
+Nosferatu,classic,1922,Q183,Q130232|Q200092|Q2137852|Q226730,True,653,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,4,206,unmeasured
+Sherlock Jr.,classic,1924,Q30,Q1054574|Q157443|Q188473|Q226730,True,992,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,4,206,yes
+Battleship Potemkin,classic,1925,Q15180,Q130232|Q1935609|Q226730|Q7168625,True,643,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,8,206,unmeasured
+The General (1926 film),classic,1926,Q30,Q118612349|Q226730|Q369747,True,961,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,3,206,unmeasured
+Metropolis (1927 film),classic,1927,Q41304,Q108084492|Q130232|Q20443008|Q226730|Q471839,True,19,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Un Chien Andalou,classic,1929,Q142,Q1190502|Q157394|Q200092|Q226730,True,626,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+M (1931 film),classic,1931,Q183|Q41304,Q130232|Q185867|Q2484376,True,832,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+King Kong (1933 film),classic,1933,Q30,Q1065444|Q130232|Q157394|Q200092|Q319221|Q471839,True,244,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The 39 Steps (1935 film),classic,1935,Q145,Q1200678|Q130232|Q2297927|Q2484376|Q959790,True,260,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Modern Times (film),classic,1936,Q30,Q118612349|Q192881|Q226730|Q859369,True,3082,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Wizard of Oz (1939 film),classic,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Citizen Kane,classic,1941,Q30,Q1200678|Q12912091|Q130232|Q21401869|Q645928,True,15,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Casablanca (film),classic,1942,Q30,Q1054574|Q130232|Q185867|Q21401869|Q369747,True,289,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Bicycle Thieves,classic,1948,Q38,Q1135802|Q130232,True,5156,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Rashomon,classic,1950,Q17,Q130232|Q169672|Q21401869|Q3327002|Q959790,True,548,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Seven Samurai,classic,1954,Q17,Q130232|Q169672|Q188473|Q319221|Q652256|Q7168625,True,346,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Pather Panchali,classic,1955,Q668,Q102429885|Q130232,True,5801,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Seventh Seal,classic,1957,Q34,Q130232|Q157394|Q17013749,True,490,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The 400 Blows,classic,1959,Q142,Q130232|Q959790,True,147,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Psycho (1960 film),classic,1960,Q30,Q109629396|Q109733304|Q11304653|Q113485322|Q1200678|Q130232|Q185867|Q19367312|Q200092|Q20442589|Q2484376|Q459290|Q63214877|Q853630|Q959790,True,539,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+La Dolce Vita,classic,1960,Q142|Q38,Q130232|Q157443,True,439,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Carnival of Souls,classic,1962,Q30,Q200092|Q31888058|Q604725,True,16093,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,4,206,unmeasured
+Night of the Living Dead,classic,1968,Q30,Q10663882|Q1067324|Q11304653|Q114413232|Q1200678|Q130232|Q200092|Q2484376|Q3072049|Q459290|Q471839|Q5769663|Q909586,True,10331,found,1,,unknown,timeout,not reached,206,yes,4,206,unmeasured
+Charade (1963 film),classic,1963,Q30,Q1200678|Q16950433|Q19367312|Q22981906|Q860626,True,4808,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,4,206,unmeasured
+The Gold Rush,classic,1925,Q30,Q118612349|Q157443|Q226730|Q95952108,True,962,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,4,206,unmeasured
+His Girl Friday,classic,1940,Q30,Q118612349|Q130232|Q5151497|Q859369,True,3085,found,1,,unknown,timeout,not reached,206,yes,6,206,unmeasured
+The Godfather,world,1972,Q30|Q38,Q109733630|Q11304653|Q113485322|Q116514801|Q130232|Q17013749|Q19367312|Q2484376|Q652256|Q7444356|Q959790,True,238,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Solaris (1972 film),world,1972,Q15180,Q108084492|Q1135802|Q130232|Q319221|Q471839,True,593,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Jaws (film),world,1975,Q30,Q10663882|Q109626272|Q11304653|Q15898171|Q200092|Q2484376|Q319221|Q471839,True,578,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Star Wars (film),world,1977,Q30,Q102429885|Q188473|Q319221|Q468478|Q471839,True,11,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Alien (film),world,1979,Q145|Q30,Q102260466|Q10663882|Q11304653|Q1200678|Q1342372|Q157394|Q1776156|Q188473|Q200092|Q20656232|Q2484376|Q319221|Q471839,True,348,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Stalker (1979 film),world,1979,Q15180,Q108084492|Q1135802|Q130232|Q471839,True,1398,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Blade Runner,world,1982,Q30|Q8646,Q113485322|Q130232|Q174526|Q185867|Q188473|Q1894374|Q19367312|Q20443008|Q2421031|Q2484376|Q471839|Q959790,True,78,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Come and See,world,1985,Q15180,Q130232|Q2484376|Q3442060|Q369747|Q80930,True,25237,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Cinema Paradiso,world,1988,Q142|Q38,Q102429885|Q130232,True,11216,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Do the Right Thing,world,1989,Q30,Q130232|Q157443|Q459290|Q5897543,True,925,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Goodfellas,world,1990,Q30,Q109733630|Q11304653|Q113485322|Q116514801|Q130232|Q17013749|Q19367312|Q2484376|Q542475|Q645928|Q7444356|Q959790,True,769,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Jurassic Park (film),world,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Pulp Fiction,world,1994,Q30,Q11304653|Q113485322|Q130232|Q157443|Q1788980|Q188473|Q19367312|Q2421031|Q2484376|Q3990883|Q459290|Q5778924|Q7444356|Q859369|Q959790,True,680,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Chungking Express,world,1994,Q8646,Q1054574|Q859369|Q959790,True,11104,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Dilwale Dulhania Le Jayenge,world,1995,Q668,Q102429885|Q1054574|Q130232|Q157443|Q842256|Q859369,True,19404,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Titanic (1997 film),world,1997,Q30,Q1054574|Q130232|Q17013749|Q1919632|Q21401869|Q652256|Q846544,True,597,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Matrix,world,1999,Q30|Q408,Q1341051|Q1535153|Q174526|Q185867|Q188473|Q20443008|Q2484376|Q3990883|Q471839,True,603,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+In the Mood for Love,world,2000,Q142|Q8646|Q869,Q1054574|Q130232,True,843,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Amélie,world,2001,Q142,Q102706436|Q118612349|Q130232|Q157443,True,194,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+City of God (2002 film),world,2002,Q142|Q155,Q102429885|Q130232|Q5897543|Q959790,True,598,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Oldboy (2003 film),world,2003,Q17|Q884,Q1200678|Q130232|Q188473|Q2484376,True,670,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Pan's Labyrinth,world,2006,Q96|Q29,Q157394|Q130232|Q369747|Q1146335,True,1417,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Dark Knight,world,2008,Q145|Q30,Q130232|Q1535153|Q188473|Q19367312|Q2421031|Q2484376|Q959790,True,155,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Avatar (2009 film),world,2009,Q30,Q132803402|Q188473|Q25110269|Q319221|Q471839|Q652256|Q904447,True,19995,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Inception,world,2010,Q145|Q30,Q1200678|Q130232|Q188473|Q20656232|Q2484376|Q319221|Q471839|Q496523,True,27205,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+A Separation,world,2011,Q794,Q130232,True,60243,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Intouchables,world,2011,Q142,Q130232|Q157443|Q645928,True,77338,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Interstellar (film),world,2014,Q145|Q30,Q104765957|Q130232|Q20443008|Q2484376|Q319221|Q471839|Q725757,True,157336,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Train to Busan,world,2016,Q884,Q188473|Q200092|Q2484376|Q3072049|Q47009776,True,396535,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Roma (2018 film),world,2018,Q30|Q96,Q130232,True,426426,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Parasite (2019 film),world,2019,Q884,Q2484376|Q53094|Q859369,True,496243,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Everything Everywhere All at Once,world,2022,Q30,Q1033891|Q1770859|Q188473|Q21858363|Q471839|Q859369,True,545611,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Barbie (film),world,2023,Q145|Q30,Q1054574|Q1146335|Q118612349|Q1361932|Q138603203|Q1548170|Q157394|Q157443|Q2075808|Q319221|Q842256|Q95440291,True,346698,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Oppenheimer (film),world,2023,Q145|Q30,Q130232|Q17013749|Q2484376|Q645928|Q652256,True,872585,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Dune: Part Two,world,2024,Q1005|Q16|Q28|Q30|Q38|Q664|Q810|Q878,Q188473|Q2973181|Q319221|Q471839|Q652256,True,693134,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Steamboat Willie,animation,1928,Q30,Q157443|Q842256,True,53565,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,4,206,unmeasured
+Snow White and the Seven Dwarfs (1937 film),animation,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Fantasia (1940 film),animation,1940,Q30,Q157394|Q2118696|Q25110269|Q842256|Q870889,True,756,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Animal Farm (1954 film),animation,1954,Q145,Q128758|Q130232,True,11848,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Fantastic Planet,animation,1973,Q142|Q33946,Q108084492|Q138831212|Q471839,True,16306,empty,0,"archive item failed identity, rights, file or torrent checks",n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Lion King,animation,1994,Q30,Q130232|Q1361932|Q319221|Q842256,True,8587,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Toy Story,animation,1995,Q30,Q157394|Q157443|Q319221|Q663106,True,862,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Shrek,animation,2001,Q30,Q157394|Q1637212|Q1957385|Q319221|Q663106,True,808,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Finding Nemo,animation,2003,Q30,Q1361932|Q157443|Q2143665|Q319221,True,12,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Ratatouille (film),animation,2007,Q142|Q17|Q30,Q102429885|Q21401869|Q663106|Q859369,True,2062,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+WALL-E,animation,2008,Q30,Q1054574|Q118612349|Q1341051|Q157443|Q20443008|Q21401869|Q2143665|Q319221|Q4686573|Q471839|Q761469,True,10681,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Frozen (2013 film),animation,2013,Q30,Q102429885|Q1361932|Q157394|Q157443|Q1957385|Q842256|Q859369,True,109445,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Coco (2017 film),animation,2017,Q30|Q96,Q130232|Q1361932|Q157394|Q157443|Q1919632|Q25533274|Q31888058|Q319221|Q842256,True,354912,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Spider-Man: Into the Spider-Verse,animation,2018,Q30,Q130232|Q1535153|Q157443|Q188473|Q319221|Q471839,True,324857,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Flow (2024 film),animation,2024,Q142|Q211|Q31,Q1361932|Q157394|Q319221,True,823219,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Akira (1988 film),anime,1988,Q17,Q1341051|Q174526|Q188473|Q20443008|Q471839,True,149,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+My Neighbor Totoro,anime,1988,Q17,Q130232|Q157394|Q2143665|Q3634883,True,8392,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Grave of the Fireflies,anime,1988,Q17,Q102429885|Q130232|Q15637299|Q21401869|Q31888058|Q4774498,True,12477,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Ghost in the Shell (1995 film),anime,1995,Q145|Q17,Q157394|Q174526|Q188473|Q471839,True,9323,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Princess Mononoke,anime,1997,Q17,Q102429885|Q130232|Q157394|Q188473|Q4774498,True,128,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Spirited Away,anime,2001,Q17,Q102429885|Q130232|Q15637301|Q157394|Q2143665|Q3634883|Q53911753,True,129,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Howl's Moving Castle (film),anime,2004,Q17,Q157394|Q15637301|Q319221|Q471839|Q130232|Q4774498,True,4935,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Paprika (2006 film),anime,2006,Q17,Q109733304|Q174526|Q2484376|Q471839,True,4977,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Your Name,anime,2016,Q17,Q102429885|Q104765957|Q1054574|Q157394,True,372058,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Suzume,anime,2022,Q17,Q102429885|Q130232|Q157394|Q319221|Q628165,True,916224,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+I Love Lucy,tv,,Q30,Q170238|Q9335576,True,2730,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Dragnet (1951 TV series),tv,,Q30,Q2321734,True,3716,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Sherlock Holmes (1954 TV series),tv,,Q30,Q121438691|Q56878968,True,6560,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Adventures of Robin Hood (TV series),tv,,Q145,Q1366112,True,10393,found,1,,unknown,timeout,not reached,206,yes,n/a,n/a,n/a
+The Twilight Zone (1959 TV series),tv,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Beverly Hillbillies,tv,,Q30,Q170238,True,1930,found,1,,1,2,no: open timeout,206,yes,n/a,n/a,n/a
+The Lucy Show,tv,,Q30,Q170238,True,2144,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Doctor Who,tv,,Q145,Q104767031|Q1366112|Q140472311|Q343782|Q56064758,True,121,ambiguous,0,,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Star Trek: The Original Series,tv,,Q30,Q140472311|Q56064758,True,253,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Prisoner,tv,,Q145,Q101898470|Q138829387|Q140472311|Q56320653|Q67175872,True,894,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Columbo,tv,1968,Q30,Q9335577,True,873,error,0,"api.tvmaze.com 404, Unavailable response",n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+M*A*S*H (TV series),tv,1972,Q30,Q1786567|Q7696995|Q369747|Q53094|Q859369,True,918,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Twin Peaks,tv,1990,Q30,Q101898470|Q1366112|Q138829387|Q20220309|Q67175872|Q9335577,True,1920,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The X-Files,tv,1993,Q30,Q140472311|Q20220309|Q67175872|Q7644030,True,4087,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Friends,tv,1994,Q30,Q170238|Q84270297|Q9335576,True,1668,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Sopranos,tv,1999,Q30,Q1366112|Q9335577,True,1398,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Wire,tv,2002,Q30,Q11396323|Q1366112|Q9335577,True,1438,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Lost (TV series),tv,2004,Q30,Q1366112|Q140472311|Q56064758|Q67175872,True,4607,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Breaking Bad,tv,2008,Q30,Q1366112|Q20652466|Q67175872|Q78528852|Q9335577,True,1396,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Sherlock (TV series),tv,2010,Q145,Q1366112|Q56878968|Q9335577,True,19885,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Game of Thrones,tv,,Q30,Q1366112|Q343782|Q56064758|Q98526245,True,1399,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Black Mirror,tv,,Q145,Q101071244|Q1366112|Q138603206|Q140472311|Q23653|Q67175872,True,42009,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Dark (TV series),tv,,Q183,Q1366112|Q140472311|Q67175872|Q85133165,True,70523,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Money Heist,tv,,Q29,Q20652466|Q343782|Q3990883|Q4984974|Q663106|Q84270297|Q9335577,True,71446,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Squid Game,tv,,Q884,Q101898470|Q1366112|Q15898171|Q343782|Q67175872,True,93405,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Last of Us (TV series),tv,,Q30,Q104123273|Q1366112|Q67175872,True,100088,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Shōgun (2024 TV series),tv,,Q16|Q30,Q1366112|Q20267837|Q56064758,True,126308,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Office (American TV series),tv,,Q30,Q170238|Q459435,True,2316,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Stranger Things,tv,2016,Q30,Q102430221|Q1366112|Q140472311|Q1711400|Q20220309|Q98526245,True,66732,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Crown (TV series),tv,,Q145|Q30,Q1366112|Q20267837,True,65494,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Flintstones,tv-animation,,Q30,Q170238|Q98526245,True,1996,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+The Simpsons,tv-animation,,Q30,Q4765080|Q53094,True,456,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Futurama,tv-animation,,Q30,Q138600175|Q140472311|Q343782|Q761469|Q9335576,True,615,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+SpongeBob SquarePants,tv-animation,,Q30,Q140472311|Q4765080|Q56064758|Q9335576|Q98526245,True,387,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Avatar: The Last Airbender,tv-animation,,Q30,Q1273568|Q343782|Q56064758|Q859369|Q98526245,True,246,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Adventure Time,tv-animation,,Q30,Q104123273|Q343782|Q56064758|Q9335576|Q98526245,True,15260,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Bluey (2018 TV series),tv-animation,,,,False,,missing-id,0,,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Rick and Morty,tv-animation,,Q30,Q140472311|Q170238|Q53094,True,60625,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Arcane (TV series),tv-animation,,Q142|Q30,Q223685|Q343782|Q56064758|Q98526245,True,94605,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Gravity Falls,tv-animation,,Q30,Q1273568|Q56064758|Q9335576|Q98526245,True,40075,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Astro Boy (1963 TV series),tv-anime,,Q17,Q15637293|Q5366020,True,10826,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Dragon Ball Z,tv-anime,,Q17,Q15637293|Q15637301|Q15712918|Q5366020,True,12971,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Sailor Moon (TV series),tv-anime,,Q17,Q104530887|Q15286013|Q15637310|Q752321,True,3570,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Neon Genesis Evangelion,tv-anime,,Q17,Q101240583|Q1080374|Q15637293|Q15637299|Q3919251|Q4292083,True,890,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Cowboy Bebop,tv-anime,,Q17,Q101240755|Q103016666|Q15712927|Q2421031|Q4235011,True,30991,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Naruto,tv-anime,1999,Q17,Q15637293|Q15637301|Q15712918,True,,missing-id,0,,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+One Piece (1999 TV series),tv-anime,,Q17,Q111143082|Q135937128|Q15286013|Q15637293|Q15712918,True,37854,error,0,"api.tvmaze.com 404, Unavailable response",n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Death Note,tv-anime,2003,Q17,Q101240755|Q15637299|Q15637305|Q61942616,True,,missing-id,0,,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Attack on Titan (TV series),tv-anime,,Q17,Q101240755|Q103016666|Q138504282|Q15712918|Q794912,True,1429,empty,0,no matching episode in Classic TV,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+Demon Slayer: Kimetsu no Yaiba (TV series),tv-anime,,Q17,Q135684998|Q15637293|Q15637301|Q15712918|Q794912,True,85937,empty,0,no verified crosswalk,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
