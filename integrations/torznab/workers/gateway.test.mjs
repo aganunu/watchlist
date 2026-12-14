@@ -248,3 +248,20 @@ test('HTTPS fallback requires an exact IA host, item directory, license and veri
   for(const diff of [{is_dark:true},{d1:'dn601201.us.archive.org.example.org'},{dir:'/0/items/Other'},{dir:'/0/items/../OpenFilm'}])
     assert.equal((await lookup(diff)).archiveMirror,undefined);
 });
+
+test('Blender PeerTube scope, attribution, hash and exact web seed are mandatory',async()=>{
+  const direct=nativeProviders({blender:{42:'Example'}}).find(r=>r.id==='blender-direct');
+  const uuid='a'.repeat(36),fileUrl='https://video.blender.org/object-storage/web_videos/'+uuid+'-480.mp4';
+  const video={uuid,name:'Example - Blender Open Movie',channel:{name:'blender_open_movies',host:'video.blender.org'},
+    isLocal:true,state:{id:1},privacy:{id:1},licence:{id:1},files:[{size:1024,resolution:{label:'480p'},fileUrl,magnetUri:'magnet:?xt=urn:btih:'+hash+'&ws='+encodeURIComponent(fileUrl)+'&tr=https://other.invalid'}]};
+  const run=(diff={},tmdbId=42)=>direct.lookup({kind:'movie',mediaType:'movie',tmdbId},null,async (href,options)=>{
+    assert.equal(new URL(href).origin,'https://video.blender.org');
+    assert.equal(options.credentials,'omit');
+    return Response.json(href.includes('/video-channels/')?{total:1,data:[video]}:{...video,...diff});
+  });
+  const result=await run();
+  assert.equal(result.length,1);assert.equal(result[0].archiveMirror,fileUrl);assert.equal(result[0].hash,hash);
+  assert.ok(!JSON.stringify(result).includes('other.invalid'));
+  for(const diff of [{isLocal:false},{name:'Example - Teaser'},{licence:null},{channel:{}},{files:[{...video.files[0],fileUrl:'https://other.invalid/v.mp4'}]}])assert.deepEqual(await run(diff),[]);
+  assert.deepEqual(await run({},43),[]);
+});

@@ -198,11 +198,72 @@ async function classicRelease(provider,target,get,show,ep){
 }
 
 // APK adapters are compiled in. No executable code, credentials or URLs from a catalogue.
+// Official PeerTube channel only. Never pass provider-supplied trackers, web seeds
+// or arbitrary magnet parameters to the embedded process.
+async function peerHash(file,fetcher,signal,parse){
+  if(typeof file.magnetUri==='string'){
+    if(!file.magnetUri.startsWith('magnet:?')||file.magnetUri.length>8192)return;
+    const params=new URLSearchParams(file.magnetUri.slice(8));
+    if(params.getAll('xt').length!==1||params.get('ws')!==file.fileUrl)return;
+    return params.get('xt')?.match(/^urn:btih:([0-9a-f]{40})$/i)?.[1];
+  }
+  if(!parse||!/^https:\/\/video\.blender\.org\/lazy-static\/torrents\/[a-f0-9-]{36}-\d{2,4}\.torrent$/.test(file.torrentUrl))return;
+  const r=await fetcher(file.torrentUrl,{signal});
+  if(!r.ok||!r.body)return;
+  const reader=r.body.getReader(),data=new Uint8Array(512*1024);
+  let length=0;
+  try{
+    while(true){
+      const part=await reader.read();
+      if(part.done)break;
+      if(length+part.value.byteLength>data.length)return;
+      data.set(part.value,length);length+=part.value.byteLength;
+    }
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+  const bytes=data.subarray(0,length),text=new TextDecoder('latin1').decode(bytes);
+  if(!text.includes('6:lengthi'+file.size+'e')||!text.includes('/'+file.fileUrl.split('/').pop())||text.includes('5:filesl'))return;
+  return (await parse(bytes)).match(/^magnet:\?xt=urn:btih:([0-9a-f]{40})$/)?.[1];
+}
+async function blenderLookup(provider,target,fetcher,signal){
+  const name=provider.index?.blender?.[target.tmdbId];
+  if(!name)return [];
+  const base='https://video.blender.org/api/v1/',channel='blender_open_movies';
+  const get=api(fetcher,signal);
+  const title=v=>String(v||'').split(/\s+[-–]\s+/)[0].replace(/\s+\d+fps \d+k$/i,'').trim().toLowerCase();
+  const candidates=[];
+  for(let start=0;start<500;start+=100){
+    const page=await get(base+'video-channels/'+channel+'/videos',{count:100,start});
+    if(!Array.isArray(page.data)||!Number.isSafeInteger(page.total)||page.total>500)throw Error('Channel unavailable');
+    for(const video of page.data)if(title(video.name)===name.toLowerCase()&&/^[a-f0-9-]{36}$/.test(video.uuid)&&
+      !/\b(trailer|teaser|preview|making of)\b/i.test(video.name)&&[1,2].includes(video.licence?.id))candidates.push(video.uuid);
+    if(start+100>=page.total)break;
+  }
+  const rows=[];
+  for(const uuid of candidates.slice(0,3)){
+    const v=await get(base+'videos/'+uuid);
+    if(v.uuid!==uuid||v.channel?.name!==channel||v.channel.host!=='video.blender.org'||!v.isLocal||
+      v.state?.id!==1||v.privacy?.id!==1||v.nsfw||v.isLive||title(v.name)!==name.toLowerCase()||
+      /\b(trailer|teaser|preview|making of)\b/i.test(v.name)||![1,2].includes(v.licence?.id)||!Array.isArray(v.files))continue;
+    const outputs=await Promise.allSettled(v.files.slice(0,8).map(async file=>{
+      const quality=Number(file.resolution?.label?.match(/^(360|480|720|1080)p$/)?.[1]);
+      if(!quality||!Number.isSafeInteger(file.size)||file.size<=0||
+        !/^https:\/\/video\.blender\.org\/object-storage\/web_videos\/[a-f0-9-]{36}-\d{2,4}\.mp4$/.test(file.fileUrl))return;
+      const hash=await peerHash(file,fetcher,signal,provider.parse);
+      if(!hash)return;
+      return {target,title:v.name.slice(0,135)+' · Blender Studio',hash:hash.toLowerCase(),quality,
+        releaseBytes:file.size,rights:v.licence.id===1?'CC BY':'CC BY-SA',metadataPending:true,
+        archiveMirror:file.fileUrl,attributionUrl:'https://video.blender.org/videos/watch/'+uuid};
+    }));
+    for(const result of outputs)if(result.value)rows.push(result.value);
+  }
+  return rows;
+}
 function discoverySpecs(){return [{id:'archive-direct',name:'Internet Archive',adapter:'archive',collections:['prelinger','feature_films','silent_films','Film_Noir','animationandcartoons','classic_cartoons','short_films','educationalfilms']},
-    {id:'classic-direct',name:'Classic TV · TVmaze',adapter:'classic',episodes:true,collections:['classic_tv']}];}
-function nativeProviders(index=null) {
+    {id:'classic-direct',name:'Classic TV · TVmaze',adapter:'classic',episodes:true,collections:['classic_tv']},
+    {id:'blender-direct',name:'Blender Open Movies',adapter:'blender'}];}
+function nativeProviders(index=null,parse=null) {
   const cooldown=new Map(),series=new Map();
-  const adapters = new Map([['archive',archiveLookup],['classic',classicTV]]);
+  const adapters = new Map([['archive',archiveLookup],['classic',classicTV],['blender',blenderLookup]]);
   const specs=discoverySpecs();
   return Object.freeze(specs.map(spec=>Object.freeze({
     id:spec.id,name:spec.name,episodes:!!spec.episodes,adapter:'direct',endpoint:'direct:'+spec.id,
@@ -215,7 +276,9 @@ function nativeProviders(index=null) {
       }else if(target.kind!=='movie'||target.mediaType!=='movie')return [];
       const request=(endpoint,options)=>{
         const url=new URL(endpoint);
-        if(url.origin==='https://www.wikidata.org'&&url.pathname==='/w/api.php')url.searchParams.set('origin','*');
+        if(spec.adapter==='blender'){
+          if(url.origin!=='https://video.blender.org'||!(url.pathname.startsWith('/api/v1/')||url.pathname.startsWith('/lazy-static/torrents/')))throw Error('Unknown channel');
+        }else if(url.origin==='https://www.wikidata.org'&&url.pathname==='/w/api.php')url.searchParams.set('origin','*');
         else if(!(spec.episodes&&url.origin==='https://api.tvmaze.com')&&!(url.origin==='https://archive.org'&&(url.pathname.startsWith('/metadata/')||spec.episodes&&url.pathname==='/advancedsearch.php')))throw Error('Unknown origin');
         if(cooldown.get(url.origin)>Date.now())throw Error('Rate limited');
         return fetcher(url.href,{signal:options.signal,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',
@@ -227,7 +290,7 @@ function nativeProviders(index=null) {
           return response;
         });
       };
-      return adapters.get(spec.adapter)({...spec,series,index,airDate:target.episodeAirDate,originalTitle:target.originalTitle||target.title,year:target.year},safe,request,signal);
+      return adapters.get(spec.adapter)({...spec,series,index,parse,airDate:target.episodeAirDate,originalTitle:target.originalTitle||target.title,year:target.year},safe,request,signal);
     }
   })));
 }
