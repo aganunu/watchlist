@@ -143,3 +143,20 @@ test('archive continuation is opt-in and rejects changed ownership, stale sessio
   a.equal(calls.length,0);
   await run(()=>[row]);a.deepEqual(calls,[[next,row.archiveMirror]]);
 });
+
+test('multi-stage episode discovery gets its own bounded deadline and honours immediate cancellation',async()=>{
+  const prior=ctx.setTimeout, delays=[];
+  ctx.setTimeout=(fn,ms)=>{delays.push(ms);return prior(fn,ms)};
+  try{
+    for(const episodes of [false,true]){
+      const controller=new AbortController();
+      const direct={episodes,endpoint:'direct:test',lookup:async(_,signal)=>{
+        controller.abort();
+        a.equal(signal.aborted,true);
+        return [];
+      }};
+      await a.rejects(ctx.b109TorrentCatalogue('',{direct,target:episodes?tv:target,signal:controller.signal,fresh:true}),/Discovery cancelled/);
+    }
+    a.deepEqual(delays,[7500,16000]);
+  }finally{ctx.setTimeout=prior}
+});

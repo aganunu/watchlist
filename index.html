@@ -7858,7 +7858,7 @@ async function b109TorrentCatalogue(url,{signal,fresh=false,target,direct=null,s
   try{
     let rows;
     if(direct){
-      const ctl=new AbortController(),cancel=()=>ctl.abort(),timer=setTimeout(cancel,7500);
+      const ctl=new AbortController(),cancel=()=>ctl.abort(),timer=setTimeout(cancel,direct.episodes?16000:7500);
       signal?.addEventListener('abort',cancel,{once:true});
       try{
         const entries=await direct.lookup(target,ctl.signal);
