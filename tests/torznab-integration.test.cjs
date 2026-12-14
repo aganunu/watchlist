@@ -160,3 +160,30 @@ test('multi-stage episode discovery gets its own bounded deadline and honours im
     a.deepEqual(delays,[7500,16000]);
   }finally{ctx.setTimeout=prior}
 });
+
+test('torrent recommendation accounts for decoder, readiness, peers and backup without changing manual order',()=>{
+  const rank=vm.runInNewContext(html.slice(html.indexOf('function b155OrderReleases'),html.indexOf('function b65TorrentAudioOptions'))+';b155OrderReleases');
+  const base={compatible:true,quality:720,codec:'H.265',seeds:2};
+  const rows=[{hash:'failed',ready:true},{hash:'4k',quality:2160},{hash:'dead',seeds:0},{hash:'slow',discoveryMs:7000},
+    {hash:'ok'},{hash:'backup',archiveMirror:'https://example.invalid/v'},{hash:'ready',ready:true}].map(x=>({...base,...x}));
+  const ids=a=>a.map(x=>x.hash);
+  a.deepEqual(ids(rank([...rows],'failed','',true,{heights:{hevc:1080}})),['ready','backup','ok','slow','dead','4k','failed']);
+  a.deepEqual(ids(rank([...rows],null,'',false)),ids(rows));
+});
+
+test('archive prefetch uses only next episode metadata and rejects stale or resumed targets',async()=>{
+  const fragment=html.slice(html.indexOf('function b157PrefetchMirror'),html.indexOf('async function b152NextMirrors'));
+  const next={...tv,identityKey:'series'},source={},calls=[];
+  const attempt={request:7,next:Promise.resolve(next)};
+  const x=vm.createContext({b25Owner:()=>1,b109ProviderRevision:2,activePlaybackSourceRef:source,playerAttempt:attempt,
+    playerRequestToken:7,activePlaybackTarget:next,currentView:'player',document:{hidden:false},b23AutoNextEnabled:()=>true,
+    playbackProgressForTarget:()=>null,resumablePlaybackProgress:()=>null,b17TargetItem:()=>null,B25Catalog:C,AbortController,
+    b152NextMirrors:async(t,s)=>calls.push([t,s])});
+  vm.runInContext(fragment,x);
+  x.b157PrefetchMirror(attempt,source);x.b109ProviderRevision++;await Promise.resolve();
+  x.resumablePlaybackProgress=()=>true;x.b157PrefetchMirror(attempt,source);await Promise.resolve();
+  a.equal(calls.length,0);
+  x.resumablePlaybackProgress=()=>null;x.b157PrefetchMirror(attempt,source);await new Promise(r=>setImmediate(r));
+  a.equal(calls.length,1);a.equal(calls[0][0],next);
+  attempt.nextPrefetch.controller.abort();a.equal(calls[0][1].aborted,true);
+});

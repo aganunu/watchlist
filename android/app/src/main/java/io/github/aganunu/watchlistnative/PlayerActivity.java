@@ -228,7 +228,10 @@ public final class PlayerActivity extends Activity {
                 }
             });
         long seekStep=NativePlaybackPolicy.seekStepSeconds(playbackSettings().getInt("seekStep",5))*1000L;
-        player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(seekStep).setSeekForwardIncrementMs(seekStep)
+        // Only fall back when a decoder cannot initialize. Never loop on a mid-stream failure.
+        androidx.media3.exoplayer.DefaultRenderersFactory renderers =
+            new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        player=new ExoPlayer.Builder(this,renderers).setSeekBackIncrementMs(seekStep).setSeekForwardIncrementMs(seekStep)
             .setMediaSourceFactory(mediaFactory)
             .setAudioAttributes(AudioAttributes.DEFAULT,true).setHandleAudioBecomingNoisy(true).build();
         String preferred=playbackSettings().getString("audioLanguage",null);
