@@ -64,17 +64,30 @@ async function archiveItems(provider,target,get,links) {
   const items=new Set(links.filter(id=>ID.test(id)));
   const multiple=items.size>1;
   const title=String(provider.originalTitle||'').trim().toLowerCase();
+  const alias=provider.index?.aliases?.[target.tmdbId];
+  const names=new Set([title,alias?.[0]].filter(x=>typeof x==='string'&&x.trim().length>=3).map(x=>x.trim().toLowerCase()));
   const year=String(provider.year||'');
   // Different editions on the same entity require an independent title/year check.
   // Never send the device's title or year to either service.
   const slug=value=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
-  const candidates=multiple?[...items].filter(id=>title&&slug(title)&&/^(18|19|20|21)\d{2}$/.test(year)
-    &&!/(trailer|preview|sample|extract|clip|part\d)/i.test(id)).sort((a,b)=>Number(slug(b).includes(slug(title)))-Number(slug(a).includes(slug(title)))).slice(0,3):[...items];
+  const fits=id=>[...names].some(name=>slug(name)&&slug(id).includes(slug(name)));
+  const candidates=multiple?[...items].filter(id=>names.size&&/^(18|19|20|21)\d{2}$/.test(year)
+    &&!/(trailer|preview|sample|extract|clip|part\d)/i.test(id)).sort((a,b)=>Number(fits(b))-Number(fits(a))).slice(0,3):[...items];
   const releases=await Promise.allSettled(candidates.map(async id=>{
     const doc=await get(ARCHIVE+id),{metadata:m,files}=doc;
-    if(multiple&&(typeof m?.title!=='string'||m.title.trim().toLowerCase()!==title||
-        String(m.year||m.date||'').slice(0,4)!==year))return [];
-    const rows=archiveRelease(id,m,files,provider,target);
+    const label=typeof m?.title==='string'?m.title.trim().toLowerCase():'';
+    const yearLabel=label.match(/\s*\((\d{4})\)$/);
+    if(yearLabel&&yearLabel[1]!==year&&multiple)return [];
+    const base=yearLabel?label.slice(0,yearLabel.index):label;
+    const imdb=String(m?.imdb||m?.imdb_id||'').match(/\btt\d{6,10}\b/)?.[0];
+    if(alias&&imdb&&imdb!==alias[1])return [];
+    const alternatives=[label,base,base.replace(/\s*\(complete(?: & clearer)?\)\s*$/,'')];
+    const bilingual=base.match(/^([^()]+)\s*\(\s*([^()]+?)\s*\)$/);
+    if(bilingual&&!/trailer|preview|snippet|excerpt|remix|sample|clip/i.test(label))alternatives.push(bilingual[2]);
+    const matched=alternatives.find(x=>names.has(x));
+    const published=String(m?.date||(Array.isArray(m?.year)?m.year[0]:m?.year)||'').match(/^(\d{4})(?:-|$)/)?.[1];
+    if(multiple&&(!matched||(published||yearLabel?.[1])!==year))return [];
+    const rows=archiveRelease(id,m,files,provider,target,null,matched);
     for(const row of rows)attachMirror(row,doc,id);
     if(multiple)for(const row of rows)row.title=(row.title+' · '+id).slice(0,160);
     return rows;
@@ -89,13 +102,13 @@ function attachMirror(row,doc,id){
   if(!['Public Domain','CC0 1.0'].includes(row.rights)||doc.is_dark||doc.metadata['access-restricted-item']||
      !ID.test(id)||typeof doc.d1!=='string'||!/^(dn|ia)\d{5,9}\.(us|ca)\.archive\.org$/.test(doc.d1)||
      typeof doc.dir!=='string'||!/^\/\d{1,3}\/items\//.test(doc.dir)||doc.dir.split('/').length!==4||doc.dir.split('/')[3]!==id)return;
-  const files=row.verifiedFiles?.filter(name=>/^[a-z0-9][a-z0-9 _.,()'-]{1,230}\.mp4$/i.test(name));
+  const files=row.verifiedFiles?.filter(name=>/^[a-z0-9(][a-z0-9 _.,()'-]{1,230}\.mp4$/i.test(name));
   if(!files?.length)return;
   const file=files.find(v=>/_512kb\.mp4$/i.test(v))||files[0];
   row.archiveMirror='https://'+doc.d1+doc.dir+'/'+encodeURIComponent(file);
 }
 
-function archiveRelease(id,m,files,provider,target,verified=null) {
+function archiveRelease(id,m,files,provider,target,verified=null,alias='') {
   const rights = archiveRights(m?.licenseurl);
   const collections = typeof m?.collection === 'string' ? [m.collection] : m?.collection;
   if (/\bpart\s+(?:[ivxl]+|\d+)\b/i.test(m?.title)||m?.identifier !== id || m.mediatype !== 'movies' || !rights || typeof m.title !== 'string' || !m.title.trim()
@@ -111,7 +124,7 @@ function archiveRelease(id,m,files,provider,target,verified=null) {
     const stem=f.name.slice(0,f.name.lastIndexOf('.'));
     const normalized=slug(stem.replace(/(?:[._ -](?:512kb|1080p|720p|ia))$/i,''));
     return [id,id+'.ia',id+'_512kb'].includes(stem)||
-      title.length>=6&&(normalized===title||normalized==='moviepowderpresents'+title);
+      slug(alias).length>=6&&normalized===slug(alias)||title.length>=6&&(normalized===title||normalized==='moviepowderpresents'+title);
   });
   return hashes.size === 1 && playable.length ? [
     {target,...(provider.id==='archive-direct'?{verifiedFiles:playable.map(f=>f.name).slice(0,20)}:{}),hash:[...hashes][0],title:m.title.slice(0,160),rights,metadataPending:true,publicTracker:'internet-archive'}
@@ -168,7 +181,13 @@ async function classicRelease(provider,target,get,show,ep){
   if(ep.season!==s||ep.number!==e||!ep.name||!ep.airdate||provider.airDate&&ep.airdate!==provider.airDate)return [];
   const episode=clean(ep.name);
   if(!episode||/^(episode|part) \d+$/.test(episode))return [];
+  // A year-prefixed absolute number is safe only in season one, with a matching
+  // series premiere year, first-season episode date and independently named file.
+  const premiere=show.episodes?.['1x1']?.[1]?.slice(0,4);
+  const numbered=s===1&&/^\d{4}$/.test(premiere)&&ep.airdate.slice(0,4)===premiere;
+  const byNumber=value=>numbered&&[premiere+' '+series+' ep '+e,premiere+' '+series+' episode '+e].includes(clean(value));
   function exact(m){
+    if(byNumber(m.title))return !m.date||String(m.date).slice(0,4)===premiere;
     const title=clean(m.title).replace(/^the /,'');
     if(!title.startsWith(series+' '))return false;
     const tail=title.slice(series.length+1).replace(/^hq | hq$/g,'');
@@ -177,14 +196,14 @@ async function classicRelease(provider,target,get,show,ep){
       (!m.date||String(m.date).slice(0,10)===ep.airdate||String(m.date).slice(0,10)===ep.airdate.slice(0,4)+'-01-01'||(Number(String(m.date).slice(0,4))>=2000&&Number(ep.airdate.slice(0,4))<1970&&typeof m.publicdate==='string'&&m.publicdate.slice(0,7)===String(m.date).slice(0,7)));
     return tail===episode&&String(m.date||'').slice(0,10)===ep.airdate;
   }
-  const list=await get('https://archive.org/advancedsearch.php',{q:'collection:classic_tv AND title:"'+series+'" AND title:"'+episode+'"','fl[]':'identifier,title,date',rows:25,output:'json'});
+  const list=await get('https://archive.org/advancedsearch.php',{q:'collection:classic_tv AND title:"'+series+'" AND (title:"'+episode+'"'+(numbered?' OR title:"'+premiere+' '+series+' ep '+e+'" OR title:"'+premiere+' '+series+' episode '+e+'"':'')+')','fl[]':'identifier,title,date',rows:25,output:'json'});
   const hits=list.response.docs.filter(x=>ID.test(x.identifier)&&(exact({...x,date:null})||exact(x))).slice(0,3);
   const responses=await Promise.allSettled(hits.map(async ({identifier:id})=>{
     const doc=await get(ARCHIVE+id),{metadata:m,files}=doc;
     if(!m||!exact(m)||!Array.isArray(files))return [];
     const episodeFiles=files.filter(f=>f&&typeof f.name==='string'&&f.name.length<=240&&FILE.test(f.name)&&!/[\\/\x00-\x1f]/.test(f.name)&&
       ['original','derivative'].includes(f.source)&&![true,'true'].includes(f.private)&&!/\b(sample|trailer|preview)\b/.test(clean(f.name))&&
-      (' '+clean(f.name)+' ').includes(' '+episode+' ')&&!/(?:s\d+e\d+|ep\s*\d+)\s*[-+–]\s*e?\d+/i.test(f.name)&&
+      (byNumber(m.title)?byNumber(f.name.replace(/\.[^.]+$/,'')):(' '+clean(f.name)+' ').includes(' '+episode+' '))&&!/(?:s\d+e\d+|ep\s*\d+)\s*[-+–]\s*e?\d+/i.test(f.name)&&
       !Array.from(clean(f.name).matchAll(/\bep(?:isode)? *(\d+)\b/g)).some(x=>Number(x[1])!==e)&&!Array.from(f.name.matchAll(/s(\d+)e(\d+)/gi)).some(x=>Number(x[1])!==s||Number(x[2])!==e));
     if(!episodeFiles.length)return [];
     return archiveRelease(id,m,files,provider,target,episodeFiles).map(row=>{

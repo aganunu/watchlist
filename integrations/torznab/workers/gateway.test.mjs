@@ -265,3 +265,26 @@ test('Blender PeerTube scope, attribution, hash and exact web seed are mandatory
   for(const diff of [{isLocal:false},{name:'Example - Teaser'},{licence:null},{channel:{}},{files:[{...video.files[0],fileUrl:'https://other.invalid/v.mp4'}]}])assert.deepEqual(await run(diff),[]);
   assert.deepEqual(await run({},43),[]);
 });
+
+test('linked bilingual editions require full filename, non-conflicting year and IMDb',async()=>{
+  const direct=nativeProviders({films:{42:['Silent','Other']},aliases:{42:['Silent Movie','tt1234567']}})[0];
+  const target={kind:'movie',mediaType:'movie',tmdbId:42,originalTitle:'Film muet',year:1925};
+  const m={identifier:'Silent',title:'Film muet (Silent Movie)',year:'1925',mediatype:'movies',collection:'silent_films',licenseurl:'http://creativecommons.org/licenses/publicdomain/'};
+  const lookup=()=>direct.lookup(target,null,async href=>Response.json(href.endsWith('/Silent')?{metadata:m,files:[
+    {name:'Silent_Movie_512kb.mp4',source:'derivative'},{name:'Silent_archive.torrent',source:'metadata',format:'Archive BitTorrent',btih:hash}]}:{}));
+  assert.equal((await lookup()).length,1);
+  m.imdb='tt9999999';assert.deepEqual(await lookup(),[]);
+  m.imdb='tt1234567';m.year='1926';assert.deepEqual(await lookup(),[]);
+  m.year='1925';m.title='Trailer (Silent Movie)';assert.deepEqual(await lookup(),[]);
+});
+test('absolute first-season label requires premiere year and matching filename',async()=>{
+  const direct=nativeProviders({series:{42:{name:'Example',episodes:{'1x1':['Pilot','1954-01-01'],'1x2':['Two','1954-02-01'],'2x2':['Two','1955-02-01']}}}})[1];
+  const target={kind:'episode',mediaType:'tv',tmdbId:42,seasonNumber:1,episodeNumber:2};
+  let name='(1954)-Example Ep 2.mp4';
+  const m={identifier:'Show',title:'(1954) Example Ep 2',mediatype:'movies',collection:'classic_tv',licenseurl:'http://creativecommons.org/licenses/publicdomain/'};
+  const lookup=()=>direct.lookup(target,null,async href=>Response.json(href.includes('advancedsearch')?{response:{docs:[m]}}:{metadata:m,files:[
+    {name,source:'original'},{name:'Show_archive.torrent',source:'metadata',format:'Archive BitTorrent',btih:hash}]}));
+  assert.equal((await lookup()).length,1);
+  name='(1954)-Example Ep 3.mp4';assert.deepEqual(await lookup(),[]);
+  name='(1954)-Example Ep 2.mp4';target.seasonNumber=2;assert.deepEqual(await lookup(),[]);
+});

@@ -81,7 +81,7 @@ function buildStaging(output, key, sourceRef = '', {native = false} = {}) {
     const discovery=read('integrations/torznab/workers/discovery.mjs').replace(/\nexport \{[^}]+\};\s*$/,'');
     const {commons,blender}=JSON.parse(read('integrations/torznab/open-index.json'));
     html=html.replace('const commonsHints={};',()=> 'const commonsHints='+JSON.stringify(commons).replaceAll('<','\\u003c')+';');
-    const index=JSON.stringify({...JSON.parse(read('integrations/torznab/identity-index.json')),blender}).replaceAll('<','\\u003c');
+    const index=JSON.stringify({...JSON.parse(read('integrations/torznab/identity-index.json')),aliases:JSON.parse(read('integrations/torznab/archive-aliases.json')),blender}).replaceAll('<','\\u003c');
     html=html.replace('const b150DirectProviders=[];',()=> 'const b150DirectProviders=(()=>{\n'+discovery+'\nreturn nativeProviders('+index+',bytes=>B25Torr.torrentMagnet(bytes));})();');
     const registration = html.split('\n').find(line => line.includes('navigator.serviceWorker.register(\'./sw.js?v='));
     if (!registration) throw new Error('Missing staged Service Worker registration.');

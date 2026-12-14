@@ -7,6 +7,7 @@ const [input,file]=process.argv.slice(2);
 const panel=JSON.parse(fs.readFileSync(input));
 const report=[];
 const index=JSON.parse(fs.readFileSync(new URL('./identity-index.json',import.meta.url)));
+index.aliases=JSON.parse(fs.readFileSync(new URL('./archive-aliases.json',import.meta.url)));
 const adapters=nativeProviders(index);
 const old=process.argv.includes('--resume')&&fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):[];
 
@@ -32,7 +33,7 @@ for(const row of panel){
    if(!response.ok)errors.push(url.hostname+' '+response.status);
    return response;
  };
- const signal=AbortSignal.timeout(11000),get=api(probe,signal);
+ const signal=AbortSignal.timeout(tv?16000:7500),get=api(probe,signal);
  try{
    const bundled=tv?index.series[record.tmdb]?.episodes['1x1']:index.films[record.tmdb];
    const hits=await (bundled?adapters.find(x=>x.episodes===tv).lookup(target,signal,probe):tv?classicItems(provider,target,get,row.label,row.imdb):archiveItems({...provider,originalTitle:original,year},target,get,row.links));
