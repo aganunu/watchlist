@@ -1514,6 +1514,51 @@ function b65OpenFilmList(){
   const ids=new Set(builtIn.map(film=>film.id));
   return [...builtIn,...b120ManagedFilms().filter(film=>!ids.has(film.id))];
 }
+// The bundled index supplies identities, never evidence of availability or rights.
+function b160IndexedDetail(media,id){
+  if(typeof b160Index==='undefined'||!b160Index||!/^\d{1,9}$/.test(String(id)))return null;
+  const data={id:Number(id),media_type:media,b160Indexed:true,genres:[],
+    overview:'Встроенный индекс Watchlist. Наличие видео проверяется при поиске источников.'};
+  if(media==='movie'){
+    const alias=b160Index.aliases[id],label=b160Index.labels[id];
+    return alias?{...data,title:label?.[1]||alias[0],original_title:alias[0],release_date:String(label?.[0]||'')}:null;
+  }
+  const show=media==='tv'&&b160Index.series[id];
+  if(!show)return null;
+  const seasons=new Map();
+  for(const [key,[name,air_date]] of Object.entries(show.episodes)){
+    const [s,e]=key.split('x').map(Number);
+    if(!(s>0&&e>0))continue;
+    if(!seasons.has(s))seasons.set(s,{season_number:s,name:'Сезон '+s,episodes:[]});
+    seasons.get(s).episodes.push({season_number:s,episode_number:e,name,air_date});
+  }
+  for(const season of seasons.values()){
+    season.episodes.sort((a,b)=>a.episode_number-b.episode_number);
+    season.episode_count=season.episodes.length;
+  }
+  return {...data,name:show.name,original_name:show.name,first_air_date:show.episodes['1x1']?.[1]||'',
+    seasons:[...seasons.values()],overview:'Встроенный индекс Watchlist. Показаны только сопоставленные эпизоды.'};
+}
+function b160Search(query){
+  if(typeof b160Index==='undefined'||!b160Index)return [];
+  const term=b65Fold(query),hits=[];
+  if(term.length<2)return [];
+  for(const [media,items] of [['tv',b160Index.series],['movie',b160Index.aliases]]){
+    for(const [id,row] of Object.entries(items)){
+      const names=media==='tv'?[row.name]:[row[0],b160Index.labels[id]?.[1]];
+      const exactId=term==='tmdb:'+media+':'+id||media==='movie'&&row[1]===term;
+      if(/^tt\d+$/.test(term)&&!exactId)continue;
+      let score=exactId?4:0;
+      for(const name of names){
+        if(!name)continue;
+        const value=b65Fold(name);
+        if(value.includes(term))score=Math.max(score,value===term?3:value.startsWith(term)?2:1);
+      }
+      if(score)hits.push({media,id,score});
+    }
+  }
+  return hits.sort((a,b)=>b.score-a.score).slice(0,30).map(x=>b160IndexedDetail(x.media,x.id));
+}
 function b65OpenFilmDetails(media,id){
   if(media!=='movie'||!(typeof id==='number'&&Number.isSafeInteger(id)||typeof id==='string'&&/^[1-9]\d{0,14}$/.test(id)))return null;
   const f=b65OpenFilmList().find(f=>f.id===Number(id));
@@ -1631,6 +1676,10 @@ function b65RenderSearchHelp(){
   if(focused)($('#'+focused)||open).focus({preventScroll:true});
 }
 function b65AttachDetailRoutes(model){
+  if(model.b160Indexed){
+    for(const id of ['#detailAdd','#detailSimilar']){const b=$(id);if(b){b.hidden=true;b.disabled=true}}
+    return;
+  }
   if(!model.b65LocalOpen)return;
   const play=$('#detailPlay');if(!play)return;
   const target=playbackTargetFromDetail(model);
@@ -1662,7 +1711,7 @@ function renderSearch(){
     $('#searchCount').textContent='Введите ещё один символ';
     box.replaceChildren();return;
   }
-  $('#searchCount').textContent=`Найдено: ${results.length}`;
+  $('#searchCount').textContent=(results[0]?.b160Indexed?'Встроенный индекс · ':'')+`Найдено: ${results.length}`;
   box.innerHTML=results.length?results.map(x=>tmdbResultHTML(x,'global')).join(''):'<div class="empty">Фильмы и сериалы не найдены</div>';
   bindTmdbResultActions(box,'global');
   highlightTmdbSearch(box,globalSearchQuery);
@@ -1688,12 +1737,22 @@ async function loadGlobalSearchResults(query,signal){
   if(navigator.onLine===false)throw new Error('Глобальный поиск недоступен без интернета. Локальная библиотека работает.');
   const owner=organizerOwner(),scope=$('#b140SearchScope').value,term=b16Fold(query),key=JSON.stringify([owner,scope,term]),cached=globalSearchCache.get(key);
   if(cached?.expires>Date.now()&&b65HasSearchCredentials())return cached.results;
-  const data=await tmdbSearch(query,{signal});
+  const useIndex=scope!=='cast'&&typeof b160Index!=='undefined'&&b160Index;
+  if(useIndex&&(/^(tt\d+|tmdb:(movie|tv):\d+)$/i.test(query)||!b65HasSearchCredentials())){
+    const hits=b160Search(query);if(hits.length)return hits;
+  }
+  let data;
+  try{data=await tmdbSearch(query,{signal})}catch(error){
+    if(!useIndex||signal.aborted||owner!==organizerOwner())throw error;
+    const hits=b160Search(query);if(!hits.length)throw error;
+    return hits;
+  }
   if(signal.aborted||organizerOwner()!==owner)throw new DOMException('Поиск отменён','AbortError');
   const candidates=Array.isArray(data?.results)?data.results:[];
   const results=scope==='cast'?b140KnownWorks(candidates,term):candidates
     .filter(x=>x.media_type==='movie'||x.media_type==='tv')
     .sort((a,b)=>globalSearchRank(b,term)-globalSearchRank(a,term)).slice(0,30);
+  if(!results.length&&useIndex)return b160Search(query);
   if(globalSearchCache.size>=24)globalSearchCache.delete(globalSearchCache.keys().next().value);
   globalSearchCache.set(key,{expires:Date.now()+120000,results});return results;
 }
@@ -2366,7 +2425,7 @@ function libraryDetailModel(it,details=null){
 }
 function globalDetailModel(details){
   const x=tmdbDetailPresentation(details);
-  return Object.assign({},x,enrichedDetailMedia(details),{kind:'tmdb',ratingLabel:details.b65LocalOpen?'Встроенная карточка':'TMDB',b65LocalOpen:details.b65LocalOpen===true,libraryItem:null,tmdbId:details.id,extendedHtml:extendedDetailsHTML(Object.assign({type:x.mediaType==='tv'?'S':'M'},extendedTmdbFields(details))),identityConfirmed:false,kpUrl:''});
+  return Object.assign({},x,enrichedDetailMedia(details),{kind:'tmdb',ratingLabel:details.b65LocalOpen?'Встроенная карточка':'TMDB',b65LocalOpen:details.b65LocalOpen===true,b160Indexed:details.b160Indexed===true,libraryItem:null,tmdbId:details.id,extendedHtml:extendedDetailsHTML(Object.assign({type:x.mediaType==='tv'?'S':'M'},extendedTmdbFields(details))),identityConfirmed:false,kpUrl:''});
 }
 function focusNativeTvDetailEntry(request=detailLoadRequest,{fromBack=false}={}){
   requestAnimationFrame(()=>{
@@ -2442,7 +2501,7 @@ function renderDetailPageModel(model,{preserveInteraction=false,focusId=''}={}){
     e.preventDefault();const step=e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:1;controls[(index+step+controls.length)%controls.length].focus();
   };
   $('#detailBack').onkeydown=e=>{if(e.key!=='ArrowDown'&&e.key!=='ArrowRight')return;const first=host.querySelector('.detail-page-actions button:not([disabled]),.detail-page-actions a');if(first){e.preventDefault();first.focus()}};
-  $('#detailPageStatus').textContent=model.b65LocalOpen?'Открытый фильм · встроенная карточка':isInLibrary?'Из вашей библиотеки':'Карточка TMDB';
+  $('#detailPageStatus').textContent=model.b160Indexed?'Встроенный индекс':model.b65LocalOpen?'Открытый фильм · встроенная карточка':isInLibrary?'Из вашей библиотеки':'Карточка TMDB';
   b65AttachDetailRoutes(model);
   b108ShowDetailSources(model,resume);
   if(nativeTv){
@@ -2495,8 +2554,8 @@ async function loadActiveDetail(){
     }catch(err){if(request===detailLoadRequest&&currentView==='detail'&&detailDescriptorKey(activeDetailDescriptor)===detailDescriptorKey(descriptor)){$('#detailPageStatus').textContent='Локальная карточка · дополнительные данные TMDB недоступны';console.warn(err)}}
     return;
   }
-  const local=b65OpenFilmDetails(descriptor.mediaType,descriptor.tmdbId);
-  if(local&&(descriptor.b65Local||!b65HasSearchCredentials()||navigator.onLine===false)){
+  const local=b65OpenFilmDetails(descriptor.mediaType,descriptor.tmdbId)||b160IndexedDetail(descriptor.mediaType,descriptor.tmdbId);
+  if(local&&(descriptor.b65Local||descriptor.b160Indexed||!b65HasSearchCredentials()||navigator.onLine===false)){
     activeDetailDetails=local;renderActiveDetail();return;
   }
   host.innerHTML='<div class="detail-page-loading">Загружаю подробности TMDB…</div>';$('#detailPageStatus').textContent='TMDB';
@@ -2521,7 +2580,7 @@ function openDetailPage(descriptor,options={}){
 function openLibraryDetail(id,options={}){if(byId(id))openDetailPage({kind:'library',id},options);else openDetails(id,options)}
 function openTmdbDetail(mediaType,tmdbId,options={}){
   const existing=findTmdbLibraryItem(mediaType,tmdbId);
-  if(existing)return openDetailPage({kind:'library',id:idFor(existing)},options);return openDetailPage({kind:'tmdb',mediaType:mediaType==='tv'?'tv':'movie',tmdbId:String(tmdbId)},options);
+  if(existing)return openDetailPage({kind:'library',id:idFor(existing)},options);return openDetailPage({kind:'tmdb',mediaType:mediaType==='tv'?'tv':'movie',tmdbId:String(tmdbId),...(options.b160Indexed?{b160Indexed:true}:{})},options);
 }
 function restoreDetailNavigation(snapshot=detailNavState){
   if(!snapshot)return false;detailLoadRequest++;pendingPlayerOrigin=null;activeDetailDescriptor=null;activeDetailDetails=null;activeDetailRandom=false;activeDetailRevealTonight=false;
@@ -4347,6 +4406,11 @@ async function refreshFailedHomeSource(status){
   }
 }
 function renderPlayerFailure(error){
+  if(typeof b160Index!=='undefined'&&b160Index&&activePlaybackTarget&&
+    (activePlaybackSourceRef?.kind==='online-provider'||activePlaybackSourceRef?.kind==='user-url')){
+    const failed=b160Failure={owner:b25Owner(),key:playbackProgressKey(activePlaybackTarget),url:activePlaybackSourceRef.url,until:Date.now()+60000};
+    setTimeout(()=>{if(b160Failure===failed)b160Failure=null},60000);
+  }
   const online=activePlaybackSourceRef?.kind==='online-provider';
   const homeRefresh=activePlaybackSourceRef?.kind==='home-engine'&&!!homeEnginePairedUrl;
   const onlineRefresh=refreshableOnlineSource(activePlaybackSourceRef);
@@ -4788,6 +4852,10 @@ async function tmdbSeasonDetails(tvId,seasonNumber){
 }
 async function getTmdbSeasonDetailsCached(tvId,seasonNumber){
   const key=`tv:${tvId}:season:${seasonNumber}`;
+  if(activeDetailDetails?.b160Indexed&&activeDetailDetails.media_type==='tv'&&String(activeDetailDetails.id)===String(tvId)){
+    const season=activeDetailDetails.seasons.find(s=>s.season_number===Number(seasonNumber));
+    if(season)return season;
+  }
   if(seasonDetailsCache.has(key))return seasonDetailsCache.get(key);
   const request=tmdbSeasonDetails(tvId,seasonNumber);seasonDetailsCache.set(key,request);
   try{const details=await request;seasonDetailsCache.set(key,details);return details}catch(err){seasonDetailsCache.delete(key);throw err}
@@ -5591,7 +5659,7 @@ function tmdbResultHTML(x,source='add'){
   const title=x.title||x.name||'Без названия',original=x.original_title||x.original_name||'',year=(x.release_date||x.first_air_date||'').slice(0,4);
   const mediaType=x.media_type==='tv'?'tv':'movie',typeLabel=mediaType==='tv'?'Сериал':'Фильм',poster=x.poster_path?'https://image.tmdb.org/t/p/w185'+x.poster_path:'';
   const rating=x.vote_average!=null&&Number(x.vote_average)>0?Number(x.vote_average).toFixed(1):'—',already=isTmdbInLibrary(mediaType,x.id),addLabel=source==='global'?'Добавить в мой список':'Добавить';
-  return `<article class="tmdb-result" data-type="${mediaType}" data-id="${esc(x.id)}">
+  return `<article class="tmdb-result" data-indexed="${x.b160Indexed===true}" data-type="${mediaType}" data-id="${esc(x.id)}">
     <button type="button" class="tmdb-result-poster tmdb-preview-open" aria-label="Подробнее: ${esc(title)}">${tmdbPosterImage(poster,true)}</button>
     <div class="tmdb-result-body">
       <button type="button" class="tmdb-result-title tmdb-preview-open" aria-label="Подробнее: ${esc(title)}">${esc(title)}</button>
@@ -5601,13 +5669,13 @@ function tmdbResultHTML(x,source='add'){
     </div>
     <div class="tmdb-result-actions">
       <button type="button" class="small-btn tmdb-preview-open">Подробнее</button>
-      <button type="button" class="small-btn gold tmdb-add" ${already?'disabled':''}>${already?'Уже в списке':addLabel}</button>
+      <button type="button" class="small-btn gold tmdb-add" ${x.b160Indexed?'hidden disabled':''} ${already?'disabled':''}>${already?'Уже в списке':addLabel}</button>
     </div>
   </article>`;
 }
 function bindTmdbResultActions(root,source='add'){
   root.querySelectorAll('.tmdb-result').forEach(row=>{
-    row.querySelectorAll('.tmdb-preview-open').forEach(b=>b.onclick=()=>source==='global'?openTmdbDetail(row.dataset.type,row.dataset.id,{trigger:b,itemKey:`tmdb:${row.dataset.type}:${row.dataset.id}`,triggerRole:detailTriggerRole(b)}):openTmdbPreview(row.dataset.type,row.dataset.id,source));
+    row.querySelectorAll('.tmdb-preview-open').forEach(b=>b.onclick=()=>source==='global'?openTmdbDetail(row.dataset.type,row.dataset.id,{b160Indexed:row.dataset.indexed==='true',trigger:b,itemKey:`tmdb:${row.dataset.type}:${row.dataset.id}`,triggerRole:detailTriggerRole(b)}):openTmdbPreview(row.dataset.type,row.dataset.id,source));
     const add=row.querySelector('.tmdb-add');
     if(add&&!add.disabled)add.onclick=()=>addTmdbSelection(row.dataset.type,row.dataset.id,add,{closeOnSuccess:source==='add'});
   });
@@ -7659,8 +7727,9 @@ const B120Registry=(()=>{
     };
     return value.map(({id,name,adapter,endpoint,hints=false,mediaOrigins,evidenceOrigins})=>{
       if(typeof id!=='string'||!/^[a-z][a-z0-9-]{2,47}$/.test(id)||ids.has(id)||!clean(name,80)||
-        !['lookup','torznab'].includes(adapter)||typeof hints!=='boolean')throw Error('Invalid dynamic connection');
+        !['lookup','torznab','torznab-xml'].includes(adapter)||typeof hints!=='boolean')throw Error('Invalid dynamic connection');
       const url=publicAddress(endpoint);
+      if(adapter==='torznab-xml'&&(!url.pathname.endsWith('/api')||hints||mediaOrigins!==undefined||evidenceOrigins!==undefined))throw Error('Invalid XML feed');
       if(url.search||endpoints.has(url.href)||adapter==='torznab'&&(!url.pathname.endsWith('/torznab/v1/catalog.json')||mediaOrigins!==undefined||evidenceOrigins!==undefined))throw Error('Invalid dynamic endpoint');
       ids.add(id);endpoints.add(url.href);
       return {id,name,adapter,endpoint:url.href,hints,...(adapter==='lookup'?{mediaOrigins:origins(mediaOrigins),evidenceOrigins:origins(evidenceOrigins)}:{})};
@@ -7741,9 +7810,10 @@ const B120_REGISTRY_KEY='watchlist_b120_registry';
 const B125_REGISTRY_BACKUP_KEY='watchlist_b125_registry_backup';
 let b125RegistryStatus='';
 let b120Registry=null,b120EmbeddedCatalogue=null,b120Expiration=0,b120RegistryJob=null,b120LastRegistryCheck=0;
+let b160FeedLookup=null,b160Index=null;
 const b150DirectProviders=[];
 function b141Connections(adapter){
-  const signed=b120Registry?.expiresAt>Date.now()?(b120Registry.connections||[]).filter(entry=>entry.adapter===adapter):[];
+  const signed=b120Registry?.expiresAt>Date.now()?(b120Registry.connections||[]).filter(entry=>entry.adapter===adapter||adapter==='torznab'&&entry.adapter==='torznab-xml'&&typeof b160FeedLookup==='function'):[];
   return adapter==='torznab'?[...signed,...b150DirectProviders]:signed;
 }
 function b120ManagedCatalogue(){
@@ -7928,7 +7998,9 @@ async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProg
   };
   await Promise.all(entries.map(async entry=>{
     try{
-      const direct=entry.adapter==='direct'&&b150DirectProviders.includes(entry)?entry:null;
+      const direct=entry.adapter==='direct'&&b150DirectProviders.includes(entry)?entry:
+        entry.adapter==='torznab-xml'&&b141Connections('torznab').includes(entry)&&typeof b160FeedLookup==='function'?
+        {endpoint:entry.endpoint,lookup:(work,abort)=>b160FeedLookup(entry,work,abort)}:null;
       const trusted=!!direct||entry.adapter==='torznab';
       const valid=()=>trusted?b109ProviderRevision===revision&&b141Connections('torznab').includes(entry):entry.endpoint===b80CatalogSetting();
       const started=Date.now();
@@ -8436,6 +8508,7 @@ function b24MountOnline(target,pane,backFn,allowAuto){
     if(recommendation){
       const action=typeof resumablePlaybackProgress==='function'&&resumablePlaybackProgress(target)?'Продолжить':'Смотреть';
       suggested.textContent=action+' · '+(recommendation.quality||recommendation.label);
+      if(typeof b160Choices!=='undefined')b160Choices.set(suggested,recommendation.url);
       suggested.title='Рекомендованный источник · '+recommendation.provider;
     }
     if(lostSuggestion)b37FocusSource([refresh]);
@@ -9448,6 +9521,7 @@ function b25MountCatalog(target,pane,{playMirror,snapshot,select,chooseFile,add,
           credit.textContent='Blender Studio · '+c.rights;card.append(credit);
         }
         const alt=button(c.attributionUrl?'Смотреть с Blender Studio':'Если нет пиров · смотреть с Internet Archive',()=>playMirror(c),!!snap.busy);
+        if(typeof b160Choices!=='undefined')b160Choices.set(alt,c.archiveMirror);
         alt.dataset.tvSourceChoice='';alt.dataset.archiveMirror='';card.append(alt);
       }
       root.append(card)}
@@ -9540,6 +9614,49 @@ function b25AttachTracks(facts,request){
   };
 }
 
+// Only delegate to actions already validated by the active provider panes.
+// Keep credentials, URLs and file handles out of button attributes and storage.
+const b160Choices=new WeakMap();
+let b160Failure=null;
+function b160Recommend(form,target,anchor){
+  const owner=b25Owner(),key=playbackProgressKey(target);
+  const pick=document.createElement('button');
+  pick.type='button';pick.hidden=true;pick.className='small-btn gold b160-play';
+  pick.dataset.tvSourceChoice='';anchor.after(pick);
+  function candidate(){
+    if(!form.isConnected||b25Owner()!==owner)return null;
+    const failed=b160Failure;
+    for(const selector of ['.b25-quick','[data-archive-mirror]','.b121-suggested']){
+      for(const button of form.querySelectorAll(selector)){
+        if(button.disabled||button.closest('[hidden]'))continue;
+        const url=b160Choices.get(button);
+        if(url&&failed?.key===key&&failed.owner===owner&&failed.until>Date.now()&&failed.url===url)continue;
+        return button;
+      }
+    }
+    return null;
+  }
+  let shown=null;
+  function update(){
+    shown=candidate();
+    const title=shown?.matches('.b25-quick')?'TorrServer':shown?.matches('[data-archive-mirror]')?
+      (shown.closest('.b25-match')?.querySelector('a')?'Blender Studio':'Internet Archive'):shown?.textContent;
+    const text='Смотреть сейчас · '+(title||'');
+    if(pick.textContent!==text)pick.textContent=text;
+    if(!shown&&document.activeElement===pick)form.querySelector('[aria-pressed=true]')?.focus();
+    pick.hidden=!shown;
+  }
+  pick.onclick=()=>{
+    if(!shown||shown!==candidate()){update();return}
+    shown.click();
+  };
+  const observer=new MutationObserver(update);
+  for(const pane of form.querySelectorAll('#b25TorrentPane,#b24OnlinePane')){
+    observer.observe(pane,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','disabled']});
+  }
+  b25Watch(form,()=>form.isConnected,()=>observer.disconnect());
+  update();
+}
 function b18SetupSourceTabs(target,backFn,permitAuto=true,initialMode=null){
   const form=$('#modal .playback-source-form'),fieldsets=form?.querySelectorAll('fieldset');if(!form||fieldsets.length!==3)return;
   const names=['url','file','home'],panes=new Map(names.map((name,i)=>[name,fieldsets[i]]));
@@ -9590,7 +9707,9 @@ function b18SetupSourceTabs(target,backFn,permitAuto=true,initialMode=null){
   const hint=document.createElement('p');hint.className='b16-muted';hint.id='b38SourceHint';hint.textContent='Источники проверяются при запуске. Если вариант не подходит, выберите другой тип источника.';form.prepend(tabs);tabs.after(hint);const settings=document.createElement('button');settings.type='button';settings.id='b45SourceCenter';settings.className='small-btn';settings.textContent='Поставщики и диагностика';settings.onclick=()=>{const mode=tabs.querySelector('[aria-pressed="true"]')?.dataset.mode;openSourceCenter(()=>openPlaybackSourceSetup(target,{backFn,permitAuto:false,initialMode:mode}))};hint.after(settings);
   const noSources=b80NoSourcesHint(available.has('online'),available.has('home'),available.has('torrent')&&hasTorrentCatalogue);
   if(noSources&&!overview){const hint=document.createElement('p');hint.id='b80SourceHint';hint.className='b16-muted';hint.textContent=noSources;tabs.after(hint);}
-  choose(selected,true);return tabs.querySelector(`[data-mode="${selected}"]`);
+  choose(selected,true);
+  if(nativeTv&&typeof b160Index!=='undefined'&&b160Index)b160Recommend(form,target,tabs);
+  return tabs.querySelector(`[data-mode="${selected}"]`);
 }
 function b18RenderCatalogue({select,open,status,entries,selectedUrl,onSelect,allowDefault=true}){
   const {rows,selected}=b18CatalogueRows(entries,homeEngineAvailability,selectedUrl,b23EFormatPreference(),allowDefault);

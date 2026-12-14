@@ -818,6 +818,68 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('fresh native install resolves local IDs, signed XML and recommended mirror without any configured provider',async()=>{
+      const dir=fs.mkdtempSync(path.join(os.tmpdir(),'watchlist-native-search-'));
+      const app=await openApp({autoSync:false}),{page}=app;
+      try{
+        buildStaging(dir,'sb_publishable_local_fixture','',{native:true});
+        await page.route(/^https:\/\/(?:www\.wikidata\.org|query\.wikidata\.org|archive\.org|commons\.wikimedia\.org|video\.blender\.org)\//,r=>r.fulfill({
+          headers:{'access-control-allow-origin':'*'},json:{query:{search:[]},results:{bindings:[]},metadata:{},files:[]}
+        }));
+        await page.route('**/watchlist-staging/**',route=>{
+          const name=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
+          const file=path.join(dir,name);
+          return fs.existsSync(file)?route.fulfill({path:file,contentType:contentType(file)}):route.fulfill({status:404});
+        });
+        await page.goto(origin+'/watchlist-staging/#home');
+        const info=await page.evaluate(async()=>{
+          const entry={endpoint:'https://feed.example.org/api',adapter:'torznab-xml',id:'open-search',name:'Open'};
+          const hash='a'.repeat(40);
+          const attrs={mediatype:'tv',tmdbid:'6560',season:'1',episode:'1',license:'Public Domain',infohash:hash};
+          const target={mediaType:'tv',kind:'episode',tmdbId:6560,seasonNumber:1,episodeNumber:1,title:'private'};
+          let url,redirect,credentials;
+          async function read(extra={},prefix=''){
+            return b160FeedLookup(entry,target,null,async (u,o)=>{
+              url=u;redirect=o.redirect;credentials=o.credentials;
+              return new Response(prefix+'<rss xmlns:t="urn:test"><channel><item><title>Series</title>'+
+                Object.entries({...attrs,...extra}).map(([k,v])=>'<t:attr name="'+k+'" value="'+v+'"/>').join('')+
+                '</item></channel></rss>');
+            });
+          }
+          const rows=await read();
+          let rejected=false;
+          try{await read({},'<!DOCTYPE rss>')}catch{rejected=true}
+          return [b160Search('tt0015648')[0].id,b160Search('Броненосец')[0].id,
+            b160Search('tmdb:tv:6560')[0].seasons[0].episodes[0].episode_number,
+            rows.length,rows[0].metadataPending,(await read({episode:'2'})).length,(await read({license:'Unknown'})).length,
+            rejected,redirect,credentials,new URL(url).searchParams.get('season'),url.includes('private')];
+        });
+        assert.deepEqual(info,[643,643,1,1,true,0,0,true,'error','omit','1',false]);
+        await page.evaluate(()=>{document.documentElement.dataset.watchlistNativeTv='true';showView('search')});
+        await page.fill('#search','tt0015648');
+        await page.click('#globalSearchForm button[type=submit]');
+        await page.locator('#searchResults article[data-id="643"] .tmdb-preview-open').first().click({timeout:5000});
+        await page.locator('#detailPlay').waitFor({timeout:4000});
+        assert.equal(await page.evaluate(()=>activeDetailDetails.id),643);
+        const result=await page.evaluate(async()=>{
+          const host=document.createElement('form');
+          host.innerHTML='<span></span><div id="b25TorrentPane"><button type="button" data-archive-mirror>MP4</button></div><div id="b24OnlinePane"><button type="button" class="b121-suggested">WEBM</button></div>';
+          document.body.append(host);
+          const target={kind:'movie',tmdbId:643,identityKey:'tmdb:movie:643'};
+          const output=[];
+          const mirror=host.querySelector('[data-archive-mirror]');
+          b160Choices.set(mirror,'https://archive.org/example.mp4');
+          for(const b of host.querySelectorAll('button'))b.onclick=()=>output.push(b.textContent);
+          b160Recommend(host,target,host.firstChild);
+          const btn=host.querySelector('.b160-play');btn.click();
+          b160Failure={owner:b25Owner(),key:playbackProgressKey(target),url:b160Choices.get(mirror),until:Date.now()+2000};
+          mirror.disabled=true;await Promise.resolve();btn.click();host.remove();btn.click();
+          return output;
+        });
+        assert.deepEqual(result,['MP4','WEBM']);
+      }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
+    });
+
     await run('staging artwork starts with a Windows catalogue, decodes images and revokes them after sign-out',async()=>{
       const dir=fs.mkdtempSync(path.join(os.tmpdir(),'watchlist-artwork-test-'));
       const app=await openApp({autoSync:false}),{page}=app;
