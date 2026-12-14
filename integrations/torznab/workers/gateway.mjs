@@ -2,11 +2,11 @@ import { SaxesParser } from 'saxes';
 
 const MAX = 256 * 1024;
 const MAX_REGISTRY = 530 * 1024;
-import {HASH,FILE,ID,body,upstream,archiveLookup} from './discovery.mjs';
+import {findReleases,exactTarget,noControls,ID,body,upstream,archiveLookup} from './discovery.mjs';
 const PATH = /^\/torznab\/v1\/(?:(movie)\/([1-9]\d{0,8})|(tv)\/([1-9]\d{0,8})\/([1-9]\d{0,3})\/([1-9]\d{0,3}))\.json$/;
-const RIGHTS = /^(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain)$/i;
+
 const HINTS = new Set(['title', 'originalTitle', 'episodeTitle', 'year']);
-const noControls = /^[^\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+$/u;
+
 
 function input(url) {
   const match = PATH.exec(url.pathname);
@@ -78,72 +78,6 @@ function parseTorznab(text) {
   });
   parser.write(text).close();
   return {rows,caps};
-}
-
-function magnetHash(value) {
-  if (typeof value !== 'string' || !value.startsWith('magnet:?') || value.length>8192) return '';
-  const link = new URL(value), keys = link.searchParams.getAll('xt');
-  if (link.hash || link.host || link.pathname || keys.length!==1 || !/^urn:btih:/i.test(keys[0])) return '';
-  const hash = keys[0].slice(9).toLowerCase();
-  if (HASH.test(hash)) return hash;
-  if (!/^[a-z2-7]{32}$/.test(hash)) return '';
-  let bits=0, valueBits=0, output='';
-  for (const char of hash) {
-    valueBits=(valueBits<<5)|'abcdefghijklmnopqrstuvwxyz234567'.indexOf(char);bits+=5;
-    if(bits>=8){bits-=8;output+=((valueBits>>bits)&255).toString(16).padStart(2,'0')}
-  }
-  return output;
-}
-
-const safeInt = (value,min=1) => Number.isSafeInteger(value)&&value>=min;
-function labels(value) {
-  const {size,quality,audio,codec,hdr} = value, out={};
-  if (safeInt(size)) out.releaseBytes=size;
-  if ([360,480,720,1080,1440,2160].includes(quality)) out.quality=quality;
-  if (typeof audio==='string'&&audio.length<=80&&noControls.test(audio)) out.audio=audio;
-  const codecs={avc:'H.264',h264:'H.264',x264:'H.264',hevc:'HEVC',h265:'HEVC',x265:'HEVC',av1:'AV1',vp9:'VP9',mpeg2:'MPEG-2'};
-  const ranges={sdr:'SDR',hdr:'HDR',hdr10:'HDR10','hdr10+':'HDR10+',hlg:'HLG','dolby vision':'Dolby Vision'};
-  const code=typeof codec==='string'?codec.trim().toLowerCase().replace(/[.-]/g,''):'';
-  const range=typeof hdr==='string'?hdr.trim().toLowerCase():'';
-  if (Object.hasOwn(codecs,code)) out.codec=codecs[code];
-  if (Object.hasOwn(ranges,range)) out.hdr=ranges[range];
-  return out;
-}
-
-function exactTarget(value,t) {
-  return value?.mediaType===t.mediaType&&value.kind===t.kind&&value.tmdbId===t.tmdbId
-    &&value.seasonNumber===t.seasonNumber&&value.episodeNumber===t.episodeNumber;
-}
-function findReleases(rows,provider,target,approved,hints) {
-  const observed=new Map(), pending=new Map();
-  for (const {attrs,title,link,enclosure,size} of rows) {
-    if (attrs.infohash&&!HASH.test(attrs.infohash)) continue;
-    const hashes=new Set([attrs.infohash?.toLowerCase(),...[attrs.magneturl,attrs.magnet,link,enclosure].map(magnetHash)].filter(Boolean));
-    if (hashes.size!==1) continue;
-    const [hash]=hashes, seeds=/^\d{1,9}$/.test(attrs.seeders)?Number(attrs.seeders):-1;
-    observed.set(hash,Math.max(observed.get(hash)??-1,seeds));
-    if (provider.openDiscovery !== true || attrs.tmdbid!==String(target.tmdbId) || attrs.mediatype?.toLowerCase()!==target.mediaType
-        || !RIGHTS.test(attrs.license?.trim()??'')) continue;
-    if (target.kind==='episode') {
-      if (attrs.season!==String(target.seasonNumber)||(attrs.episode??attrs.ep)!==String(target.episodeNumber)) continue;
-    } else if (['season','episode','ep'].some(key=>Object.hasOwn(attrs,key))||(hints.year&&attrs.year&&attrs.year!==hints.year)) continue;
-    const quality=String(attrs.resolution??attrs.quality??'').replace(/p$/i,'');
-    if (!pending.has(hash)) pending.set(hash,{target,hash,title:title.slice(0,160)||'Open release',rights:attrs.license.trim(),
-      metadataPending:true,...labels({size:Number(attrs.size??size),quality:Number(quality),audio:attrs.audio,codec:attrs.codec,hdr:attrs.hdr})});
-  }
-  const exact=[];
-  for (const item of approved) {
-    const hash=String(item.hash).toLowerCase(), name=item.fileName;
-    if (!observed.has(hash)||!safeInt(item.fileId)||item.fileId>2147483647||typeof name!=='string'||name.length>240
-        || /[\\/]/.test(name)||!noControls.test(name)||!FILE.test(name)||typeof item.rights!=='string'||!item.rights.trim()) continue;
-    exact.push({target,hash,fileId:item.fileId,fileName:name,title:String(item.title??name).slice(0,160),
-      rights:item.rights.trim().slice(0,200),...(safeInt(item.length)?{length:item.length}:{}),...labels(item)});
-    pending.delete(hash);
-  }
-  return [...exact,...pending.values()].map(row=>{
-    const seed=observed.get(row.hash);
-    return seed>=0 ? {...row,seeds:seed} : row;
-  });
 }
 
 async function torznab(provider,params,fetcher,signal) {
