@@ -4131,7 +4131,11 @@ async function offerNativePlayback(source,target,attempt,options){
   if(options.skipNative||typeof window.watchlistNativeOffer!=='function'||!source.src)return false;
   const owner=organizerOwner(),request=attempt.request,sourceRef=activePlaybackSourceRef;
   if(target.kind==='episode'&&attempt.next&&attempt.previous){
-    await Promise.race([Promise.all([attempt.next,attempt.previous]),new Promise(resolve=>setTimeout(resolve,250))]);
+    // Media3 snapshots adjacent actions on launch. Give a cold season request
+    // time to finish, without holding playback indefinitely when TMDB is down.
+    let deadline;
+    try{await Promise.race([Promise.all([attempt.next,attempt.previous]),new Promise(resolve=>{deadline=setTimeout(resolve,3500)})])}
+    finally{clearTimeout(deadline)}
     if(request!==playerRequestToken||owner!==organizerOwner())return true;
   }
   const startAt=attempt.recoveryPosition??(attempt.decision.mode==='resume'?attempt.decision.position:0);

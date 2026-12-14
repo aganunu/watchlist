@@ -211,24 +211,20 @@ public final class PlayerActivity extends Activity {
         failed=false;attemptReady=false;bufferMonitor.reset();retry.setVisibility(View.GONE);webFallback.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);status.setText(builtIn?"Media3 · встроенный MP4":embeddedEngine!=null?"Media3 · встроенный TorrServer":StreamPolicy.validate(stream)!=null?"Media3 · локальный TorrServer":"Media3 · HTTPS");updateOverlay();
         final int generation=++mediaGeneration;
         final NativePlaybackPolicy.ResourceLength size="hls".equals(format)?null:new NativePlaybackPolicy.ResourceLength();
+        final NativePlaybackPolicy.RetryBudget budget=new NativePlaybackPolicy.RetryBudget();
         androidx.media3.datasource.DataSource.Factory data = builtIn ?
-            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(embeddedEngine,stream,size,message->handler.post(()->{if(generation==mediaGeneration)trace(message);}));
+            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(embeddedEngine,stream,size,budget,delay->handler.post(()->{
+                if(generation!=mediaGeneration||player==null||failed||returning)return;
+                rateLimitWaitUntil=android.os.SystemClock.elapsedRealtime()+delay;
+                trace("rate-limit retryMs="+delay);
+            }),message->handler.post(()->{if(generation==mediaGeneration)trace(message);}));
         rateLimitWaitUntil=0;retryAvailableAt=0;updateRetryButton(0);
         DefaultMediaSourceFactory mediaFactory=new DefaultMediaSourceFactory(data).setLoadErrorHandlingPolicy(
             new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(){
-                private int attempts;
-                @Override public synchronized long getRetryDelayMsFor(LoadErrorInfo info){
+                @Override public long getRetryDelayMsFor(LoadErrorInfo info){
                     ScopedMediaDataSource.Failure failure=transportFailure(info.exception);
-                    if(failure==null||failure.http!=429)return super.getRetryDelayMsFor(info);
-                    long delay=NativePlaybackPolicy.rateLimitDelayMs(attempts,failure.retryAfterMs);
-                    if(delay<0)return C.TIME_UNSET;
-                    attempts++;
-                    handler.post(()->{
-                        if(generation!=mediaGeneration||player==null||failed||returning)return;
-                        rateLimitWaitUntil=android.os.SystemClock.elapsedRealtime()+delay;
-                        trace("rate-limit retryMs="+delay);
-                    });
-                    return delay;
+                    if(failure!=null&&failure.http==429)return C.TIME_UNSET;
+                    return super.getRetryDelayMsFor(info);
                 }
             });
         long seekStep=NativePlaybackPolicy.seekStepSeconds(playbackSettings().getInt("seekStep",5))*1000L;

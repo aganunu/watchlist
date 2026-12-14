@@ -40,6 +40,15 @@ public final class NativePlaybackPolicy {
         java.util.Date date=format.parse(value,pos);
         return date==null||pos.getIndex()!=value.length()?-1:Math.max(0,date.getTime()-now);
     }
+    /** Shared across requests of a single player generation, including HLS segments. */
+    public static final class RetryBudget {
+        private int attempts;
+        public synchronized long reserve(long retryAfterMs){
+            long delay=rateLimitDelayMs(attempts,retryAfterMs);
+            if(delay>=0)attempts++;
+            return delay;
+        }
+    }
     public static long rateLimitDelayMs(int retries,long retryAfterMs){
         if(retries<0||retries>=2||retryAfterMs>20_000)return -1;
         return Math.max(2_000L<<retries,retryAfterMs);

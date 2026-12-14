@@ -38,6 +38,9 @@ public final class NativePlaybackPolicyTest {
         check(NativePlaybackPolicy.retryAfterMs("Thu, 01 Jan 1970 00:01:00 GMT",10000)==50000,"rate limit HTTP date");
         check(NativePlaybackPolicy.retryAfterMs("Thu, 01 Jan 1970 00:01:00 GMT garbage",0)==-1,"malformed retry date rejected");
         check(NativePlaybackPolicy.retryAfterMs("99999999999999999999",0)==Long.MAX_VALUE,"retry delay overflow cannot bypass limit");
+        NativePlaybackPolicy.RetryBudget budget=new NativePlaybackPolicy.RetryBudget();
+        check(budget.reserve(6000)==6000&&budget.reserve(-1)==4000&&budget.reserve(1)==-1,"bounded per player");
+        check(new NativePlaybackPolicy.RetryBudget().reserve(21000)==-1,"long delay remains manual");
         check(NativePlaybackPolicy.rateLimitDelayMs(0,8000)==8000,"retry respects server delay");
         check(NativePlaybackPolicy.rateLimitDelayMs(1,-1)==4000,"second retry uses backoff");
         check(NativePlaybackPolicy.rateLimitDelayMs(2,0)==-1,"no third rate limit retry");
