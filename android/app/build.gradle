@@ -7,8 +7,8 @@ android {
         minSdk 24
         targetSdk 34
         testInstrumentationRunner 'io.github.aganunu.watchlistnative.UpdateVerifierFixture'
-        versionCode 141015
-        versionName '141.0-native-staging.15'
+        versionCode 141016
+        versionName '141.0-native-staging.16'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

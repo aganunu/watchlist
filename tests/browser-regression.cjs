@@ -871,12 +871,16 @@ async function main() {
           b160Choices.set(mirror,'https://archive.org/example.mp4');
           for(const b of host.querySelectorAll('button'))b.onclick=()=>output.push(b.textContent);
           b160Recommend(host,target,host.firstChild);
-          const btn=host.querySelector('.b160-play');btn.click();
+          mirror.disabled=true;
+          await Promise.resolve();
+          const btn=host.querySelector('.b160-play');
+          btn.focus();mirror.disabled=false;await Promise.resolve();btn.click();
+          btn.blur();await Promise.resolve();btn.click();
           b160Failure={owner:b25Owner(),key:playbackProgressKey(target),url:b160Choices.get(mirror),until:Date.now()+2000};
           mirror.disabled=true;await Promise.resolve();btn.click();host.remove();btn.click();
           return output;
         });
-        assert.deepEqual(result,['MP4','WEBM']);
+        assert.deepEqual(result,['WEBM','MP4','WEBM']);
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
 

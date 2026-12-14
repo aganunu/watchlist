@@ -2555,6 +2555,10 @@ async function loadActiveDetail(){
     return;
   }
   const local=b65OpenFilmDetails(descriptor.mediaType,descriptor.tmdbId)||b160IndexedDetail(descriptor.mediaType,descriptor.tmdbId);
+  const cachedDetail=addDetailsCache.get(tmdbDetailsCacheKey(descriptor.mediaType,descriptor.tmdbId));
+  if(local?.b160Indexed&&cachedDetail&&typeof cachedDetail.then!=='function'){
+    activeDetailDetails=cachedDetail;renderActiveDetail();return;
+  }
   if(local&&(descriptor.b65Local||descriptor.b160Indexed||!b65HasSearchCredentials()||navigator.onLine===false)){
     activeDetailDetails=local;renderActiveDetail();return;
   }
@@ -9513,7 +9517,7 @@ function b25MountCatalog(target,pane,{playMirror,snapshot,select,chooseFile,add,
     const rows=b65TorrentFilter(base,{audio:audio.value,size:size.value,ready:ready.checked});
     q('.b65-torrent-count').textContent=b65TorrentSummary(total,rows);
     const active=document.activeElement,focusedCard=root.contains(active)?active.closest('[data-b65-torrent-key]'):null,focusKey=focusedCard?.dataset.b65TorrentKey,focusLabel=focusedCard?active.textContent:'';
-    root.replaceChildren();const one=B25Catalog.uniqueReady(rows);quick.hidden=!one;quick.disabled=!!snap.busy;quick.dataset.tvSourceChoice='';quick.onclick=()=>{if(alive()&&one)select(one)};
+    root.replaceChildren();const one=B25Catalog.uniqueReady(rows);quick.hidden=!one;quick.disabled=!!snap.busy;quick.dataset.tvSourceChoice='';if(one)b160Choices.set(quick,b65TorrentKey(one));quick.onclick=()=>{if(alive()&&one)select(one)};
     for(const c of rows.slice(0,40)){const card=document.createElement('section');card.className='b25-match';card.dataset.b65TorrentKey=b65TorrentKey(c);card.dataset.releaseHash=c.hash;const title=document.createElement('b'),info=document.createElement('small');title.textContent=c.title;info.textContent=[c.fileName,c.quality?c.quality+'p (каталог)':'',c.audio,c.codec,c.hdr,c.length?(c.length/1048576).toFixed(0)+' МиБ':c.releaseBytes?(c.releaseBytes/1048576).toFixed(0)+' МиБ (раздача)':'',c.providerName?[c.providerName,...(c.providers||[])].join(' / '):'',c.seeds===null?(c.seedEstimate===null?'':'Сиды (каталог): '+c.seedEstimate):'Сиды: '+c.seeds,c.rights,c.chooseFile?'Выберите видеофайл':c.conflict?'Файл не совпадает':c.ready?'Готов к запуску':!c.compatible?'Нужен GStreamer':c.torrent?'Ожидаются метаданные':'Не добавлен'].filter(Boolean).join(' · ');card.append(title,info);if(c.ready){const play=button('Смотреть',()=>select(c),!!snap.busy);if(c!==one)play.dataset.tvSourceChoice='';if(c!==one||document.documentElement.dataset.watchlistNativeTv!=='true')card.append(play);if(!resumablePlaybackProgress(target))card.append(button('Подготовить начало',()=>{if(alive()&&confirm('Начать предварительную буферизацию? Сервер может обмениваться данными с другими участниками.'))preload(c)},!!snap.busy))}else if(c.chooseFile){const file=b141SuggestedTorrentFile(c,target,b25SupportsMkv(snap.diag));if(file){const suggested=button('Смотреть · '+file.name,()=>chooseFile({...c,suggested:true}),!!snap.busy);suggested.dataset.tvSourceChoice='';card.append(suggested)}const pick=button('Выбрать файл',()=>chooseFile(c),!!snap.busy);pick.dataset.tvSourceChoice='';card.append(pick)}else if(!c.torrent&&snap.diag&&c.compatible){const addRelease=button('Добавить раздачу',()=>{if(alive()&&confirm('Добавить указанную раздачу? Проверьте права на контент. TorrServer может обмениваться данными с другими участниками.'))add(c)},!!snap.busy);addRelease.dataset.tvSourceChoice='';card.append(addRelease)}
       if(c.archiveMirror){
         if(c.attributionUrl){
@@ -9623,6 +9627,7 @@ function b160Recommend(form,target,anchor){
   const pick=document.createElement('button');
   pick.type='button';pick.hidden=true;pick.className='small-btn gold b160-play';
   pick.dataset.tvSourceChoice='';anchor.after(pick);
+  let shown=null,pinned=null;
   function candidate(){
     if(!form.isConnected||b25Owner()!==owner)return null;
     const failed=b160Failure;
@@ -9630,22 +9635,30 @@ function b160Recommend(form,target,anchor){
       for(const button of form.querySelectorAll(selector)){
         if(button.disabled||button.closest('[hidden]'))continue;
         const url=b160Choices.get(button);
+        if(pinned&&pinned!==(url||button))continue;
         if(url&&failed?.key===key&&failed.owner===owner&&failed.until>Date.now()&&failed.url===url)continue;
         return button;
       }
     }
     return null;
   }
-  let shown=null;
   function update(){
     shown=candidate();
+    // A removed or replaced choice must be reselected, never change under OK.
+    if(!shown&&pinned){
+      pinned=null;
+      form.querySelector('.b18-source-tabs [aria-pressed=true]')?.focus();
+      shown=candidate();
+    }
     const title=shown?.matches('.b25-quick')?'TorrServer':shown?.matches('[data-archive-mirror]')?
       (shown.closest('.b25-match')?.querySelector('a')?'Blender Studio':'Internet Archive'):shown?.textContent;
-    const text='Смотреть сейчас · '+(title||'');
+    const text=shown?.matches('.b121-suggested')?title:'Смотреть сейчас · '+(title||'');
     if(pick.textContent!==text)pick.textContent=text;
     if(!shown&&document.activeElement===pick)form.querySelector('[aria-pressed=true]')?.focus();
     pick.hidden=!shown;
   }
+  pick.onfocus=()=>{if(shown)pinned=b160Choices.get(shown)||shown};
+  pick.onblur=()=>{pinned=null;queueMicrotask(update)};
   pick.onclick=()=>{
     if(!shown||shown!==candidate()){update();return}
     shown.click();
