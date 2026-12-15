@@ -818,6 +818,53 @@ async function main() {
       }finally{await app.close()}
     });
 
+    await run('native provider manager connects by consent, joins streams and clears disabled providers',async()=>{
+      const dir=fs.mkdtempSync(path.join(os.tmpdir(),'watchlist-native-manager-'));
+      const app=await openApp({autoSync:false}),{page}=app;
+      try{
+        buildStaging(dir,'sb_publishable_local_fixture','',{native:true});
+        await page.route('**/watchlist-staging/**',route=>{
+          const file=path.join(dir,new URL(route.request().url()).pathname.split('/').pop()||'index.html');
+          return fs.existsSync(file)?route.fulfill({path:file,contentType:contentType(file)}):route.abort();
+        });
+        const base='https://provider.example.org/';
+        const hits=[];
+        await page.route(base+'**',r=>{
+          const path=r.request().url().slice(base.length);hits.push(path);
+          return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{
+            'manifest.json':{id:'external',name:'Test Cinema',resources:['catalog','meta','stream'],types:['movie'],catalogs:[{id:'open',type:'movie'}]},
+            'meta/movie/tt0063350.json':{meta:{id:'tt0063350',type:'movie'}},
+            'stream/movie/tt0063350.json':{streams:[{name:'1080p',infoHash:'a'.repeat(40),license:'Public Domain'},
+              {url:base+'video.mp4',license:'CC0 1.0'},{url:'https://unexpected.example.org/test.mp4',license:'Public Domain'},
+              {infoHash:'b'.repeat(40)},{url:base+'secret.mp4',behaviorHints:{proxyHeaders:{}},license:'CC0 1.0'}]},
+            'catalog/movie/open.json':{metas:[{type:'movie',id:'tt0063350',name:'A classic'}]}
+          }[path]});
+        });
+        await page.goto(origin+'/watchlist-staging/#home');
+        await page.evaluate(()=>b24OpenProviderCenter());
+        const panel=page.locator('#providerManager');
+        await panel.locator('summary').click();
+        await panel.locator('[data-file]').setInputFiles({name:'provider.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({url:base+'manifest.json'}))});
+        await page.waitForFunction(()=>document.querySelector('[data-url]').value.endsWith('manifest.json'));
+        assert.deepEqual(hits,[]);
+        await panel.locator('[data-add]').click();
+        await panel.locator('article').waitFor();
+        await page.reload();
+        const result=await page.evaluate(async()=>{
+          const t={mediaType:'movie',kind:'movie',tmdbId:10331},p=b161Manager.active()[0];
+          const rows=await b141TorrentLookup('',[p],t,{});
+          const online=await b106Lookup(p.url,t,fetch,null);
+          return [rows.length,rows[0]?.hash,online.map(v=>v.url),JSON.stringify(cloudPayload()).includes(p.url)];
+        });
+        assert.deepEqual(result,[1,'a'.repeat(40),[base+'video.mp4'],false]);
+        await page.evaluate(()=>b24OpenProviderCenter());
+        await panel.locator('summary').click();
+        await panel.getByText('Каталог · open').click();
+        await panel.getByText('A classic').waitFor();
+        await panel.getByText('Отключить').click();
+        assert.equal(await page.evaluate(()=>b161Manager.active().length),0);
+      }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
+    });
     await run('fresh native install resolves local IDs, signed XML and recommended mirror without any configured provider',async()=>{
       const dir=fs.mkdtempSync(path.join(os.tmpdir(),'watchlist-native-search-'));
       const app=await openApp({autoSync:false}),{page}=app;
@@ -842,7 +889,7 @@ async function main() {
             return b160FeedLookup(entry,target,null,async (u,o)=>{
               url=u;redirect=o.redirect;credentials=o.credentials;
               return new Response(prefix+'<rss xmlns:t="urn:test"><channel><item><title>Series</title>'+
-                Object.entries({...attrs,...extra}).map(([k,v])=>'<t:attr name="'+k+'" value="'+v+'"/>').join('')+
+                '<t:attr name="category" value="2000"/><t:attr name="category" value="2010"/>'+Object.entries({...attrs,...extra}).map(([k,v])=>'<t:attr name="'+k+'" value="'+v+'"/>').join('')+
                 '</item></channel></rss>');
             });
           }

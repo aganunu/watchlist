@@ -990,6 +990,7 @@ const SYNC_FORBIDDEN_KEYS=/^(?:tmdbToken|tmdb_token|watchlist_tmdb_key|access_to
 function sanitizeSyncValue(value){if(Array.isArray(value))return value.map(sanitizeSyncValue);if(!isPlainObject(value))return value;const clean={};Object.entries(value).forEach(([key,entry])=>{if(!SYNC_FORBIDDEN_KEYS.test(key))clean[key]=sanitizeSyncValue(entry)});return clean}
 function canonicalSyncState(value){
   const payload=sanitizeSyncValue(cloneJSON(value)),owner=organizerOwner();
+  if(![0,1].includes(payload.openCinemaPriority))delete payload.openCinemaPriority;
   normalizeIdentityAliases(payload);
   const organizer=normalizeOrganizer(payload.organizerAccounts?.[owner]||payload.organizerV1,owner);
   delete payload.organizerAccounts;delete payload.organizerV1;delete payload.tmdbUnresolvedExpanded;
@@ -1251,6 +1252,7 @@ function showCloudAuthStartupNotice(){
   $('#cloudRecoveryRequestAgain').onclick=()=>openCloudRecoveryRequest();$('#cloudRecoveryNoticeClose').onclick=closeModal;
 }
 async function signOutCloud(){
+  if(typeof b161Manager!=='undefined')b161Manager?.clear();
   const session=cloudSession||loadCloudSession();
   stopCloudAutoSync();cloudConflictContext=null;cloudLocalDivergent=false;storeCloudSession(null);cloudUiStatus='Локальный режим';renderSyncCard();
   try{if(session)await supabaseJSON('/auth/v1/logout',{method:'POST',token:session.access_token})}catch(err){console.warn('Supabase sign out',err)}
@@ -1587,7 +1589,7 @@ function b155OrderReleases(rows,failedHash,preferred,automatic,device={}){
     const peers=r.torrent?.peers??r.seeds??r.seedEstimate;
     return [Number(r.hash===failedHash),Number(r.conflict||!r.compatible),
       Number(!!cap&&r.quality>cap),Number(!r.ready),Number(!!preferred&&preferred!==r.audio),
-      Number(!r.chooseFile),peers>0?0:peers===0?2:1,Number(!r.archiveMirror),
+      Number(!r.chooseFile),peers>0?0:peers===0?2:1,Number(!r.preferredProvider),Number(!r.archiveMirror),
       Math.floor((r.discoveryMs||0)/3000)];
   };
   if(!automatic)return rows.sort((a,b)=>Number(a.hash===failedHash)-Number(b.hash===failedHash));
@@ -7365,6 +7367,7 @@ const B24Diagnostics=(()=>{
 })();
 function b24OpenProviderCenter(backFn=()=>openTechPanel()){
   openSubModal('Онлайн-каталоги',`<p class="b16-muted">Подключайте доверенные HTTPS-каталоги разрешённого видео. Настройки остаются на этом устройстве.</p>
+    <div id="providerManager"></div>
     <div id="b24CenterRows" class="b24-center-rows"></div>
     <details class="cinema-provider-preferences"><summary>Приоритет воспроизведения</summary>
       <label>Предпочтительный каталог <select id="b34PreferredProvider"></select></label>
@@ -7382,6 +7385,7 @@ function b24OpenProviderCenter(backFn=()=>openTechPanel()){
   const root=$('#b24CenterRows'),input=$('#b24CenterInput'),status=$('#b24CenterStatus'),add=$('#b24CenterAdd');
   const adapter=$('#b106ProviderAdapter'),configuration=$('#b106ProviderText'),importButton=$('#b106ImportProvider'),preference=$('#b34PreferredProvider'),auto=$('#b34OnlineAuto');
   const signal=modalWork.signal,pending=new Map(),settings=b106ProviderSettings();
+  b161Manager?.mount($('#providerManager'),signal);
   let editing='';
   const alive=()=>root.isConnected&&!signal.aborted;
   const providerFile=$('#b108ProviderFile'),exportButton=$('#b108ExportProviders');
@@ -7642,7 +7646,7 @@ function b106SaveSettings(settings){
   b109InvalidateProviders();
   for(const ep of b106Health.keys())if(!b24Endpoints().includes(ep))b106Health.delete(ep);
 }
-function b106ProviderName(ep){return b141Connections('lookup').find(entry=>entry.endpoint===ep)?.name||b106ProviderSettings().entries.find(entry=>entry.config.endpoint===ep)?.config.name||new URL(ep).hostname}
+function b106ProviderName(ep){return (typeof b161Manager!=='undefined'&&b161Manager?.active().find(p=>p.url===ep)?.name)||b141Connections('lookup').find(entry=>entry.endpoint===ep)?.name||b106ProviderSettings().entries.find(entry=>entry.config.endpoint===ep)?.config.name||new URL(ep).hostname}
 async function b106Catalogue(ep,fetcher,signal,fresh=false){
   if(signal?.aborted)throw new DOMException('Запрос отменён','AbortError');
   const current=b106SnapshotCache.get(ep);
@@ -7661,6 +7665,14 @@ async function b106Catalogue(ep,fetcher,signal,fresh=false){
   return catalogue;
 }
 async function b106Lookup(ep,target,fetcher,signal,{keepExpired=false,fresh=false}={}){
+  const extension=typeof b161Manager!=='undefined'&&b161Manager?.active().find(p=>!p.feed&&p.url===ep);
+  if(extension){
+    const ctl=new AbortController(),cancel=()=>ctl.abort(),timer=setTimeout(cancel,7500);
+    if(signal?.aborted)cancel();
+    signal?.addEventListener('abort',cancel,{once:true});
+    try{return (await extension.lookup(target,ctl.signal)).filter(row=>row.url)}
+    finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
+  }
   const signed=b141Connections('lookup').find(entry=>entry.endpoint===ep);
   if(signed){
     const rows=await B24Online.lookup(ep,target,fetcher,signal,{keepExpired,hints:signed.hints,
@@ -7682,7 +7694,7 @@ function b113CommonsEnabled(target){
 }
 function b106LookupAll(endpoints,target,fetcher,signal,onProgress=null,{fresh=false,commons=false}={}){
   return B24Online.lookupAll(endpoints,target,fetcher,signal,onProgress,
-    {load:(ep,t,f,s,options)=>b106Lookup(ep,t,f,s,{...options,fresh}),name:b106ProviderName,commons:commons&&b113CommonsEnabled(target),limit:7});
+    {load:(ep,t,f,s,options)=>b106Lookup(ep,t,f,s,{...options,fresh}),name:b106ProviderName,commons:commons&&b113CommonsEnabled(target),limit:11});
 }
 const B120_BUILTIN_PROVIDERS=[{id:'commons-open-films',name:'Wikimedia Commons',items:[
   {"target":{"media":"movie","tmdbId":253777},"title":"Caminandes: Llama Drama","year":2013,"license":"CC BY 3.0","sourcePage":"https://commons.wikimedia.org/wiki/File:Caminandes-_Llama_Drama_-_Short_Movie.ogv","sources":[{"url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d0/Caminandes-_Llama_Drama_-_Short_Movie.ogv/Caminandes-_Llama_Drama_-_Short_Movie.ogv.480p.vp9.webm","format":"webm","quality":"480p","audio":"Без диалогов","label":"Caminandes: Llama Drama","attribution":"Pablo Vazquez and the Caminandes team","technical":{"videoCodec":"VP9","sizeBytes":4749930}}]},
@@ -7814,11 +7826,12 @@ const B120_REGISTRY_KEY='watchlist_b120_registry';
 const B125_REGISTRY_BACKUP_KEY='watchlist_b125_registry_backup';
 let b125RegistryStatus='';
 let b120Registry=null,b120EmbeddedCatalogue=null,b120Expiration=0,b120RegistryJob=null,b120LastRegistryCheck=0;
+var b161Manager;
 let b160FeedLookup=null,b160Index=null;
 const b150DirectProviders=[];
 function b141Connections(adapter){
   const signed=b120Registry?.expiresAt>Date.now()?(b120Registry.connections||[]).filter(entry=>entry.adapter===adapter||adapter==='torznab'&&entry.adapter==='torznab-xml'&&typeof b160FeedLookup==='function'):[];
-  return adapter==='torznab'?[...signed,...b150DirectProviders]:signed;
+  return adapter==='torznab'?[...signed,...b150DirectProviders,...(typeof b161Manager!=='undefined'?b161Manager?.active()||[]:[])]:signed;
 }
 function b120ManagedCatalogue(){
   if(!b120EmbeddedCatalogue)b120EmbeddedCatalogue=B120Registry.index(B120_BUILTIN_PROVIDERS);
@@ -7955,7 +7968,8 @@ async function b109TorrentCatalogue(url,{signal,fresh=false,target,direct=null,s
       try{
         const entries=await direct.lookup(target,ctl.signal);
         if(ctl.signal.aborted)throw Error('Discovery cancelled');
-        rows=B25Catalog.parse({version:1,entries});
+        rows=B25Catalog.parse({version:1,entries:entries.filter(e=>e.hash)});
+        if(entries.observations)Object.defineProperty(rows,'observations',{value:entries.observations});
         for(const row of rows){
           const entry=entries.find(x=>x.hash===row.hash);
           if(entry?.verifiedFiles)row.verifiedFiles=entry.verifiedFiles;
@@ -7997,12 +8011,19 @@ async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProg
     const identity=row=>row.key+'|'+row.hash;
     const exact=new Set([...merged.values()].filter(row=>!row.metadataPending).map(identity));
     const rows=[...merged.values()].filter(row=>!row.metadataPending||!exact.has(identity(row))).slice(0,500);
-    for(const row of rows)if(row.seedEstimate===-1)row.seedEstimate=null;
+    for(const row of rows){
+      for(const {rows:batch} of results.values()){
+        const estimate=batch?.observations?.get(row.hash);
+        if(estimate>=0)row.seedEstimate=Math.max(row.seedEstimate??-1,estimate);
+      }
+      if(row.seedEstimate===-1)row.seedEstimate=null;
+    }
     Object.defineProperty(rows,'diagnostics',{value:reports});return rows;
   };
   await Promise.all(entries.map(async entry=>{
     try{
-      const direct=entry.adapter==='direct'&&b150DirectProviders.includes(entry)?entry:
+      const direct=entry.adapter==='extension'&&b161Manager?.active().includes(entry)?entry:
+        entry.adapter==='direct'&&b150DirectProviders.includes(entry)?entry:
         entry.adapter==='torznab-xml'&&b141Connections('torznab').includes(entry)&&typeof b160FeedLookup==='function'?
         {endpoint:entry.endpoint,lookup:(work,abort)=>b160FeedLookup(entry,work,abort)}:null;
       const trusted=!!direct||entry.adapter==='torznab';
@@ -8012,7 +8033,8 @@ async function b141TorrentLookup(local,managed,target,{signal,fresh=false,onProg
       if(!valid())throw Error('Catalogue changed');
       const exactEndpoint=trusted||new URL(entry.endpoint).pathname.endsWith('/torznab/v1/catalog.json');
       const rows=all.filter(row=>(!exactEndpoint||row.key===key)&&(!trusted||direct?.id==='blender-direct'&&/^(CC BY|CC BY-SA)$/.test(row.rights)||/^(?:CC0 1\.0|CC BY(?:-SA)? [1-4]\.0|Public Domain|Authorized)$/i.test(row.rights)))
-        .map(row=>({...row,discoveryMs:Math.max(0,Date.now()-started),providerName:entry.name,...(trusted?{managedGateway:entry.id}:{})}));
+        .map(row=>({...row,discoveryMs:Math.max(0,Date.now()-started),providerName:entry.name,preferredProvider:entry.preferred===1,...(trusted?{managedGateway:entry.id}:{})}));
+      if(all.observations)Object.defineProperty(rows,'observations',{value:all.observations});
       Object.defineProperty(rows,'diagnostics',{value:(all.diagnostics||[]).map(report=>({...report,name:entry.name+' / '+report.name}))});
       results.set(entry,{rows,report:{name:entry.name,count:rows.length,status:(all.diagnostics||[]).some(row=>['failed','partial'].includes(row.status))?'partial':rows.length?'found':'empty'}});
     }catch(_){results.set(entry,{report:{name:entry.name,count:0,status:signal?.aborted?'cancelled':'failed'}});}
@@ -8152,7 +8174,8 @@ function b24Endpoints(){
   const managed=b141Connections('lookup').map(entry=>entry.endpoint).filter(ep=>!disabled.includes(ep)&&!entries.some(entry=>entry.config.endpoint===ep&&!entry.enabled));
   const local=[...b106LegacyEndpoints().filter(ep=>!disabled.includes(ep)&&!declared.has(ep)),
     ...entries.filter(entry=>entry.enabled).map(entry=>entry.config.endpoint)].slice(0,3);
-  return [...new Set([...local,...managed])];
+  const plugins=typeof b161Manager!=='undefined'?b161Manager?.active().filter(p=>!p.feed&&p.url!=='https://caching.stremio.net/publicdomainmovies.now.sh/manifest.json')||[]:[];
+  return [...new Set([...plugins.filter(p=>p.preferred).map(p=>p.url),...local,...managed,...plugins.map(p=>p.url)])];
 }
 function b24HasConfiguredProvider(target){return !!(B24Online.identity(target)&&(B24Online.openFilms(target).length||b24Endpoints().length))}
 function b24HasProvider(target){return b24HasConfiguredProvider(target)||b113CommonsEnabled(target)}

@@ -351,7 +351,7 @@ function exactTarget(value,t) {
     &&value.seasonNumber===t.seasonNumber&&value.episodeNumber===t.episodeNumber;
 }
 function findReleases(rows,provider,target,approved,hints) {
-  const observed=new Map(), pending=new Map();
+  const observed=provider.observations||new Map(), pending=new Map();
   for (const {attrs,title,link,enclosure,size} of rows) {
     if (attrs.infohash&&!HASH.test(attrs.infohash)) continue;
     const hashes=new Set([attrs.infohash?.toLowerCase(),...[attrs.magneturl,attrs.magnet,link,enclosure].map(magnetHash)].filter(Boolean));
@@ -401,7 +401,8 @@ function nativeFeedRows(xml){
       if(element.childElementCount)continue;
       if(key==='attr'){
         const name=(element.getAttribute('name')||'').toLowerCase(),value=element.getAttribute('value')||'';
-        if(!/^[a-z][a-z0-9]{0,30}$/.test(name))continue;
+        // Jackett and Prowlarr repeat facets. They are never identity or rights evidence.
+        if(!/^[a-z][a-z0-9]{0,30}$/.test(name)||['category','genre','tag'].includes(name))continue;
         if(Object.hasOwn(row.attrs,name)&&row.attrs[name]!==value)ambiguous=true;
         row.attrs[name]=value;
       }else if(['title','link','size','enclosure'].includes(key)){
@@ -419,10 +420,17 @@ async function nativeFeed(entry,t,signal,fetcher=globalThis.fetch){
     !Number.isSafeInteger(id)||id<=0||(ep?t.mediaType!=='tv'||![t.seasonNumber,t.episodeNumber].every(n=>Number.isSafeInteger(n)&&n>0):
     t.kind!=='movie'||t.mediaType!=='movie'))throw Error('Invalid feed request');
   const target={kind:t.kind,mediaType:t.mediaType,tmdbId:id,...(ep?{seasonNumber:t.seasonNumber,episodeNumber:t.episodeNumber}:{})};
-  url.search=new URLSearchParams({t:ep?'tvsearch':'movie',tmdbid:id,limit:100,...(ep?{season:t.seasonNumber,ep:t.episodeNumber}:{})});
+  const query=entry.queryOnly?{q:String(t.originalTitle||t.title||'').trim().slice(0,120)}:{tmdbid:id};
+  if(entry.queryOnly&&!query.q)return [];
+  url.search=new URLSearchParams({t:ep?'tvsearch':'movie',...query,limit:100,...(ep?{season:t.seasonNumber,ep:t.episodeNumber}:{})});
   const response=await fetcher(url.href,{signal,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',headers:{Accept:'application/xml'}});
   const rows=nativeFeedRows(await body(response,256*1024));
-  return findReleases(rows,{openDiscovery:true},target,[],{year:t.year?String(t.year):''});
+  const observations=new Map();
+  const results=findReleases(rows,{openDiscovery:true,observations},target,[],{year:t.year?String(t.year):''});
+  // A generic index cannot grant rights by title. Its peer counts may only
+  // enrich the very same hash already authorized for this exact target.
+  Object.defineProperty(results,'observations',{value:observations});
+  return results;
 }
 
 export {findReleases,exactTarget,noControls,nativeFeed,discoverySpecs,api,archiveItems,classicItems,HASH,FILE,ID,body,upstream,archiveLookup,nativeProviders};
