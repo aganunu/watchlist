@@ -846,6 +846,11 @@ async function main() {
         await panel.locator(':scope > details > summary').click();
         await panel.locator('[data-file]').setInputFiles({name:'provider.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({url:base+'manifest.json'}))});
         await page.waitForFunction(()=>document.querySelector('[data-url]').value.endsWith('manifest.json'));
+        assert.ok(await page.evaluate(async()=>{const panel=document.querySelector('#providerManager'),q=s=>panel.querySelector(s);const url='https://provider.example.org/manifest.json';
+const upload=async file=>{const dt=new DataTransfer();dt.items.add(file);const f=q('[data-file]');f.files=dt.files;await f.onchange({target:f});return q('[data-url]').value===url};
+const json=await upload(new File([JSON.stringify({url})],'provider.json',{type:'application/json'}));const make=await loadHomeInviteQr(),qr=make(0,'M');qr.addData(url);qr.make();const c=document.createElement('canvas'),n=qr.getModuleCount();c.width=c.height=(n+8)*6;const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black';for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(qr.isDark(i,j))ctx.fillRect((j+4)*6,(i+4)*6,6,6);
+Object.defineProperty(window,'BarcodeDetector',{value:undefined,configurable:true});const image=await upload(new File([await new Promise(r=>c.toBlob(r))],'qr.png',{type:'image/png'}));
+return json&&image}));
         assert.deepEqual(hits,[]);
         await panel.locator('[data-add]').click();
         await panel.locator('article').waitFor();

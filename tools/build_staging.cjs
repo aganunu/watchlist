@@ -81,8 +81,11 @@ function buildStaging(output, key, sourceRef = '', {native = false} = {}) {
     const discovery=read('integrations/torznab/workers/discovery.mjs').replace(/\nexport \{[^}]+\};\s*$/,'');
     const {commons,blender}=JSON.parse(read('integrations/torznab/open-index.json'));
     html=html.replace('const commonsHints={};',()=> 'const commonsHints='+JSON.stringify(commons).replaceAll('<','\\u003c')+';');
-    const index=JSON.stringify({...JSON.parse(read('integrations/torznab/identity-index.json')),labels:JSON.parse(read('integrations/torznab/archive-labels.json')),aliases:JSON.parse(read('integrations/torznab/archive-aliases.json')),blender}).replaceAll('<','\\u003c');
-    html=html.replace('const b150DirectProviders=[];',()=> 'const b150DirectProviders=(()=>{\n'+discovery+'\n'+read('integrations/torznab/workers/provider-manager.js')+'\nb160FeedLookup=nativeFeed;b160Index='+index+';b161Manager=createProviderManager(b160Index);return nativeProviders(b160Index,bytes=>B25Torr.torrentMagnet(bytes));})();');
+    const qrSource=read('node_modules/jsqr/dist/jsQR.js');
+    if(/<\/script/i.test(qrSource))throw Error('Unexpected markup in QR decoder');
+    const decoder="const providerQR=(()=>{const module={exports:{}},exports=module.exports;\n"+qrSource+"\nreturn module.exports;})();\n";
+    const index=JSON.stringify({seriesImdb:JSON.parse(read('integrations/torznab/series-imdb.json')),...JSON.parse(read('integrations/torznab/identity-index.json')),labels:JSON.parse(read('integrations/torznab/archive-labels.json')),aliases:JSON.parse(read('integrations/torznab/archive-aliases.json')),blender}).replaceAll('<','\\u003c');
+    html=html.replace('const b150DirectProviders=[];',()=> 'const b150DirectProviders=(()=>{\n'+discovery+'\n'+decoder+read('integrations/torznab/workers/provider-manager.js')+'\nb160FeedLookup=nativeFeed;b160Index='+index+';b161Manager=createProviderManager(b160Index);return nativeProviders(b160Index,bytes=>B25Torr.torrentMagnet(bytes));})();');
     const registration = html.split('\n').find(line => line.includes('navigator.serviceWorker.register(\'./sw.js?v='));
     if (!registration) throw new Error('Missing staged Service Worker registration.');
     html = html.replace(registration, '  // The APK bundles this shell and does not register a candidate web worker.');

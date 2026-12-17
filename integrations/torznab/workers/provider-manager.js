@@ -89,7 +89,8 @@ function createProviderManager(index){
     if(!p.types.includes(type)||!B25Catalog.identity(t))return [];
     let imdb=series?null:index.aliases[t.tmdbId]?.[1];
     const maze=series&&index.series[t.tmdbId]?.maze;
-    if(maze&&Number.isSafeInteger(maze))imdb=(await get('https://api.tvmaze.com/shows/'+maze,signal))?.externals?.imdb;
+    if(maze)imdb=index.seriesImdb?.[maze];
+    if(!imdb&&maze&&Number.isSafeInteger(maze))imdb=(await get('https://api.tvmaze.com/shows/'+maze,signal))?.externals?.imdb;
     imdb=imdb||t.imdbId;
     if(!/^tt\d{5,10}$/.test(imdb))return [];
     const video=imdb+(series?':'+t.seasonNumber+':'+t.episodeNumber:'');
@@ -225,8 +226,21 @@ function createProviderManager(index){
       try{
         let value;
         if(f.type.startsWith('image/')){
-          if(!window.BarcodeDetector||f.size>1000000)throw Error();
-          const [qr]=await new BarcodeDetector({formats:['qr_code']}).detect(f);value=qr.rawValue;
+          if(f.size>1000000||!['image/png','image/jpeg'].includes(f.type))throw Error();
+          const bitmap=await createImageBitmap(f);
+          try{
+            if(window.BarcodeDetector){
+              try{const [qr]=await new BarcodeDetector({formats:['qr_code']}).detect(bitmap);value=qr?.rawValue}catch{}
+            }
+            if(!value){
+              const scale=Math.min(1,1024/Math.max(bitmap.width,bitmap.height));
+              const canvas=document.createElement('canvas');
+              canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
+              const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+              const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+              value=providerQR(pixels.data,pixels.width,pixels.height)?.data;
+            }
+          }finally{bitmap.close()}
         }else{if(f.size>4096)throw Error();value=JSON.parse(await f.text()).url}
         if(valid()){url.value=endpoint(value);status.textContent='Проверьте адрес и подтвердите подключение.'}
       }catch{status.textContent='Не удалось прочитать файл. Используйте JSON с полем url.'}
@@ -250,7 +264,8 @@ function createProviderManager(index){
             if(id)matches.push({id,m});
           }else if(query&&matches.length<5&&Object.values(index.series).some(v=>v.name.toLowerCase()===clean(m.name).toLowerCase())){
             const candidate=Object.values(index.series).find(v=>v.name.toLowerCase()===clean(m.name).toLowerCase());
-            const show=await get('https://api.tvmaze.com/shows/'+candidate.maze,sig).catch(()=>null);
+            const mapped=index.seriesImdb?.[candidate.maze];
+            const show=mapped?{id:candidate.maze,externals:{imdb:mapped}}:await get('https://api.tvmaze.com/shows/'+candidate.maze,sig).catch(()=>null);
             const id=series.get(show?.id);
             if(id&&show.externals?.imdb===m.id)matches.push({id,m});
           }
@@ -267,7 +282,7 @@ function createProviderManager(index){
           }
           if(offset+40<matches.length)button(results,'Ещё',()=>move(offset+40));
           else if(c.skip&&metas.length&&skip<10000)button(results,'Следующая страница',()=>browse(p,c,skip+metas.length,query));
-          status.textContent='Точные совпадения · '+matches.length+' из '+metas.length;
+          status.textContent='Точные совпадения · '+matches.length+' из '+metas.length+' · ID TVmaze (CC BY-SA)';
         }
         page();
       });

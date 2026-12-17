@@ -9605,6 +9605,11 @@ function b25MountCatalog(target,pane,{playMirror,snapshot,select,chooseFile,add,
     }catch(e){if(alive()&&req===ctl&&!ctl.signal.aborted){status.textContent='Каталог недоступен. Прежние данные сохранены.';const li=document.createElement('li');li.textContent='Поиск не завершён. Прежние результаты не проверены.';providerStatus.append(li)}}
     finally{if(req===ctl)req=null}
   }
+  refreshButton?.addEventListener('click',()=>{
+    if(!alive()||req||b141TorrentMemory?.owner!==b25Owner())return;
+    if(b141TorrentMemory.rows?.diagnostics?.some(r=>['failed','partial'].includes(r.status)))
+      load(b80CatalogSetting(),true);
+  });
   function auto(){if(autoStarted||!alive()||req)return;autoStarted=true;const url=b80CatalogSetting();if(url||b141Connections('torznab').length)load(url,true);}
   q('.b25-catalog-load').onclick=()=>load(input.value);
   q('.b25-catalog-check').onclick=async()=>{
