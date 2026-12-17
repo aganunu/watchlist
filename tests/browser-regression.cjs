@@ -843,7 +843,7 @@ async function main() {
         await page.goto(origin+'/watchlist-staging/#home');
         await page.evaluate(()=>b24OpenProviderCenter());
         const panel=page.locator('#providerManager');
-        await panel.locator('summary').click();
+        await panel.locator(':scope > details > summary').click();
         await panel.locator('[data-file]').setInputFiles({name:'provider.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({url:base+'manifest.json'}))});
         await page.waitForFunction(()=>document.querySelector('[data-url]').value.endsWith('manifest.json'));
         assert.deepEqual(hits,[]);
@@ -858,11 +858,27 @@ async function main() {
         });
         assert.deepEqual(result,[1,'a'.repeat(40),[base+'video.mp4'],false]);
         await page.evaluate(()=>b24OpenProviderCenter());
-        await panel.locator('summary').click();
+        await panel.locator(':scope > details > summary').click();
         await panel.getByText('Каталог · open').click();
         await panel.getByText('A classic').waitFor();
         await panel.getByText('Отключить').click();
         assert.equal(await page.evaluate(()=>b161Manager.active().length),0);
+        await page.evaluate(async()=>{
+          const manager=b161Manager;
+          const configs=Array.from({length:7},(_,i)=>({id:'extra-'+i,url:'https://extra'+i+'.example.org/api',enabled:true,types:['movie']}));
+          localStorage.setItem('watchlist_staging_provider_manager:'+b25Owner(),JSON.stringify(configs));
+          if(manager.active().length!==7)throw Error('Old provider cap');
+          if(JSON.stringify(cloudPayload()).includes('extra0.example.org'))throw Error('Private provider synced');
+          const pages=[];
+          const hits=await b160FeedLookup(manager.active()[0],{kind:'movie',mediaType:'movie',tmdbId:10331},null,async url=>{
+            const offset=Number(new URL(url).searchParams.get('offset'));
+            pages.push(offset);
+            return new Response('<rss xmlns:t="urn:test"><channel><t:response offset="'+offset+'" total="2"/><item><title>Release</title><t:attr name="infohash" value="'+(offset?'a':'b').repeat(40)+'"/></item></channel></rss>');
+          });
+          if(String(pages)!=='0,1'||hits.observations.size!==2||hits.length)throw Error('Pagination or rights');
+          const hash='a'.repeat(40);
+          if(B25Catalog.magnet({hash}).includes('&tr=')||!B25Catalog.magnet({hash,publicSwarm:true,rights:'Public Domain'}).includes('opentrackr.org'))throw Error('Tracker scope');
+        });
       }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true})}
     });
     await run('fresh native install resolves local IDs, signed XML and recommended mirror without any configured provider',async()=>{

@@ -4,7 +4,34 @@ function createProviderManager(index){
   const presetId='org.stremio.pubdomainmovies';
   const options={redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'};
   const key=()=>'watchlist_staging_provider_manager:'+b25Owner();
-  const keys=new Map(),cache=new Map();
+  const cache=new Map();
+  const publicUrls=[preset,'https://v3-cinemeta.strem.io/manifest.json'];
+  const waiting=new Map(),bridge=globalThis.WatchlistVault;
+  if(bridge)bridge.onmessage=e=>{
+    try{const {id,data}=JSON.parse(e.data);waiting.get(id)?.(data)}catch{}
+  };
+  function vault(op,url,value){
+    return new Promise((resolve,reject)=>{
+      if(!bridge||waiting.size>=8)return reject(Error('Keystore'));
+      const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+      const done=data=>{clearTimeout(timer);waiting.delete(id);data?resolve(data):reject(Error('Keystore'))};
+      const timer=setTimeout(()=>done(null),8000);waiting.set(id,done);
+      try{bridge.postMessage(JSON.stringify({id,vault:op,binding:b25Owner()+'|'+url,value}))}catch{done(null)}
+    });
+  }
+  // At most three active extension jobs on low-memory TVs.
+  const queue=[];
+  let running=0;
+  async function limited(signal,task){
+    if(signal?.aborted)throw Error('Cancelled');
+    if(running>=3)await new Promise((resolve,reject)=>{
+      function abort(){queue.splice(queue.indexOf(wake),1);reject(Error('Cancelled'))}
+      function wake(){signal?.removeEventListener('abort',abort);resolve()}
+      signal?.addEventListener('abort',abort,{once:true});queue.push(wake);
+    });else running++;
+    try{if(signal?.aborted)throw Error('Cancelled');return await task()}
+    finally{if(queue.length)queue.shift()();else running--}
+  }
   let snapshot,providers=[],owner;
   function endpoint(raw){
     const u=new URL(raw);
@@ -20,12 +47,15 @@ function createProviderManager(index){
     const supported=types.filter(t=>p.types?.includes(t));
     if(!supported.length||!clean(p.id))throw Error('Invalid declaration');
     return {url,id:clean(p.id),name:clean(p.name)||new URL(url).hostname,types:supported,feed,
-      queryOnly:!!p.queryOnly,locked:feed&&!!p.locked,enabled:p.enabled!==false,priority:p.priority===1?1:0,
-      stream:!!p.stream,meta:!!p.meta,catalogs:(Array.isArray(p.catalogs)?p.catalogs:[]).filter(c=>types.includes(c?.type)&&ID.test(c.id)).slice(0,8).map(({id,type})=>({id,type}))};
+      sealed:feed&&p.locked&&typeof p.sealed==='string'&&p.sealed.length<=900?p.sealed:'',queryOnly:!!p.queryOnly,locked:feed&&!!p.locked,enabled:p.enabled!==false,priority:p.priority===1?1:0,
+      stream:!!p.stream,meta:!!p.meta,catalogs:(Array.isArray(p.catalogs)?p.catalogs:[]).filter(c=>types.includes(c?.type)&&ID.test(c.id)).slice(0,32).map(c=>{
+        const supports=name=>c[name]===true||c.extraSupported?.includes(name)||c.extra?.some?.(f=>f.name===name);
+        return {id:c.id,type:c.type,skip:!!supports('skip'),search:!!supports('search')};
+      })};
   }
   function read(){
     const items=b16Load(key(),[]),list=[];
-    for(const item of Array.isArray(items)?items.slice(0,4):[])try{list.push(normalize(item))}catch{}
+    for(const item of Array.isArray(items)?items.slice(0,32):[])try{list.push(normalize(item))}catch{}
     return list;
   }
   function priority(p){return p.url===preset&&[0,1].includes(state.openCinemaPriority)?state.openCinemaPriority:p.priority}
@@ -74,13 +104,17 @@ function createProviderManager(index){
       if(!s||s.externalUrl||s.ytId||s.behaviorHints?.proxyHeaders||s.behaviorHints?.notWebReady||s.id&&s.id!==video)continue;
       const rights=p.url===preset&&p.id===presetId?'Public Domain':s.license;
       if(typeof rights!=='string'||!RIGHTS.test(rights))continue;
-      const title=clean(s.name)||clean(t.title)||p.name,quality=Number(title.match(/\b(360|480|720|1080|1440|2160)p?\b/i)?.[1])||null;
+      const title=[clean(s.name),clean(s.title||s.description)].filter(Boolean).join(' · ').slice(0,150)||clean(t.title)||p.name;
+      const audio=clean(s.audio||s.language||s.behaviorHints?.audioLanguage);
+      const file=s.behaviorHints?.filename,bytes=s.behaviorHints?.videoSize;
+      const tech=labels({size:bytes,audio,codec:s.codec||title.match(/HEVC|H\.?264|AV1|VP9|x265/i)?.[0],hdr:s.hdr});
+      const quality=Number(title.match(/\b(360|480|720|1080|1440|2160)p?\b/i)?.[1])||null;
       if(typeof s.infoHash==='string'&&HASH.test(s.infoHash)&&!s.url){
-        result.push({target:t,hash:s.infoHash.toLowerCase(),title,rights,metadataPending:true,quality});
+        result.push({target:t,hash:s.infoHash.toLowerCase(),title,rights,metadataPending:true,quality,...tech,...(!series&&typeof file==='string'&&FILE.test(file)&&!/[\\/]/.test(file)&&file.length<=240?{verifiedFiles:[file]}:{})});
       }else if(!s.infoHash&&typeof s.url==='string'){
-        const u=new URL(s.url,p.url),ext=u.pathname.split('.').pop().toLowerCase();
+        let u;try{u=new URL(s.url,p.url)}catch{continue}const ext=u.pathname.split('.').pop().toLowerCase();
         if(u.origin!==new URL(p.url).origin||u.username||u.password||u.hash||u.search||!['mp4','m3u8','webm'].includes(ext))continue;
-        const row=B24Online.row({url:u.href,format:ext==='m3u8'?'hls':ext,label:title,quality:quality?quality+'p':'',attribution:rights},p.name);
+        const row=B24Online.row({url:u.href,format:ext==='m3u8'?'hls':ext,label:title,audio,technical:{sizeBytes:bytes,videoCodec:tech.codec},quality:quality?quality+'p':'',attribution:rights},p.name);
         if(row)result.push(row);
       }
     }
@@ -89,14 +123,14 @@ function createProviderManager(index){
   function active(){
     const current=b25Owner(),list=read(),stamp=JSON.stringify([current,list,state.openCinemaPriority]);
     if(snapshot===stamp)return providers;
-    if(owner!==current)keys.clear();
     snapshot=stamp;owner=current;cache.clear();
-    providers=list.filter(p=>p.enabled&&(p.feed||p.stream)&&(!p.locked||keys.has(p.url))).sort((a,b)=>priority(b)-priority(a)).map((p,i)=>{
+    providers=list.filter(p=>p.enabled&&(p.feed||p.stream)&&(!p.locked||p.sealed)).sort((a,b)=>priority(b)-priority(a)).map((p,i)=>{
       const entry={...p,endpoint:p.url,id:'extension-'+i,adapter:'extension',preferred:priority(p)};
-      entry.lookup=async(t,signal)=>{
+      entry.lookup=(t,signal)=>limited(signal,async()=>{
         if(!active().includes(entry)||!p.types.includes(t.kind==='episode'?'series':'movie'))return [];
         if(p.feed){
-          const token=keys.get(p.url);
+          const token=p.sealed?await vault('open',p.url,p.sealed):null;
+          if(signal?.aborted||!active().includes(entry)||p.locked&&!token)throw Error('Locked');
           return nativeFeed(entry,t,signal,(url,opts)=>fetch(url,{...opts,cache:'no-store',headers:{...opts.headers,...(token?{'X-Api-Key':token}:{})}}));
         }
         const k=JSON.stringify([p.url,B25Catalog.identity(t)]),prior=cache.get(k);
@@ -106,7 +140,7 @@ function createProviderManager(index){
         if(cache.size>=8)cache.delete(cache.keys().next().value);
         cache.set(k,{until:Date.now()+15000,value});
         return value;
-      };
+      });
       return entry;
     });
     return providers;
@@ -118,13 +152,21 @@ function createProviderManager(index){
     root.innerHTML=`<details><summary>Поставщики · Stremio и Torznab</summary>
       <p class="b16-muted">Подключайте только доверенные каталоги с правом распространения. Они получат запросы о выбранных произведениях. Адреса остаются на устройстве.</p>
       <button type="button" class="small-btn" data-preset>Подключить Public Domain Movies</button>
+      <button type="button" class="small-btn" data-cine>Подключить Cinemeta</button>
+      <label>Поиск в каталоге<input data-query type="search" maxlength="100" placeholder="Название фильма или сериала"></label>
       <label>HTTPS · manifest.json или Torznab /api<input data-url autocomplete="off" type="url" maxlength="320"></label>
-      <label>Ключ Torznab, если нужен · только до выхода<input data-token autocomplete="off" type="password" maxlength="200"></label>
+      <label>Ключ Torznab, если нужен · защищён Android Keystore<input data-token autocomplete="off" type="password" maxlength="200"></label>
       <label>Импорт JSON или изображение QR<input data-file type="file" accept=".json,application/json,image/png,image/jpeg"></label>
       <button type="button" class="small-btn gold" data-add>Проверить и подключить</button>
+      <details><summary>Перенос через аккаунт</summary>
+      <p>Передать через синхронизацию только список включённых Public Domain Movies и Cinemeta и их приоритеты. На другом устройстве подтвердите каждое подключение. Частные адреса и ключи остаются здесь.</p>
+      <button type="button" class="small-btn" data-publish>Сохранить список в профиле</button>
+      <button type="button" class="small-btn" data-receive>Показать список профиля</button></details>
       <p role="status"></p><div data-list></div><div data-results></div></details>`;
     const el=s=>root.querySelector(s),url=el('[data-url]'),token=el('[data-token]'),status=el('[role=status]'),results=el('[data-results]');
     let job;
+    url.addEventListener('input',()=>{token.value=''});
+    signal.addEventListener('abort',()=>{token.value='';job?.abort()},{once:true});
     async function run(fn){
       job?.abort();const ctl=job=new AbortController(),abort=()=>ctl.abort(),timer=setTimeout(abort,10000);
       signal.addEventListener('abort',abort,{once:true});results.replaceChildren();status.textContent='Проверяю…';
@@ -132,23 +174,50 @@ function createProviderManager(index){
       finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
     }
     function save(items){
-      if(!valid()||items.length>4||!b16Save(key(),items))throw Error('Storage');
+      if(!valid()||items.length>32||JSON.stringify(items).length>65536||!b16Save(key(),items))throw Error('Storage');
       snapshot=null;b109InvalidateProviders();draw();
     }
-    function add(raw){
+    el('[data-publish]').onclick=()=>{
+      if(!valid()||!organizerOwner()||loadCloudRecoverySession()){status.textContent='Сначала войдите в профиль.';return}
+      const list=read();
+      state.openProviderSelection=publicUrls.map(u=>{
+        const item=list.find(p=>p.url===u&&p.enabled);
+        return item?String(priority(item)+1):'0';
+      }).join('');
+      try{saveState({origin:SYNC_ORIGINS.LOCAL});status.textContent='Список сохранён. Проверьте статус синхронизации.'}
+      catch{status.textContent='Не удалось сохранить список.'}
+    };
+    el('[data-receive]').onclick=()=>{
+      job?.abort();results.replaceChildren();
+      const saved=state.openProviderSelection;
+      if(!valid()||!organizerOwner()||typeof saved!=='string'||!/^([012]){2}$/.test(saved)){status.textContent='Нет списка в профиле.';return}
+      status.textContent='Подключить выбранные каталоги';
+      publicUrls.forEach((u,i)=>{
+        if(saved[i]!=='0')button(results,'Подключить · '+(i?'Cinemeta':'Public Domain Movies'),()=>{
+          token.value='';add(u,Number(saved[i])-1);
+        });
+      });
+      if(saved==='00')status.textContent='Список пуст.';
+    };
+    function add(raw,imported){
       run(async sig=>{
         const secret=token.value.trim();token.value='';
         const p=await inspect(raw,sig,secret);
+        if(secret&&!bridge){status.textContent='Защищённое хранилище недоступно.';return}
         if(!valid()||sig.aborted)return;
         const items=read(),old=items.find(a=>a.url===p.url);
         if(old&&old.id!==p.id)throw Error('Changed provider');
-        if(!old&&items.length>=4){status.textContent='Подключено максимум 4 поставщика.';return}
-        p.priority=old?.priority||0;
-        if(p.feed&&secret)keys.set(p.url,secret);
+        if(!old&&items.length>=32){status.textContent='Подключено максимум 32 поставщика.';return}
+        p.priority=imported??old?.priority??0;
+        if(p.feed&&secret){
+          p.sealed=await vault('seal',p.url,secret);
+          if(!valid()||sig.aborted)return;
+        }
         save([...items.filter(a=>a.url!==p.url),p]);url.value='';
         status.textContent=p.name+' · подключён';
       });
     }
+    el('[data-cine]').onclick=()=>{token.value='';add(publicUrls[1])};
     el('[data-preset]').onclick=()=>{token.value='';add(preset)};
     el('[data-add]').onclick=()=>add(url.value.trim());
     el('[data-file]').onchange=async e=>{
@@ -165,21 +234,42 @@ function createProviderManager(index){
     function button(container,text,action){
       const b=document.createElement('button');b.className='small-btn';b.type='button';b.textContent=text;b.onclick=action;container.append(b);
     }
-    function browse(p,c){
+    function browse(p,c,skip=0,query=''){
       run(async sig=>{
-        const {metas}=await resource(p,'catalog/'+c.type+'/'+c.id,sig);
+        const extra=[query?'search='+encodeURIComponent(query):'',skip?'skip='+skip:''].filter(Boolean).join('&');
+        const {metas}=await resource(p,'catalog/'+c.type+'/'+c.id+(extra?'/'+extra:''),sig);
+        if(!Array.isArray(metas)||!valid()||sig.aborted)return;
         const movies=new Map(Object.entries(index.aliases).map(([id,a])=>[a[1],id]));
-        if(!valid()||sig.aborted)return;
-        const seen=new Set();
+        const series=new Map(Object.entries(index.series).map(([id,v])=>[v.maze,id]));
+        const seen=new Set(),matches=[];
         for(const m of metas.slice(0,1000)){
           if(m?.type!==c.type||!/^tt\d{5,10}$/.test(m.id)||seen.has(m.id))continue;
-          const id=c.type==='movie'?movies.get(m.id):null;
-          if(!id)continue;
           seen.add(m.id);
-          button(results,clean(m.name)||m.id,()=>{closeModal();openTmdbDetail('movie',id,{b160Indexed:true})});
-          if(seen.size===60)break;
+          if(c.type==='movie'){
+            const id=movies.get(m.id);
+            if(id)matches.push({id,m});
+          }else if(query&&matches.length<5&&Object.values(index.series).some(v=>v.name.toLowerCase()===clean(m.name).toLowerCase())){
+            const candidate=Object.values(index.series).find(v=>v.name.toLowerCase()===clean(m.name).toLowerCase());
+            const show=await get('https://api.tvmaze.com/shows/'+candidate.maze,sig).catch(()=>null);
+            const id=series.get(show?.id);
+            if(id&&show.externals?.imdb===m.id)matches.push({id,m});
+          }
         }
-        status.textContent='Точные совпадения · '+seen.size;
+        if(!valid()||sig.aborted)return;
+        let offset=0;
+        function page(){
+          results.replaceChildren();
+          const move=n=>{offset=n;page();results.querySelector('button')?.focus()};
+          if(offset)button(results,'Назад',()=>move(offset-40));
+          else if(skip)button(results,'К началу',()=>browse(p,c,0,query));
+          for(const {m,id} of matches.slice(offset,offset+40)){
+            button(results,clean(m.name)||m.id,()=>{closeModal();openTmdbDetail(c.type==='movie'?'movie':'tv',id,{b160Indexed:true})});
+          }
+          if(offset+40<matches.length)button(results,'Ещё',()=>move(offset+40));
+          else if(c.skip&&metas.length&&skip<10000)button(results,'Следующая страница',()=>browse(p,c,skip+metas.length,query));
+          status.textContent='Точные совпадения · '+matches.length+' из '+metas.length;
+        }
+        page();
       });
     }
     function draw(){
@@ -188,13 +278,12 @@ function createProviderManager(index){
         const row=document.createElement('article'),title=document.createElement('p');
         title.textContent=[p.name,new URL(p.url).hostname,p.types.map(t=>t==='movie'?'Фильмы':'Сериалы').join(', '),
           p.feed?(p.queryOnly?'Torznab · по названию':'Torznab · TMDB'):[p.stream&&'stream',p.meta&&'meta',p.catalogs.length&&'catalog'].filter(Boolean).join(' · '),
-          p.locked&&!keys.has(p.url)&&'Введите ключ заново'].filter(Boolean).join(' · ');
+          p.locked&&(p.sealed?'Android Keystore':'Введите ключ заново')].filter(Boolean).join(' · ');
         row.append(title);list.append(row);
         const update=patch=>{
           if(!valid())return;job?.abort();results.replaceChildren();
           try{
             save(read().flatMap(x=>x.url!==p.url?[x]:patch?[{...x,...patch}]:[]));
-            if(!patch||patch.enabled===false)keys.delete(p.url);
             if(p.url===preset&&patch?.priority!=null){state.openCinemaPriority=patch.priority;saveState({origin:SYNC_ORIGINS.LOCAL});draw()}
             status.textContent='Сохранено';el('summary').focus();
           }catch{status.textContent='Не удалось сохранить.'}
@@ -203,10 +292,16 @@ function createProviderManager(index){
         button(row,priority(p)?'Приоритет высокий':'Приоритет обычный',()=>update({priority:priority(p)?0:1}));
         button(row,'Обновить',()=>{url.value=p.url;token.value='';if(p.locked)token.focus();else add(p.url)});
         button(row,'Удалить',()=>update(null));
-        if(p.enabled)for(const c of p.catalogs.filter(c=>c.type==='movie'))button(row,'Каталог · '+c.id,()=>browse(p,c));
+        if(p.enabled)for(const c of p.catalogs.filter(c=>c.type==='movie'||c.search)){
+          button(row,(c.type==='movie'?'Каталог':'Сериалы')+' · '+c.id,()=>{
+            const q=el('[data-query]').value.trim();
+            if(c.type==='series'&&!q){status.textContent='Введите название сериала.';el('[data-query]').focus();return}
+            browse(p,c,0,c.search?q:'');
+          });
+        }
       }
     }
     draw();
   }
-  return {mount,active,inspect,clear(){keys.clear();cache.clear();snapshot=null}};
+  return {mount,active,inspect,clear(){cache.clear();snapshot=null}};
 }

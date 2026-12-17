@@ -412,6 +412,10 @@ function nativeFeedRows(xml){
     }
     if(!ambiguous)rows.push(row);
   }
+  const response=doc.getElementsByTagNameNS('*','response')[0];
+  const offset=Number(response?.getAttribute('offset')),total=Number(response?.getAttribute('total'));
+  if(response&&Number.isSafeInteger(offset)&&Number.isSafeInteger(total)&&items.length&&total>offset+items.length)
+    rows.nextOffset=offset+items.length;
   return rows;
 }
 async function nativeFeed(entry,t,signal,fetcher=globalThis.fetch){
@@ -423,8 +427,16 @@ async function nativeFeed(entry,t,signal,fetcher=globalThis.fetch){
   const query=entry.queryOnly?{q:String(t.originalTitle||t.title||'').trim().slice(0,120)}:{tmdbid:id};
   if(entry.queryOnly&&!query.q)return [];
   url.search=new URLSearchParams({t:ep?'tvsearch':'movie',...query,limit:100,...(ep?{season:t.seasonNumber,ep:t.episodeNumber}:{})});
-  const response=await fetcher(url.href,{signal,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',headers:{Accept:'application/xml'}});
-  const rows=nativeFeedRows(await body(response,256*1024));
+  const rows=[];
+  let offset=0;
+  for(let page=0;page<3;page++){
+    if(offset)url.searchParams.set('offset',offset);
+    const response=await fetcher(url.href,{signal,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',headers:{Accept:'application/xml'}});
+    const batch=nativeFeedRows(await body(response,256*1024));
+    rows.push(...batch.slice(0,500-rows.length));
+    if(!(batch.nextOffset>offset)||rows.length>=500)break;
+    offset=batch.nextOffset;
+  }
   const observations=new Map();
   const results=findReleases(rows,{openDiscovery:true,observations},target,[],{year:t.year?String(t.year):''});
   // A generic index cannot grant rights by title. Its peer counts may only

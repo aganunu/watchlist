@@ -115,10 +115,11 @@ public final class MainActivity extends Activity {
                     callback.onReceiveValue(null);
                     return true;
                 }
-                boolean json=false,video=false,torrent=false;
+                boolean json=false,video=false,torrent=false,image=false;
                 for(String group:params.getAcceptTypes()){
                     for(String type:group.split(",")){
                         switch(type.trim()){
+                            case "image/jpeg": case "image/png": image=true;break;
                             case ".json": case "application/json": json=true;break;
                             case ".mov": case ".qt": case "video/*": video=true;break;
                             case ".torrent": case "application/x-bittorrent": torrent=true;break;
@@ -132,7 +133,9 @@ public final class MainActivity extends Activity {
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(video?"video/*":"*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 // Some Android providers expose JSON as text/plain or application/octet-stream.
-                if(json)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"});
+                if(json)intent.putExtra(Intent.EXTRA_MIME_TYPES,image
+                    ? new String[]{"application/json","text/plain","image/png","image/jpeg"}
+                    : new String[]{"application/json","text/plain","application/octet-stream"});
                 if(torrent)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/x-bittorrent","application/octet-stream"});
                 documentCallback=callback;documentGeneration=pageGeneration;
                 try{startActivityForResult(intent,PICK_DOCUMENT_REQUEST);}
@@ -224,7 +227,13 @@ public final class MainActivity extends Activity {
                 androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) return;
         engine = EmbeddedTorrServer.get(this);
         if (!engine.available()) return;
-        androidx.webkit.WebViewCompat.addWebMessageListener(web, "WatchlistTorrTransport",
+        installTransport("WatchlistVault", true);
+        installTransport("WatchlistTorrTransport", false);
+        engineBridge = true;
+    }
+
+    private void installTransport(String channel, boolean vault) {
+        androidx.webkit.WebViewCompat.addWebMessageListener(web, channel,
             Collections.singleton("https://aganunu.github.io"), (view, message, origin, mainFrame, reply) -> {
                 if (!mainFrame || view != web ||
                         !"index.html".equals(StreamPolicy.bundledAsset(view.getUrl(), "GET"))) return;
@@ -237,7 +246,7 @@ public final class MainActivity extends Activity {
                     int generation = pageGeneration;
                     ENGINE_REQUESTS.execute(() -> {
                         String data = null;
-                        try { data = engine.request(request); } catch (Exception unavailable) {}
+                        try { data = vault ? ProviderVault.process(request) : engine.request(request); } catch (Exception unavailable) {}
                         final String result = data;
                         runOnUiThread(() -> {
                             if (view == web && generation == pageGeneration) {
@@ -250,7 +259,6 @@ public final class MainActivity extends Activity {
                     });
                 } catch (org.json.JSONException | java.util.concurrent.RejectedExecutionException ignored) {}
             });
-        engineBridge = true;
     }
 
     private String home(){return bundled?StreamPolicy.NATIVE_HOME:StreamPolicy.HOME;}
