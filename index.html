@@ -9430,7 +9430,39 @@ function b25MountTorrent(target,pane,backFn){
     }catch(_){if(current(req))status.textContent='Не удалось подтвердить выбранный файл. Проверьте TorrServer.'}
     finally{end(req)}
   }
+  // Offer only the already configured loopback server and keep profile mode intact.
+  const localRetry=document.createElement('button');
+  localRetry.type='button';localRetry.className='small-btn b162-local-retry';localRetry.hidden=true;
+  localRetry.textContent='Попробовать эту раздачу через локальный TorrServer';
+  status.after(localRetry);
+  function offerLocal(link,hash){
+    const profile=b25Profiles(),original=server,local=profile.local;
+    if(!B25Torr.embedded(original)||profile.mode!=='auto'||!/^http:\/\/127\.0\.0\.1:\d+$/.test(local)||!link||!hash)return;
+    const valid=()=>alive()&&server===original&&original===b25Server()&&
+      b25Profiles().mode==='auto'&&b25Profiles().local===local&&b25CatalogEntries().some(r=>r.hash===hash&&r.key===B25Catalog.identity(target));
+    if(!valid())return;
+    localRetry.hidden=false;
+    localRetry.onclick=async()=>{
+      if(!valid()||ctl||!confirm('Проверить этот же хеш в локальном TorrServer и добавить раздачу, если её там нет?'))return;
+      localRetry.hidden=true;
+      const req=begin('refresh');
+      status.textContent='Проверяю локальный TorrServer…';
+      try{
+        const check=await B25Torr.diagnose(local,{signal:req.signal});
+        const list=await B25Torr.list(local,{signal:req.signal});
+        if(!current(req)||!valid())return;
+        const found=list.find(t=>t.hash===hash&&t.files.length);
+        server=b25ActiveServer=local;diag=check;rows=list;
+        end(req);
+        if(!found){await run(link,hash);return}
+        status.textContent='Локальный TorrServer · файлы получены. Выберите видео.';
+        focusTvElement(pane.querySelector('[data-release-hash="'+hash+'"] button:not(:disabled)')||refresh);
+      }catch{if(current(req))status.textContent='Локальный сервер недоступен. Выберите другую раздачу.'}
+      finally{if(ctl===req)end(req)}
+    };
+  }
   async function run(link=null,expectedHash=null){
+    localRetry.hidden=true;
     let suggest=false;
     if(!alive()||ctl)return;server=b25Server();if(!server){status.textContent='В режиме «Только онлайн» используйте вкладку «Онлайн»; иначе подключите TorrServer в настройках.';return}
     const req=begin(link?'add':'refresh');root.replaceChildren();catalog.draw();
@@ -9454,8 +9486,8 @@ function b25MountTorrent(target,pane,backFn){
         }
       }
       if(current(req))status.textContent=`${diag.version} · Раздач: ${rows.length} · ${diag.native?'встроенный Media3':diag.gst?'GStreamer':'без GStreamer'}`;
-    }catch(e){if(current(req)){diag=null;rows=[];status.textContent=link?'Не удалось подтвердить добавление. Обновите список перед повтором.':'Не удалось получить список. Проверьте TorrServer и разрешение локальной сети.';root.replaceChildren()}}
-    finally{const offer=suggest&&current(req);end(req);if(offer)catalog.alternative(expectedHash)}
+    }catch(e){if(current(req)){suggest=!!expectedHash;diag=null;rows=[];status.textContent=link?'Не удалось подтвердить добавление. Обновите список перед повтором.':'Не удалось получить список. Проверьте TorrServer и разрешение локальной сети.';root.replaceChildren()}}
+    finally{const offer=suggest&&current(req);end(req);if(offer){catalog.alternative(expectedHash);if(alive()&&!q('.b162-fallback')?.checked)offerLocal(link,expectedHash)}}
   }
   refresh.onclick=()=>run();filter.oninput=draw;q('.b25-settings').onclick=()=>{if(alive())b25OpenSettings(()=>openPlaybackSourceSetup(target,{backFn}))};add.onclick=()=>{if(!alive()||ctl)return;let link;try{link=B25Torr.magnet(magnet.value)}catch(e){status.textContent=e.message;return}if(confirm('Добавить раздачу в TorrServer? Используйте только контент, на который у вас есть права. Торрент-клиент может обмениваться данными с другими участниками.'))run(link)};openAdd.hidden=!B25Torr.isOpenFilm(target);openAdd.onclick=()=>{if(alive()&&!ctl&&confirm('Добавить открытый фильм Blender Foundation в TorrServer?'))run(B25Torr.OPEN_LINK)};
   const torrentFile=q('.b150-torrent-file');
@@ -9514,7 +9546,7 @@ function b25MountCatalog(target,pane,{playMirror,snapshot,select,chooseFile,add,
   const host=document.createElement('section');host.className='b25-catalog';host.innerHTML=`<h3>Раздачи для этого фильма / серии</h3><label><input type="checkbox" class="b162-fallback"> Если файлы недоступны, открыть проверенное HTTPS-зеркало этого произведения</label><div class="b25-catalog-controls"><label>Качество<select class="b25-quality"><option value="any">Любое</option><option>360</option><option>480</option><option>720</option><option>1080</option><option>1440</option><option>2160</option></select></label><label>Озвучка<select class="b65-torrent-audio"><option value="">Любая</option></select></label><label>Размер<select class="b65-torrent-size"><option value="any">Любой</option><option value="1">До 1 ГиБ</option><option value="2">До 2 ГиБ</option><option value="4">До 4 ГиБ</option><option value="8">До 8 ГиБ</option><option value="16">До 16 ГиБ</option></select></label><label><input type="checkbox" class="b65-torrent-ready">Только точные файлы на сервере</label><label>Сортировка<select class="b25-sort"><option value="ready">Готовые первыми</option><option value="quality">Качество</option><option value="size">Размер</option><option value="seeds">Сиды (сервер / каталог)</option></select></label></div><p class="b65-torrent-count b16-muted" role="status"></p><div class="b25-matches"></div><button type="button" class="small-btn gold b25-quick" hidden>Смотреть найденный вариант</button><details><summary>Подключить каталог раздач</summary><p class="b16-muted">JSON с разрешённым контентом и точными TMDB ID. Содержимое хранится только до закрытия вкладки. HTTPS-каталог загружается по вашему нажатию без аккаунта и истории.</p><label>JSON-файл<input type="file" class="b25-catalog-file" accept=".json,application/json"></label><label>HTTPS JSON / Torznab-адаптер<input type="url" class="b25-catalog-url" autocomplete="off" placeholder="https://…/catalog.json"></label><div class="b25-actions"><button type="button" class="small-btn b25-catalog-load">Загрузить каталог</button><button type="button" class="small-btn b25-catalog-check">Проверить подключение</button><button type="button" class="small-btn b25-catalog-clear">Очистить импорт</button></div><div class="b80-catalog-actions"><button type="button" class="small-btn b80-catalog-remember">Сохранить для автопоиска</button><button type="button" class="small-btn b80-catalog-forget">Отключить автопоиск</button></div><p class="b16-muted">Автопоиск обращается к сохранённому HTTPS JSON или вашему Torznab-адаптеру (/torznab/v1/catalog.json) для текущего фильма или серии. Только каталог, разрешённый для общего доступа; без ключей, паролей и токенов. Раздачи сами не добавляются.</p><p class="b25-catalog-status" role="status"></p></details><div class="b25-actions"><button type="button" class="small-btn b25-stats-toggle" aria-pressed="false">Обновлять статистику</button></div><div class="b25-stats" role="status"></div>`;
   pane.querySelector('.b25-status').after(host);const q=s=>pane.querySelector(s),root=q('.b25-matches'),quick=q('.b25-quick'),status=q('.b25-catalog-status'),stats=q('.b25-stats'),toggle=q('.b25-stats-toggle'),owner=b25Owner();let req=null,timer=null,polling=false,autoStarted=false;
   const advanced=document.createElement('details');advanced.className='b251-advanced';const summary=document.createElement('summary');summary.textContent='Дополнительные параметры и локальные раздачи';advanced.append(summary);pane.append(advanced);
-  for(const node of [...pane.children])if(node!==host&&node!==advanced&&node!==pane.querySelector('legend')&&node!==pane.querySelector('.b25-status')&&node!==pane.querySelector('.b109-torr-cancel'))advanced.append(node);
+  for(const node of [...pane.children])if(node!==host&&node!==advanced&&node!==pane.querySelector('legend')&&node!==pane.querySelector('.b25-status')&&!node.matches('.b109-torr-cancel,.b162-local-retry'))advanced.append(node);
   // Keep the main matching cards and quick play visible; tuck quality and catalog controls away.
   const controls=q('.b25-catalog-controls'),settings=document.createElement('details'),settingsSummary=document.createElement('summary');settingsSummary.textContent='Качество, озвучка, размер и сортировка';settings.append(settingsSummary,controls);const resetFilters=document.createElement('button');resetFilters.type='button';resetFilters.className='small-btn';resetFilters.textContent='Сбросить фильтры раздач';resetFilters.onclick=()=>{q('.b25-quality').value='any';q('.b25-sort').value='ready';q('.b65-torrent-audio').value='';q('.b65-torrent-size').value='any';q('.b65-torrent-ready').checked=false;preferred='';if(target.kind==='episode'&&target.tmdbId)b16Save(voiceKey,'');draw()};settings.append(resetFilters);root.after(settings);root.before(quick);
   // Keep catalog connection and monitoring available without cluttering the first screen.

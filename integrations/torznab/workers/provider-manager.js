@@ -47,7 +47,7 @@ function createProviderManager(index){
     const supported=types.filter(t=>p.types?.includes(t));
     if(!supported.length||!clean(p.id))throw Error('Invalid declaration');
     return {url,id:clean(p.id),name:clean(p.name)||new URL(url).hostname,types:supported,feed,
-      sealed:feed&&p.locked&&typeof p.sealed==='string'&&p.sealed.length<=900?p.sealed:'',queryOnly:!!p.queryOnly,locked:feed&&!!p.locked,enabled:p.enabled!==false,priority:p.priority===1?1:0,
+      sealed:feed&&p.locked&&typeof p.sealed==='string'&&p.sealed.length<=900?p.sealed:'',imdbTypes:types.filter(t=>p.imdbTypes?.includes(t)),queryOnly:!!p.queryOnly,locked:feed&&!!p.locked,enabled:p.enabled!==false,priority:p.priority===1?1:0,
       stream:!!p.stream,meta:!!p.meta,catalogs:(Array.isArray(p.catalogs)?p.catalogs:[]).filter(c=>types.includes(c?.type)&&ID.test(c.id)).slice(0,32).map(c=>{
         const supports=name=>c[name]===true||c.extraSupported?.includes(name)||c.extra?.some?.(f=>f.name===name);
         return {id:c.id,type:c.type,skip:!!supports('skip'),search:!!supports('search')};
@@ -74,7 +74,10 @@ function createProviderManager(index){
       const doc=await get(url+'?t=caps',signal,token,true);
       const nodes=['movie-search','tv-search'].map(k=>doc.querySelector('searching > '+k+'[available="yes"]'));
       return normalize({url,id:'torznab',name:doc.querySelector('server')?.getAttribute('title'),locked:!!token,
-        types:types.filter((t,i)=>nodes[i]),queryOnly:nodes.some(n=>n&&!n.getAttribute('supportedParams')?.split(',').includes('tmdbid'))});
+        types:types.filter((t,i)=>nodes[i]),imdbTypes:types.filter((t,i)=>{
+          const params=nodes[i]?.getAttribute('supportedParams')?.toLowerCase().split(/[, ]+/)||[];
+          return params.includes('imdbid')&&!params.includes('tmdbid');
+        }),queryOnly:nodes.some(n=>n&&!n.getAttribute('supportedParams')?.split(',').includes('tmdbid'))});
     }
     const m=await get(url,signal);
     if(!Array.isArray(m.resources)||!Array.isArray(m.types)||!ID.test(m.id)||m.behaviorHints?.configurationRequired||
@@ -84,15 +87,50 @@ function createProviderManager(index){
     return normalize({url,id:m.id,name:m.name,types:m.types,stream:supports('stream'),meta:supports('meta'),catalogs:supports('catalog')?m.catalogs:[]});
   }
   const resource=(p,path,signal)=>get(new URL(path+'.json',p.url),signal);
+  // Resolve only exact cross-IDs. Neither title nor year alone authorizes a match.
+  const identities=new Map();
+  async function externalId(t,signal){
+    const series=t.kind==='episode',id=Number(t.tmdbId),kind=series?'tv':'movie';
+    if(!Number.isSafeInteger(id)||id<1)return null;
+    const k=kind+':'+id,valid=x=>typeof x==='string'&&/^tt\d{5,10}$/.test(x);
+    const maze=series&&index.series[id]?.maze;
+    const fixed=series?index.seriesImdb?.[maze]:index.aliases[id]?.[1];
+    if(valid(fixed))return fixed;
+    if(valid(t.imdbId))return t.imdbId;
+    if(identities.has(k))return identities.get(k);
+    const remember=value=>{
+      if(!valid(value)||signal?.aborted)return null;
+      if(identities.size>=96)identities.delete(identities.keys().next().value);
+      identities.set(k,value);return value;
+    };
+    if(maze&&Number.isSafeInteger(maze)){
+      const show=await get('https://api.tvmaze.com/shows/'+maze,signal).catch(()=>null);
+      if(show?.id===maze&&valid(show.externals?.imdb))return remember(show.externals.imdb);
+    }
+    const token=localStorage.getItem(TOKEN_KEY);
+    if(token&&!signal?.aborted){
+      try{
+        const res=await fetch('https://api.themoviedb.org/3/'+kind+'/'+id+'/external_ids',{
+          ...options,signal,headers:{Authorization:'Bearer '+token,Accept:'application/json'}});
+        const data=JSON.parse(await body(res,65536));
+        if(data.id===id&&valid(data.imdb_id))return remember(data.imdb_id);
+      }catch{}
+    }
+    const property=series?'P4983':'P4947';
+    const wiki=params=>get(WIKIDATA+'?'+new URLSearchParams({origin:'*',format:'json',...params}),signal);
+    const search=await wiki({action:'query',list:'search',srnamespace:'0',srlimit:'4',srsearch:'haswbstatement:'+property+'='+id});
+    const ids=search.query?.search?.map(x=>x.title).filter(v=>/^Q[1-9]\d{0,15}$/.test(v)).slice(0,4);
+    if(!ids?.length)return null;
+    const {entities}=await wiki({action:'wbgetentities',ids:ids.join('|'),props:'claims'});
+    const exact=ids.map(q=>entities?.[q]).filter(e=>e&&ids.includes(e.id)&&statements(e,property).includes(String(id)));
+    if(exact.length!==1)return null;
+    const values=[...new Set(statements(exact[0],'P345'))];
+    return values.length===1?remember(values[0]):null;
+  }
   async function resolve(p,t,signal){
     const series=t.kind==='episode',type=series?'series':'movie';
     if(!p.types.includes(type)||!B25Catalog.identity(t))return [];
-    let imdb=series?null:index.aliases[t.tmdbId]?.[1];
-    const maze=series&&index.series[t.tmdbId]?.maze;
-    if(maze)imdb=index.seriesImdb?.[maze];
-    if(!imdb&&maze&&Number.isSafeInteger(maze))imdb=(await get('https://api.tvmaze.com/shows/'+maze,signal))?.externals?.imdb;
-    imdb=imdb||t.imdbId;
-    if(!/^tt\d{5,10}$/.test(imdb))return [];
+    const imdb=await externalId(t,signal);if(!imdb)return [];
     const video=imdb+(series?':'+t.seasonNumber+':'+t.episodeNumber:'');
     if(p.meta){
       const {meta}=await resource(p,'meta/'+type+'/'+imdb,signal);
@@ -132,7 +170,10 @@ function createProviderManager(index){
         if(p.feed){
           const token=p.sealed?await vault('open',p.url,p.sealed):null;
           if(signal?.aborted||!active().includes(entry)||p.locked&&!token)throw Error('Locked');
-          return nativeFeed(entry,t,signal,(url,opts)=>fetch(url,{...opts,cache:'no-store',headers:{...opts.headers,...(token?{'X-Api-Key':token}:{})}}));
+          const type=t.kind==='episode'?'series':'movie';
+          const imdb=entry.imdbTypes.includes(type)?await externalId(t,signal).catch(()=>null):null;
+          if(!active().includes(entry)||signal?.aborted)throw Error('Cancelled');
+          return nativeFeed(imdb?{...entry,imdb}:entry,t,signal,(url,opts)=>fetch(url,{...opts,cache:'no-store',headers:{...opts.headers,...(token?{'X-Api-Key':token}:{})}}));
         }
         const k=JSON.stringify([p.url,B25Catalog.identity(t)]),prior=cache.get(k);
         if(prior?.until>Date.now())return prior.value;
@@ -318,5 +359,5 @@ function createProviderManager(index){
     }
     draw();
   }
-  return {mount,active,inspect,clear(){cache.clear();snapshot=null}};
+  return {mount,active,inspect,clear(){cache.clear();identities.clear();snapshot=null}};
 }

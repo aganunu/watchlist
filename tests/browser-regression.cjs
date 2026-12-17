@@ -862,6 +862,19 @@ return json&&image}));
           return [rows.length,rows[0]?.hash,online.map(v=>v.url),JSON.stringify(cloudPayload()).includes(p.url)];
         });
         assert.deepEqual(result,[1,'a'.repeat(40),[base+'video.mp4'],false]);
+        await page.route('https://www.wikidata.org/w/api.php**',route=>{
+          const query=new URL(route.request().url()).searchParams;
+          const statement=value=>[{mainsnak:{datavalue:{value}}}];
+          return route.fulfill({headers:{'access-control-allow-origin':'*'},json:query.get('action')==='query'
+            ?{query:{search:[{title:'Q100'}]}}
+            :{entities:{Q100:{id:'Q100',claims:{P4947:statement('999999999'),P345:statement('tt0063350')}}}}});
+        });
+        const outside=await page.evaluate(async()=>{
+          const p=b161Manager.active()[0];
+          const lookup=tmdbId=>p.lookup({kind:'movie',mediaType:'movie',tmdbId});
+          return [(await lookup(999999999)).length,(await lookup(999999998)).length];
+        });
+        assert.deepEqual(outside,[2,0]);
         await page.evaluate(()=>b24OpenProviderCenter());
         await panel.locator(':scope > details > summary').click();
         await panel.getByText('Каталог · open').click();

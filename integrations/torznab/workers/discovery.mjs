@@ -424,8 +424,8 @@ async function nativeFeed(entry,t,signal,fetcher=globalThis.fetch){
     !Number.isSafeInteger(id)||id<=0||(ep?t.mediaType!=='tv'||![t.seasonNumber,t.episodeNumber].every(n=>Number.isSafeInteger(n)&&n>0):
     t.kind!=='movie'||t.mediaType!=='movie'))throw Error('Invalid feed request');
   const target={kind:t.kind,mediaType:t.mediaType,tmdbId:id,...(ep?{seasonNumber:t.seasonNumber,episodeNumber:t.episodeNumber}:{})};
-  const query=entry.queryOnly?{q:String(t.originalTitle||t.title||'').trim().slice(0,120)}:{tmdbid:id};
-  if(entry.queryOnly&&!query.q)return [];
+  const query=/^tt\d{5,10}$/.test(entry.imdb)?{imdbid:entry.imdb}:entry.queryOnly?{q:String(t.originalTitle||t.title||'').trim().slice(0,120)}:{tmdbid:id};
+  if(entry.queryOnly&&!query.q&&!query.imdbid)return [];
   url.search=new URLSearchParams({t:ep?'tvsearch':'movie',...query,limit:100,...(ep?{season:t.seasonNumber,ep:t.episodeNumber}:{})});
   const rows=[];
   let offset=0;
