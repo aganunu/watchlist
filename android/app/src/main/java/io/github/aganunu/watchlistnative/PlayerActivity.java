@@ -27,6 +27,8 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -231,6 +233,19 @@ public final class PlayerActivity extends Activity {
         // Only fall back when a decoder cannot initialize. Never loop on a mid-stream failure.
         androidx.media3.exoplayer.DefaultRenderersFactory renderers =
             new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        if((embeddedEngine!=null||StreamPolicy.validate(stream)!=null)
+                &&android.net.Uri.parse(stream).getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".avi")){
+            renderers.setMediaCodecSelector((mime,secure,tunneled)->{
+                java.util.List<MediaCodecInfo> decoders=MediaCodecSelector.DEFAULT.getDecoderInfos(mime,secure,tunneled);
+                java.util.List<String> names=new java.util.ArrayList<>();
+                for(MediaCodecInfo decoder:decoders)names.add(decoder.name);
+                int preferred=NativePlaybackPolicy.aviDecoderIndex(mime,secure,tunneled,names);
+                if(preferred<0)return decoders;
+                java.util.List<MediaCodecInfo> ordered=new java.util.ArrayList<>(decoders);
+                ordered.add(0,ordered.remove(preferred));
+                return ordered;
+            });
+        }
         player=new ExoPlayer.Builder(this,renderers).setSeekBackIncrementMs(seekStep).setSeekForwardIncrementMs(seekStep)
             .setMediaSourceFactory(mediaFactory)
             .setAudioAttributes(AudioAttributes.DEFAULT,true).setHandleAudioBecomingNoisy(true).build();

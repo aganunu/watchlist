@@ -3,6 +3,15 @@ public final class NativePlaybackPolicyTest {
     private static int count=0;
     private static void check(boolean ok,String name){if(!ok)throw new AssertionError(name);count++;System.out.println("PASS: "+name);}
     public static void main(String[] args){
+        String asp="video/mp4v-es",vendor="OMX.MS.M4V.Decoder",sw="c2.android.mpeg4.decoder";
+        java.util.List<String> options=java.util.Arrays.asList(vendor,"other",sw);
+        check(NativePlaybackPolicy.aviDecoderIndex(asp,false,false,options)==2,"MStar AVI prefers platform MPEG4");
+        check(NativePlaybackPolicy.aviDecoderIndex(asp,false,false,java.util.Arrays.asList(vendor,"OMX.google.mpeg4.decoder"))==1,"legacy Android MPEG4");
+        check(NativePlaybackPolicy.aviDecoderIndex(asp,false,false,options.subList(0,2))<0,"no software fallback available");
+        check(NativePlaybackPolicy.aviDecoderIndex("video/avc",false,false,options)<0,"AVC order untouched");
+        check(NativePlaybackPolicy.aviDecoderIndex(asp,false,false,options.subList(1,3))<0,"other vendors untouched");
+        check(NativePlaybackPolicy.aviDecoderIndex(asp,true,false,options)<0&&
+              NativePlaybackPolicy.aviDecoderIndex(asp,false,true,options)<0,"skip secure and tunneled decoders");
         for(int v:new int[]{480,720,1080,2160})check(NativePlaybackPolicy.qualityCap(v)==v,"supported quality cap "+v);
         for(int v:new int[]{-1,0,1,999,Integer.MAX_VALUE})check(NativePlaybackPolicy.maxHeight(v)==Integer.MAX_VALUE,"invalid or auto cap "+v);
         check(NativePlaybackPolicy.maxHeight(720)==720,"bounded preference");
