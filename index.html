@@ -1485,7 +1485,14 @@ function showView(name,options={}){
   $$('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===navView));
   if(name==='profile') updateProfile();
   if(name==='list'){ $('#listSearch').value=libraryQuery;if(!restore)applyFilters(); }
-  if(name==='search'){ $('#search').value=globalSearchQuery;if(!restore){setTimeout(()=>$('#search')?.focus(),60);renderSearch()} }
+  if(name==='search'){
+    $('#search').value=globalSearchQuery;
+    if(!restore){
+      renderSearch();
+      // Opening Search must not steal focus back from the first TV result.
+      if(!options.tvFocus&&!tvfixModalOpen())$('#search').focus({preventScroll:true});
+    }
+  }
   if(name==='home'){b102RenderLocalShelves();if(!restore)requestAnimationFrame(resetCarouselPositions)}
   b102SyncHome();
   requestAnimationFrame(()=>{if(currentView===name)b36RefreshCatalogueView()});
@@ -1520,6 +1527,8 @@ function b65OpenFilmList(){
 // The bundled index supplies identities, never evidence of availability or rights.
 function b160IndexedDetail(media,id){
   if(typeof b160Index==='undefined'||!b160Index||!/^\d{1,9}$/.test(String(id)))return null;
+  const remote=typeof b161Manager!=='undefined'&&b161Manager?.cinemaDetail?.(media,id);
+  if(remote)return remote;
   const data={id:Number(id),media_type:media,b160Indexed:true,genres:[],
     overview:'Встроенный индекс Watchlist. Наличие видео проверяется при поиске источников.'};
   if(media==='movie'){
@@ -1549,7 +1558,7 @@ function b160Search(query){
   for(const [media,items] of [['tv',b160Index.series],['movie',b160Index.aliases]]){
     for(const [id,row] of Object.entries(items)){
       const names=media==='tv'?[row.name]:[row[0],b160Index.labels[id]?.[1]];
-      const exactId=term==='tmdb:'+media+':'+id||media==='movie'&&row[1]===term;
+      const exactId=term==='tmdb:'+media+':'+id||(media==='movie'?row[1]:b160Index.seriesImdb?.[row.maze])===term;
       if(/^tt\d+$/.test(term)&&!exactId)continue;
       let score=exactId?4:0;
       for(const name of names){
@@ -1714,7 +1723,7 @@ function renderSearch(){
     $('#searchCount').textContent='Введите ещё один символ';
     box.replaceChildren();return;
   }
-  $('#searchCount').textContent=(results[0]?.b160Indexed?'Встроенный индекс · ':'')+`Найдено: ${results.length}`;
+  $('#searchCount').textContent=(results[0]?.cinemeta?'Cinemeta · ':results[0]?.b160Indexed?'Встроенный индекс · ':'')+`Найдено: ${results.length}`;
   box.innerHTML=results.length?results.map(x=>tmdbResultHTML(x,'global')).join(''):'<div class="empty">Фильмы и сериалы не найдены</div>';
   bindTmdbResultActions(box,'global');
   highlightTmdbSearch(box,globalSearchQuery);
@@ -1741,13 +1750,26 @@ async function loadGlobalSearchResults(query,signal){
   const owner=organizerOwner(),scope=$('#b140SearchScope').value,term=b16Fold(query),key=JSON.stringify([owner,scope,term]),cached=globalSearchCache.get(key);
   if(cached?.expires>Date.now()&&b65HasSearchCredentials())return cached.results;
   const useIndex=scope!=='cast'&&typeof b160Index!=='undefined'&&b160Index;
+  const cinema=useIndex&&typeof b161Manager!=='undefined'&&b161Manager?.cinemaEnabled?.();
+  async function fallback(){
+    const indexed=b160Search(query);
+    if(!cinema||/^tmdb:/i.test(query)||indexed.length&&(/^tt\d+$/i.test(query)||indexed.some(x=>globalSearchRank(x,term)===3)))return indexed;
+    let found;
+    try{found=await b161Manager.cinemaSearch(query,signal)}
+    catch(error){if(!indexed.length||error.name==='AbortError')throw error;found=[]}
+    if(signal.aborted||owner!==organizerOwner())throw new DOMException('Поиск отменён','AbortError');
+    const merged=new Map();
+    for(const row of [...indexed,...found])merged.set(row.media_type+':'+row.id,row);
+    return [...merged.values()].sort((a,b)=>globalSearchRank(b,term)-globalSearchRank(a,term)).slice(0,30);
+  }
   if(useIndex&&(/^(tt\d+|tmdb:(movie|tv):\d+)$/i.test(query)||!b65HasSearchCredentials())){
+    if(cinema&&(!b65HasSearchCredentials()||/^tt\d+$/i.test(query)))return fallback();
     const hits=b160Search(query);if(hits.length)return hits;
   }
   let data;
   try{data=await tmdbSearch(query,{signal})}catch(error){
     if(!useIndex||signal.aborted||owner!==organizerOwner())throw error;
-    const hits=b160Search(query);if(!hits.length)throw error;
+    const hits=await fallback();if(!hits.length)throw error;
     return hits;
   }
   if(signal.aborted||organizerOwner()!==owner)throw new DOMException('Поиск отменён','AbortError');
@@ -1755,7 +1777,7 @@ async function loadGlobalSearchResults(query,signal){
   const results=scope==='cast'?b140KnownWorks(candidates,term):candidates
     .filter(x=>x.media_type==='movie'||x.media_type==='tv')
     .sort((a,b)=>globalSearchRank(b,term)-globalSearchRank(a,term)).slice(0,30);
-  if(!results.length&&useIndex)return b160Search(query);
+  if(!results.length&&useIndex)return fallback();
   if(globalSearchCache.size>=24)globalSearchCache.delete(globalSearchCache.keys().next().value);
   globalSearchCache.set(key,{expires:Date.now()+120000,results});return results;
 }
@@ -2428,7 +2450,7 @@ function libraryDetailModel(it,details=null){
 }
 function globalDetailModel(details){
   const x=tmdbDetailPresentation(details);
-  return Object.assign({},x,enrichedDetailMedia(details),{kind:'tmdb',ratingLabel:details.b65LocalOpen?'Встроенная карточка':'TMDB',b65LocalOpen:details.b65LocalOpen===true,b160Indexed:details.b160Indexed===true,libraryItem:null,tmdbId:details.id,extendedHtml:extendedDetailsHTML(Object.assign({type:x.mediaType==='tv'?'S':'M'},extendedTmdbFields(details))),identityConfirmed:false,kpUrl:''});
+  return Object.assign({},x,enrichedDetailMedia(details),{kind:'tmdb',ratingLabel:details.cinemeta?'Cinemeta':details.b65LocalOpen?'Встроенная карточка':'TMDB',cinemeta:details.cinemeta===true,b65LocalOpen:details.b65LocalOpen===true,b160Indexed:details.b160Indexed===true,libraryItem:null,tmdbId:details.id,extendedHtml:extendedDetailsHTML(Object.assign({type:x.mediaType==='tv'?'S':'M'},extendedTmdbFields(details))),identityConfirmed:false,kpUrl:''});
 }
 function focusNativeTvDetailEntry(request=detailLoadRequest,{fromBack=false}={}){
   requestAnimationFrame(()=>{
@@ -2504,7 +2526,7 @@ function renderDetailPageModel(model,{preserveInteraction=false,focusId=''}={}){
     e.preventDefault();const step=e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:1;controls[(index+step+controls.length)%controls.length].focus();
   };
   $('#detailBack').onkeydown=e=>{if(e.key!=='ArrowDown'&&e.key!=='ArrowRight')return;const first=host.querySelector('.detail-page-actions button:not([disabled]),.detail-page-actions a');if(first){e.preventDefault();first.focus()}};
-  $('#detailPageStatus').textContent=model.b160Indexed?'Встроенный индекс':model.b65LocalOpen?'Открытый фильм · встроенная карточка':isInLibrary?'Из вашей библиотеки':'Карточка TMDB';
+  $('#detailPageStatus').textContent=model.cinemeta?'Cinemeta':model.b160Indexed?'Встроенный индекс':model.b65LocalOpen?'Открытый фильм · встроенная карточка':isInLibrary?'Из вашей библиотеки':'Карточка TMDB';
   b65AttachDetailRoutes(model);
   b108ShowDetailSources(model,resume);
   if(nativeTv){

@@ -49,7 +49,7 @@ function createProviderManager(index){
     const url=parser?parserAddress(p.url,parser):endpoint(p.url),feed=!!parser||url.endsWith('/api');
     const supported=types.filter(t=>p.types?.includes(t));
     if(!supported.length||!clean(p.id))throw Error('Invalid declaration');
-    return {url,parser,manual:!!parser||p.manual===true,id:clean(p.id),name:url===jacred?'JacRed':clean(p.name)||new URL(url).hostname,types:supported,feed,
+    return {url,parser,searchFallback:url===publicUrls[1]&&p.searchFallback===true,manual:!!parser||p.manual===true,id:clean(p.id),name:url===jacred?'JacRed':clean(p.name)||new URL(url).hostname,types:supported,feed,
       sealed:feed&&p.locked&&typeof p.sealed==='string'&&p.sealed.length<=900?p.sealed:'',imdbTypes:types.filter(t=>p.imdbTypes?.includes(t)),queryOnly:!!p.queryOnly,locked:feed&&!!p.locked,enabled:p.enabled!==false,priority:p.priority===1?1:0,
       stream:!!p.stream,meta:!!p.meta,catalogs:(Array.isArray(p.catalogs)?p.catalogs:[]).filter(c=>types.includes(c?.type)&&ID.test(c.id)).slice(0,32).map(c=>{
         const supports=name=>c[name]===true||c.extraSupported?.includes(name)||c.extra?.some?.(f=>f.name===name);
@@ -110,12 +110,96 @@ function createProviderManager(index){
     }
     const m=await get(url,signal);
     if(!Array.isArray(m.resources)||!Array.isArray(m.types)||!ID.test(m.id)||m.behaviorHints?.configurationRequired||
-       url===preset&&m.id!==presetId||url===torrentio&&m.id!=='com.stremio.torrentio.addon')throw Error('Invalid manifest');
+       url===preset&&m.id!==presetId||url===publicUrls[1]&&m.id!=='com.linvo.cinemeta'||url===torrentio&&m.id!=='com.stremio.torrentio.addon')throw Error('Invalid manifest');
     const supports=k=>m.resources.some(r=>r===k||r?.name===k);
     if(!['stream','meta','catalog'].some(supports))throw Error('Resources');
     return normalize({url,id:m.id,name:m.name,types:m.types,stream:supports('stream'),meta:supports('meta'),catalogs:supports('catalog')?m.catalogs:[]});
   }
   const resource=(p,path,signal)=>get(new URL(path+'.json',p.url),signal);
+  // Optional title fallback for the global search only. Reuse TMDB identity and the
+  // regular episode/player paths. Never promote a text match to a library ID.
+  const cinemaCards=new Map();
+  function cinemaEnabled(){
+    return read().some(p=>p.url===publicUrls[1]&&p.enabled&&p.searchFallback);
+  }
+  function cinemaDetail(media,id){
+    if(!cinemaCards.size||owner!==b25Owner()||!cinemaEnabled())return null;
+    return cinemaCards.get(media+':'+id)||null;
+  }
+  function cinemaModel(meta,type,imdb){
+    const tv=type==='series',id=Number(meta?.moviedb_id);
+    if(!meta||meta.id!==imdb||meta.imdb_id&&meta.imdb_id!==imdb||meta.type!==type||
+       !/^[1-9]\d{0,8}$/.test(String(meta.moviedb_id))||!clean(meta.name))return null;
+    const media=tv?'tv':'movie',known=tv?index.seriesImdb?.[index.series[id]?.maze]:index.aliases[id]?.[1];
+    if(known&&known!==imdb)return null;
+    const year=(String(meta.year||meta.releaseInfo||'').match(/^(?:18|19|20)\d{2}/)||[])[0]||'';
+    const model={id,imdb_id:imdb,media_type:media,b160Indexed:true,cinemeta:true,genres:[],
+      overview:typeof meta.description==='string'?meta.description.slice(0,600):''};
+    if(!tv)return {...model,title:clean(meta.name),original_title:clean(meta.name),release_date:year};
+    const bySeason=new Map(),seen=new Set();
+    if(!Array.isArray(meta.videos))return null;
+    for(const v of meta.videos.slice(0,2500)){
+      const s=v?.season,e=v?.episode;
+      if(!Number.isInteger(s)||s<1||s>999||!Number.isInteger(e)||e<1||e>9999||v.id!==imdb+':'+s+':'+e||seen.has(v.id))continue;
+      seen.add(v.id);
+      if(!bySeason.has(s))bySeason.set(s,{season_number:s,name:'Сезон '+s,episodes:[]});
+      const date=String(v.released||v.firstAired||'').slice(0,10);
+      bySeason.get(s).episodes.push({season_number:s,episode_number:e,name:clean(v.name||v.title)||'Эпизод '+e,
+        air_date:/^\d{4}-\d\d-\d\d$/.test(date)?date:''});
+    }
+    if(!bySeason.size)return null;
+    const seasons=[...bySeason.values()].sort((a,b)=>a.season_number-b.season_number);
+    for(const season of seasons){
+      season.episodes.sort((a,b)=>a.episode_number-b.episode_number);
+      season.episode_count=season.episodes.length;
+    }
+    return {...model,name:clean(meta.name),original_name:clean(meta.name),first_air_date:year,seasons};
+  }
+  async function cinemaSearch(value,signal){
+    const term=parserPhrase(value);
+    if(!cinemaEnabled()||!term||term.length<2||term!==value.trim().replace(/\s+/g,' ')||term==='..')return [];
+    const account=b25Owner(),ctl=new AbortController(),abort=()=>ctl.abort();
+    const live=()=>!signal?.aborted&&account===b25Owner()&&cinemaEnabled();
+    if(signal?.aborted)return [];
+    active();
+    const stamp=snapshot;
+    signal?.addEventListener('abort',abort,{once:true});
+    const timer=setTimeout(abort,8000),p={url:publicUrls[1]};
+    try{
+      const found=new Map(),byId=/^tt\d{5,10}$/i.test(term);
+      let answered=false;
+      await Promise.all(types.map(async type=>{
+        try{
+          const list=byId?[{id:term.toLowerCase(),type}]:(await resource(p,'catalog/'+type+'/top/search='+encodeURIComponent(term),ctl.signal)).metas;
+          if(!Array.isArray(list))return;
+          answered=true;
+          const unique=new Set();
+          for(const m of list.slice(0,20)){
+            if(m?.type===type&&/^tt\d{5,10}$/.test(m.id))unique.add(m.id);
+          }
+          await Promise.all([...unique].slice(0,3).map(imdb=>limited(ctl.signal,async()=>{
+            if(!live()||stamp!==snapshot)return;
+            const {meta}=await resource(p,'meta/'+type+'/'+imdb,ctl.signal);
+            const model=cinemaModel(meta,type,imdb);
+            if(!model||ctl.signal.aborted)return;
+            const key=model.media_type+':'+model.id;
+            // Drop contradictory identities regardless of completion order.
+            found.set(key,found.has(key)?null:model);
+          }).catch(()=>{})));
+        }catch{}
+      }));
+      if(!live()||stamp!==snapshot)throw new DOMException('Поиск отменён','AbortError');
+      const models=[...found.values()].filter(Boolean);
+      if(!models.length&&(!answered||ctl.signal.aborted))throw Error('Cinemeta недоступна');
+      for(const model of models){
+        const key=model.media_type+':'+model.id;
+        cinemaCards.delete(key);
+        if(cinemaCards.size>=24)cinemaCards.delete(cinemaCards.keys().next().value);
+        cinemaCards.set(key,model);
+      }
+      return models.sort((a,b)=>String(a.imdb_id).localeCompare(b.imdb_id));
+    }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}
+  }
   // Resolve only exact cross-IDs. Neither title nor year alone authorizes a match.
   const identities=new Map();
   async function externalId(t,signal){
@@ -126,6 +210,8 @@ function createProviderManager(index){
     const fixed=series?index.seriesImdb?.[maze]:index.aliases[id]?.[1];
     if(valid(fixed))return fixed;
     if(valid(t.imdbId))return t.imdbId;
+    const mapped=cinemaDetail(kind,id)?.imdb_id;
+    if(valid(mapped))return mapped;
     if(identities.has(k))return identities.get(k);
     const remember=value=>{
       if(!valid(value)||signal?.aborted)return null;
@@ -209,7 +295,7 @@ function createProviderManager(index){
   function active(){
     const current=b25Owner(),list=read(),stamp=JSON.stringify([current,list,state.openCinemaPriority]);
     if(snapshot===stamp)return providers;
-    snapshot=stamp;owner=current;cache.clear();
+    snapshot=stamp;owner=current;cache.clear();cinemaCards.clear();identities.clear();
     providers=list.filter(p=>p.enabled&&(p.feed||p.stream)&&(!p.locked||p.sealed)).sort((a,b)=>priority(b)-priority(a)).map((p,i)=>{
       const entry={...p,endpoint:p.url,id:'extension-'+i,adapter:'extension',torrentOnly:p.url===torrentio,preferred:priority(p)};
       entry.lookup=(t,signal)=>limited(signal,async()=>{
@@ -220,7 +306,9 @@ function createProviderManager(index){
               if(!active().includes(entry))throw Error('Account changed');
               return parserRequest(url,signal,null,p.sealed);
             };
-            return searchParser(p,t,signal,request,t.imdbId||index.aliases[t.kind==='movie'?t.tmdbId:'']?.[1]);
+            const kind=t.kind==='episode'?'tv':'movie';
+            const fixed=kind==='movie'?index.aliases[t.tmdbId]?.[1]:index.seriesImdb?.[index.series[t.tmdbId]?.maze];
+            return searchParser(p,t,signal,request,fixed||t.imdbId||cinemaDetail(kind,t.tmdbId)?.imdb_id);
           }
           const token=p.sealed?await vault('open',p.url,p.sealed):null;
           if(signal?.aborted||!active().includes(entry)||p.locked&&!token)throw Error('Locked');
@@ -251,7 +339,8 @@ function createProviderManager(index){
       <button type="button" class="small-btn gold" data-jacred>Подключить JacRed</button>
       <button type="button" class="small-btn" data-torrentio>Подключить Torrentio</button>
       <button type="button" class="small-btn" data-preset>Подключить Public Domain Movies</button>
-      <button type="button" class="small-btn" data-cine>Подключить Cinemeta</button>
+      <p class="b16-muted">Если TMDB не ответит или ничего не найдёт, Cinemeta получит запрос из общего поиска. Поиск в вашей библиотеке остаётся локальным.</p>
+      <button type="button" class="small-btn" data-cine>Включить резервный поиск Cinemeta</button>
       <label>Поиск в каталоге<input data-query type="search" maxlength="100" placeholder="Название фильма или сериала"></label>
       <label>Тип подключения<select data-parser>
         <option value="">Stremio / Torznab</option>
@@ -321,7 +410,7 @@ function createProviderManager(index){
       });
       if(saved==='00')status.textContent='Список пуст.';
     };
-    function add(raw,imported,kind='',review=false){
+    function add(raw,imported,kind='',review=false,fallback=false){
       run(async sig=>{
         const secret=token.value.trim();token.value='';
         const p=await inspect(raw,sig,secret,kind,el('[data-query]').value.trim());
@@ -332,6 +421,7 @@ function createProviderManager(index){
         if(old&&old.id!==p.id)throw Error('Changed provider');
         if(!old&&items.length>=32){status.textContent='Подключено максимум 32 поставщика.';return}
         p.priority=imported??old?.priority??0;
+        if(p.url===publicUrls[1])p.searchFallback=fallback||old?.searchFallback===true;
         if(p.feed&&secret){
           p.sealed=await vault('seal',p.url,secret);
           if(!valid()||sig.aborted)return;
@@ -344,7 +434,7 @@ function createProviderManager(index){
     }
     el('[data-jacred]').onclick=()=>{token.value='';add(jacred,undefined,'jackett',true)};
     el('[data-torrentio]').onclick=()=>{token.value='';add(torrentio,undefined,'',true)};
-    el('[data-cine]').onclick=()=>{token.value='';add(publicUrls[1])};
+    el('[data-cine]').onclick=()=>{token.value='';add(publicUrls[1],undefined,'',false,true)};
     el('[data-preset]').onclick=()=>{token.value='';add(preset)};
     el('[data-add]').onclick=()=>add(url.value.trim(),undefined,parser.value,manual.checked);
     el('[data-file]').onchange=async e=>{
@@ -416,12 +506,13 @@ function createProviderManager(index){
     function draw(){
       const list=el('[data-list]');list.replaceChildren();
       const items=read();
+      el('[data-cine]').hidden=items.some(p=>p.searchFallback&&p.enabled);
       for(const [selector,address] of [['[data-jacred]',jacred],['[data-torrentio]',torrentio]]){
         el(selector).hidden=items.some(p=>p.url===address);
       }
       for(const p of items){
         const row=document.createElement('article'),title=document.createElement('p');
-        title.textContent=[p.name,new URL(p.url).hostname,p.types.map(t=>t==='movie'?'Фильмы':'Сериалы').join(', '),
+        title.textContent=[p.name,p.searchFallback&&'Резервный поиск',new URL(p.url).hostname,p.types.map(t=>t==='movie'?'Фильмы':'Сериалы').join(', '),
           p.parser?'Ручная проверка раздач':p.feed?(p.queryOnly?'Torznab · по названию':'Torznab · TMDB'):[p.stream&&'stream',p.meta&&'meta',p.catalogs.length&&'catalog'].filter(Boolean).join(' · '),
           p.locked&&(p.sealed?'Android Keystore':'Введите ключ заново')].filter(Boolean).join(' · ');
         row.append(title);list.append(row);
@@ -448,5 +539,6 @@ function createProviderManager(index){
     }
     draw();
   }
-  return {mount,active,inspect,clear(){cache.clear();identities.clear();snapshot=null}};
+  return {mount,active,inspect,cinemaEnabled,cinemaSearch,cinemaDetail,
+    clear(){cache.clear();identities.clear();cinemaCards.clear();snapshot=null}};
 }

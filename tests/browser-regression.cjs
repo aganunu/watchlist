@@ -799,7 +799,11 @@ async function main() {
           globalSearchState.results=Array.from({length:6},(_,i)=>({id:9000+i,media_type:'movie',title:'Movie '+i,overview:'A long description',release_date:'2022-01-02',poster_path:'/tv-fixture.png'}));
           addDetailsCache.set(tmdbDetailsCacheKey('movie',9001),globalSearchState.results[1]);
           renderSearch();
+          document.querySelector('#searchResults .tmdb-result-poster').focus();
         });
+        // Cover the former delayed search-field autofocus while navigating a warm result.
+        await page.waitForTimeout(100);
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('#searchResults article:first-child .tmdb-result-poster')),true);
         const posters=page.locator('#searchResults .tmdb-result-poster');
         await page.waitForFunction(()=>document.querySelector('#searchResults .tmdb-result-poster img')?.naturalWidth===1);
         assert.equal(await posters.count(),6);
@@ -919,6 +923,51 @@ return json&&image}));
         });
         assert.deepEqual(parsed,[2,146,true,12,'RUS','magnet:?xt=urn:btih:'+'c'.repeat(40),1610612736,'ENG · RUS','Movie.mp4',true]);
         assert.deepEqual(searchHits,Array(2).fill(['/api/v2.0/indexers/all/results','Night of the Living Dead']));
+        const catalog='https://v3-cinemeta.strem.io/',requests=[];
+        await page.route(catalog+'**',r=>{
+          const path=r.request().url().slice(catalog.length);
+          requests.push(path);
+          const data=path==='manifest.json'?
+            {id:'com.linvo.cinemeta',resources:['catalog','meta'],types:['movie','series'],catalogs:[{id:'top',type:'movie'}]}:
+            path.startsWith('catalog/series/')?{metas:[{type:'series',id:'tt0888888'},{type:'series',id:'../../admin'}]}:
+            path.startsWith('catalog/movie/')?{metas:[{type:'movie',id:'tt0777777'},{type:'movie',id:'tt0666666'}]}:
+            path==='meta/movie/tt0777777.json'?{meta:{type:'movie',id:'tt0777777',moviedb_id:99999991,year:'1957',name:'ZqCinema'}}:
+            path==='meta/series/tt0888888.json'?{meta:{type:'series',id:'tt0888888',name:'ZqCinema',moviedb_id:'99999992',
+              videos:[{season:1,episode:1,id:'tt0888888:1:1',name:'Pilot'},{season:2,episode:3,id:'tt0888888:2:3',name:'Three'},
+              {season:1,episode:3,id:'tt0888888:2:3'},{season:2,episode:3,id:'tt0888888:2:3'}]}}:
+            {meta:{type:'movie',id:'tt1111111',moviedb_id:99999993,name:'Wrong'}};
+          return r.fulfill({headers:{'access-control-allow-origin':'*'},json:data});
+        });
+        assert.deepEqual(await page.evaluate(()=>b161Manager.cinemaSearch('ZqCinema')),[]);
+        assert.deepEqual(requests,[]);
+        await page.evaluate(()=>b24OpenProviderCenter());
+        await panel.locator(':scope > details > summary').click();
+        await panel.locator('[data-cine]').click();
+        await panel.locator('article').filter({hasText:'Резервный поиск'}).waitFor();
+        await page.evaluate(()=>closeModal());
+        const view=await page.evaluate(async()=>{
+          const rows=await loadGlobalSearchResults('ZqCinema',new AbortController().signal);
+          const details=b160IndexedDetail('tv',99999992);
+          return [rows.map(r=>r.id).sort(),details?.seasons.map(s=>[s.season_number,s.episodes[0].episode_number,s.episode_count]),
+            JSON.stringify(cloudPayload()).includes('ZqCinema')];
+        });
+        assert.deepEqual(view,[[99999991,99999992],[[1,1,1],[2,3,1]],false]);
+        assert.ok(!requests.some(path=>path.includes('admin')));
+        const partial=await page.evaluate(async()=>{
+          b160Index.aliases['99999994']=['ZqCinema Returns','tt2222222'];
+          try{
+            const hits=await loadGlobalSearchResults('ZqCinema',new AbortController().signal);
+            return [hits.length,hits[0].cinemeta,hits.at(-1).id];
+          }finally{delete b160Index.aliases['99999994']}
+        });
+        assert.deepEqual(partial,[3,true,99999994]);
+        await page.evaluate(()=>openTmdbDetail('tv',99999992,{b160Indexed:true}));
+        await page.locator('#detailPlay').waitFor();
+        assert.equal(await page.locator('#detailPageStatus').textContent(),'Cinemeta');
+        await page.evaluate(()=>b24OpenProviderCenter());
+        await panel.locator(':scope > details > summary').click();
+        await panel.locator('article').filter({hasText:'Резервный поиск'}).getByText('Отключить').click();
+        assert.equal(await page.evaluate(()=>b160IndexedDetail('tv',99999992)),null);
         await page.evaluate(async()=>{
           const manager=b161Manager;
           const configs=Array.from({length:7},(_,i)=>({id:'extra-'+i,url:'https://extra'+i+'.example.org/api',enabled:true,types:['movie']}));
