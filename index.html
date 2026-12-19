@@ -9255,15 +9255,19 @@ function b25OpenSettings(backFn=()=>openTechPanel()){
 }
 function torrentFileMatchesEpisode(file,target){
   if(target?.kind!=='episode')return false;
-  const matches=[...file.name.matchAll(/(?:^|[^a-z0-9])S([0-9]{1,2})E([0-9]{1,3})(?![0-9]|[ ._-]*E[0-9])/gi)];
-  return matches.length===1&&Number(matches[0][1])===target.seasonNumber&&Number(matches[0][2])===target.episodeNumber;
+  const name=file.name;
+  // 1x02 is common in TV packs. Never infer one episode from a range or a resolution.
+  const matches=[...name.matchAll(/(?:^|[^a-z0-9])(?:S(\d{1,2})E(\d{1,3})|(\d{1,2})x(\d{2,3}))(?=$|[^a-z0-9])/gi)];
+  if(matches.length!==1||/(?:^|[ ._-])(?:sample|preview|trailer|трейлер|образец)(?:[ ._-]|$)/iu.test(name))return false;
+  const m=matches[0],tail=name.slice(m.index+m[0].length);
+  if(/^(?:[ ._-]*[ex]\d|\s*[-–+&]\s*(?:[ex])?\d{1,3}(?![a-z0-9]))/i.test(tail))return false;
+  return Number(m[1]||m[3])===target.seasonNumber&&Number(m[2]||m[4])===target.episodeNumber;
 }
 function b141SuggestedTorrentFile(candidate,target,gst){
   if(!candidate?.chooseFile||!candidate.managedGateway&&!candidate.manualMatch)return null;
   const files=(candidate.torrent?.files||[]).filter(file=>(!candidate.verifiedFiles||candidate.verifiedFiles.includes(file.name))&&(gst||file.ext!=='mkv')&&
     !/(?:^|[ ._-])(?:sample|preview|trailer|трейлер|образец)(?:[ ._-]|$)/iu.test(file.name));
-  const eligible=target.kind==='episode'&&!candidate.verifiedFiles?files.filter(file=>torrentFileMatchesEpisode(file,target)&&
-    !/S\d{1,2}E\d{1,3}\s*[-–+]\s*(?:E)?\d{1,3}(?![a-z0-9])/i.test(file.name)):files;
+  const eligible=target.kind==='episode'&&!candidate.verifiedFiles?files.filter(file=>torrentFileMatchesEpisode(file,target)):files;
   // This only offers a visible, explicit choice after reading the actual file list.
   // Index positions are not interchangeable across torrent implementations.
   if(candidate.manualMatch&&candidate.fileHint){
@@ -9281,9 +9285,11 @@ function b152MirrorRef(row){
 }
 function b151PackFile(current,next){
   if(!current||!torrentFileMatchesEpisode(current.file,activePlaybackTarget))return null;
-  const stem=(file,target)=>torrentFileMatchesEpisode(file,target)&&
-    !/(?:sample|trailer|preview|S\d+E\d+\s*[-–+]\s*E?\d+)/i.test(file.name)&&
-    file.name.match(/^(.{3,}?[ ._-])S\d+E\d+(?:[ ._-]|$)/i)?.[1];
+  const stem=(file,target)=>{
+    if(!torrentFileMatchesEpisode(file,target)||/(?:sample|trailer|preview)/i.test(file.name))return null;
+    const match=file.name.match(/^(.{3,}?[ ._-])(?:(S)\d{1,2}E\d{1,3}|\d{1,2}x\d{2,3})(?:[ ._-]|$)/i);
+    return match&&match[1]+(match[2]?'S':'x');
+  };
   const prefix=stem(current.file,activePlaybackTarget);
   if(!prefix)return null;
   const files=current.torrent.files.filter(f=>f.id!==current.file.id&&stem(f,next)===prefix&&
@@ -9649,7 +9655,7 @@ function b25MountCatalog(target,pane,{manage,hasLocalRetry,retryPending,playMirr
     }
     if(pageOffset)pageButton('Предыдущие варианты',pageOffset-pageSize);
     for(const c of rows.slice(pageOffset,pageOffset+pageSize)){const card=document.createElement('section');card.className='b25-match';card.dataset.b65TorrentKey=b65TorrentKey(c);card.dataset.releaseHash=c.hash;const title=document.createElement('b'),info=document.createElement('small');title.textContent=c.title;info.textContent=[c.fileName,c.quality?c.quality+'p (каталог)':'',c.audio,c.codec,c.hdr,c.length?(c.length/1048576).toFixed(0)+' МиБ':c.releaseBytes?(c.releaseBytes/1048576).toFixed(0)+' МиБ (раздача)':'',c.providerName?[c.providerName,...(c.providers||[])].join(' / '):'',c.seeds===null?(c.seedEstimate===null?'':'Сиды (каталог): '+c.seedEstimate):'Сиды: '+c.seeds,c.rights,c.chooseFile?'Выберите видеофайл':c.conflict?'Файл не совпадает':c.ready?'Готов к запуску':c.torrent?.unsupported?'Нет поддерживаемого видео':!c.compatible?'Нужен GStreamer':c.torrent?'Ожидаются метаданные':'Не добавлен'].filter(Boolean).join(' · ');card.append(title,info);if(c.ready){const play=button('Смотреть',()=>select(c),!!snap.busy);if(c!==one)play.dataset.tvSourceChoice='';if(c!==one||document.documentElement.dataset.watchlistNativeTv!=='true')card.append(play);if(!resumablePlaybackProgress(target))card.append(button('Подготовить начало',()=>{if(alive()&&confirm('Начать предварительную буферизацию? Сервер может обмениваться данными с другими участниками.'))preload(c)},!!snap.busy))}else if(c.chooseFile){const file=b141SuggestedTorrentFile(c,target,b25SupportsMkv(snap.diag));if(file){const suggested=button('Смотреть · '+file.name,()=>chooseFile({...c,suggested:true}),!!snap.busy);suggested.dataset.tvSourceChoice='';card.append(suggested)}const pick=button('Выбрать файл',()=>chooseFile(c),!!snap.busy);pick.dataset.tvSourceChoice='';card.append(pick)}else if(!c.torrent&&snap.diag&&c.compatible){const addRelease=button('Добавить раздачу',()=>{if(alive()&&confirm('Добавить указанную раздачу? Проверьте права на контент. TorrServer может обмениваться данными с другими участниками.'+(c.publicSwarm?' IP и хеш раздачи будут видны публичному трекеру OpenTrackr.':'')))add(c)},!!snap.busy);addRelease.dataset.tvSourceChoice='';card.append(addRelease)}
-      if(c.torrent&&!c.torrent.files.length&&hasLocalRetry?.()){
+      if(c.torrent&&!c.torrent.unsupported&&!c.torrent.files.length&&hasLocalRetry?.()){
         const retry=button('Повторить на локальном TorrServer',()=>retryPending(c),!!snap.busy);
         retry.dataset.tvSourceChoice='';card.append(retry);
       }

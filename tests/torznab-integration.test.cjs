@@ -120,6 +120,28 @@ test('torrent continuation accepts only an unambiguous sibling in an approved pa
   }
 });
 
+test('TV pack 1x02 resolves exactly, including late seasons, without matching ranges or other numbering',()=>{
+  const helpers=html.slice(html.indexOf('function torrentFileMatchesEpisode'),html.indexOf('function openAdjacentEpisodeSource'));
+  const next={...tv,seasonNumber:1,episodeNumber:2};
+  const ctx={activePlaybackTarget:{...next,episodeNumber:1}};
+  const {pick,follow}=vm.runInNewContext(helpers+'\n({pick:b141SuggestedTorrentFile,follow:b151PackFile})',ctx);
+  const file={id:1,name:'Series - 1x01 - Pilot.avi',ext:'avi'};
+  const episode={id:2,name:'Series - 1x02 - Getting Settled.avi',ext:'avi'};
+  const torrent={files:[file,episode]};
+  const candidate={manualMatch:true,chooseFile:true,torrent};
+  a.equal(pick(candidate,next,false),episode);
+  a.equal(follow({file,torrent},next),episode);
+  for(const name of ['1x02-03','1x02x03','1x02 S01E03','1x02.sample','1x02+03','11x02','1920x1080']){
+    episode.name='Series - '+name+'.avi';
+    a.equal(pick(candidate,next,false),null,name);
+    a.equal(follow({file,torrent},next),null,name);
+  }
+  episode.name='Series - S01E02.avi';
+  a.equal(follow({file,torrent},next),null);
+  episode.name='Series - 11x02.avi';
+  a.equal(pick(candidate,{...next,seasonNumber:11},false),episode);
+});
+
 test('archive continuation is opt-in and rejects changed ownership, stale sessions and ambiguous sources',async()=>{
   const fragment=html.slice(html.indexOf('const b152EpisodeMirrors='),html.indexOf('function openAdjacentEpisodeSource'));
   const next={...tv,identityKey:'series'},source={archiveMirror:'https://example.invalid/first.mp4',managedGateway:'classic-direct'};
