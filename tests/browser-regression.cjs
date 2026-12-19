@@ -2103,6 +2103,31 @@ return json&&image}));
         await page.getByText('Сбросить фильтры раздач',{exact:true}).click();assert.equal(await page.locator('.b25-quality').inputValue(),'any');assert.equal(await page.locator('.b65-torrent-ready').isChecked(),false);await page.locator('.b25-quick').waitFor();
       }finally{await app.close()}
     });
+    await run('TV returns to the chosen pending release after local fallback across results pages',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
+      try{
+        const hash='b'.repeat(40);
+        const calls=await b25Mock(page,[{hash,file_stats:[{id:1,path:'Full movie.mp4',length:1048576}]}]);
+        page.on('dialog',dialog=>dialog.accept());
+        await page.evaluate(hash=>{
+          document.documentElement.dataset.watchlistNativeTv='true';
+          window.watchlistEmbeddedTorrRequest=async path=>path==='/echo'?'MatriX.152':JSON.stringify([{hash,file_stats:[]}]);
+          b25SaveProfiles({mode:'auto',local:'http://127.0.0.1:8090'});
+          const entries=Array.from({length:48},(_,i)=>({target:fixtureTarget,title:'Variant '+i,rights:'Public Domain',
+            hash:i===47?hash:(i+1).toString(16).padStart(40,'0'),seeds:50-i,metadataPending:true}));
+          b25CatalogMemory={owner:b25Owner(),rows:B25Catalog.parse({version:1,entries}).map(row=>({...row,manualMatch:true}))};
+          openPlaybackSourceSetup(fixtureTarget,{initialMode:'torrent',permitAuto:false});
+        },hash);
+        await page.getByRole('button',{name:/Ещё варианты/}).click();
+        const card=page.locator('[data-release-hash="'+hash+'"]');
+        const retry=card.getByRole('button',{name:'Повторить на локальном TorrServer'});
+        await retry.focus();await page.keyboard.press('Enter');
+        await card.getByRole('button',{name:'Смотреть · Full movie.mp4'}).waitFor({timeout:4500});
+        assert.equal(await page.evaluate(()=>document.activeElement.closest('[data-release-hash]')?.dataset.releaseHash),hash);
+        assert.equal(await page.evaluate(()=>b25Profiles().mode),'auto');
+        assert.ok(!calls.some(r=>r.body?.includes('"add"')));
+      }finally{await app.close()}
+    });
     await run('Beta 80 automatic saved torrent catalogue uses exact IDs, no add or playback',async()=>{
       const app=await playerApp(),{page}=app;
       try{

@@ -63,7 +63,15 @@ function createProviderManager(index){
   }
   function priority(p){return p.url===preset&&[0,1].includes(state.openCinemaPriority)?state.openCinemaPriority:p.priority}
   async function get(url,signal,token,xml=false){
-    const res=await fetch(url,{...options,signal,headers:{Accept:xml?'application/xml':'application/json',...(token?{'X-Api-Key':token}:{})}});
+    const request=()=>fetch(url,{...options,signal,headers:{Accept:xml?'application/xml':'application/json',...(token?{'X-Api-Key':token}:{})}});
+    let res;
+    try{res=await request()}catch(error){
+      // One transport retry for this public read. Never retry HTTP errors or an aborted request.
+      if(signal?.aborted||token||!url.startsWith(new URL('stream/',torrentio).href))throw error;
+      await new Promise(resolve=>setTimeout(resolve,300));
+      if(signal?.aborted)throw error;
+      res=await request();
+    }
     const text=await body(res,xml?262144:1048576);
     if(!xml)return JSON.parse(text);
     if(/<!DOCTYPE|<!ENTITY/i.test(text))throw Error('XML');
@@ -203,7 +211,7 @@ function createProviderManager(index){
     if(snapshot===stamp)return providers;
     snapshot=stamp;owner=current;cache.clear();
     providers=list.filter(p=>p.enabled&&(p.feed||p.stream)&&(!p.locked||p.sealed)).sort((a,b)=>priority(b)-priority(a)).map((p,i)=>{
-      const entry={...p,endpoint:p.url,id:'extension-'+i,adapter:'extension',preferred:priority(p)};
+      const entry={...p,endpoint:p.url,id:'extension-'+i,adapter:'extension',torrentOnly:p.url===torrentio,preferred:priority(p)};
       entry.lookup=(t,signal)=>limited(signal,async()=>{
         if(!active().includes(entry)||!p.types.includes(t.kind==='episode'?'series':'movie'))return [];
         if(p.feed){
