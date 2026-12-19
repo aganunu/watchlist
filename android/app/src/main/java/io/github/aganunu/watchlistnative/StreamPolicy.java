@@ -105,7 +105,7 @@ public final class StreamPolicy {
             if (path == null || !path.startsWith("/stream/") || path.length() <= 8) return null;
             String file = path.substring(8);
             if (file.contains("/") || file.contains("\\") || file.contains("%") || file.contains(";") || file.codePoints().anyMatch(c -> c < 32 || c == 127)) return null;
-            if (!file.toLowerCase(Locale.ROOT).matches(embedded ? ".+\\.(mp4|m4v|webm|mkv)" : ".+\\.(mp4|webm|mkv)")) return null;
+            if (!file.toLowerCase(Locale.ROOT).matches(embedded ? ".+\\.(mp4|m4v|webm|mkv|avi)" : ".+\\.(mp4|webm|mkv|avi)")) return null;
             String raw = u.getRawQuery(); if (raw == null) return null;
             Map<String,String> q = new HashMap<>();
             for (String part : raw.split("&", -1)) {

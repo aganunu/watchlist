@@ -12,6 +12,11 @@ public class StreamPolicyTest {
         check(url.equals(StreamPolicy.fromIntent(intent.replace("%2F*","/*"))),"decoded MIME intent");
         check(StreamPolicy.validate(url.replace("127.0.0.1","localhost"))!=null,"localhost");
         check(StreamPolicy.validate(url.replace(".mp4", ".mkv"))!=null,"local MKV policy");
+        String avi = url.replace(".mp4", ".AVI");
+        check(StreamPolicy.validate(avi)!=null,"local AVI policy");
+        check(StreamPolicy.validatePlayback(avi.replace("http://127.0.0.1:8090", "https://watchlist-engine.invalid"))!=null,"embedded AVI");
+        check(StreamPolicy.validate(avi.replace(".AVI", ".AVI.exe"))==null,"reject disguised executable");
+        check(StreamPolicy.validate(avi+"&index=3")==null,"reject ambiguous AVI index");
         check(StreamPolicy.validate(url.replace("127.0.0.1","192.168.1.1"))==null,"reject LAN");
         check(StreamPolicy.validate(url.replace("127.0.0.1","example.org"))==null,"reject public host");
         check(StreamPolicy.validate(url.replace("127.0.0.1","user@127.0.0.1"))==null,"reject credentials");

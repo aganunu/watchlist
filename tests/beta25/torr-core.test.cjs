@@ -6,6 +6,22 @@ test('MP4 uses direct stream even when GST works',()=>{const r=t.source(b,t.norm
 test('no accidental wrong file or torrent',()=>{const r=t.normalize(raw);a.throws(()=>t.source(b,r,h,1));a.throws(()=>t.source(b,r,'a'.repeat(40),2))});
 test('MKV requires GST, uses exact file index',()=>{const r=t.normalize([{hash:h,file_stats:[{id:4,path:'test.mkv'}]}]);a.throws(()=>t.source(b,r,h,4));const s=t.source(b,r,h,4,{gst:true});a.equal(s.format,'hls');a.equal(s.url,`${b}/gst/${h}/master.m3u8?index=4`)});
 test('WebM direct; unsupported formats excluded',()=>{const r=t.normalize([{hash:h,file_stats:[{id:1,path:'x.webm'},{id:2,path:'x.avi'}]}]);a.equal(r[0].files.length,1);a.equal(t.source(b,r,h,1).format,'webm')});
+test('AVI episode packs are native-only and retain their real file index',async()=>{
+  const raw=[{hash:h,data:JSON.stringify({TorrServer:{Files:[
+    {id:1,path:'Show/1x01.avi'},{id:2,path:'Show/1x02.AVI'},{id:3,path:'Show/List.torrent'}
+  ]}})}];
+  const fetcher=async()=>new Response(JSON.stringify(raw));
+  const web=await t.awaitFiles(b,h,{fetcher,maxAttempts:3});
+  a.equal(web.state,'unsupported');a.equal(web.attempts,1);
+  globalThis.watchlistNativeOffer=()=>true;
+  try{
+    const {rows,state}=await t.awaitFiles(b,h,{fetcher});
+    a.equal(state,'ready');a.equal(rows[0].files.length,2);
+    const source=t.source(b,rows,h,2);
+    a.equal(source.url,b+'/stream/1x02.AVI?link='+h+'&index=2&play');
+    a.equal(source.format,'avi');a.throws(()=>t.source(b,rows,h,3));
+  }finally{delete globalThis.watchlistNativeOffer}
+});
 test('duplicate and malformed rows ignored',()=>{a.equal(t.normalize([...raw,...raw,{hash:'bad'}]).length,1);a.throws(()=>t.normalize({}))});
 test('API list is read-only and sends no account credentials',async()=>{const rows=await t.list(b,{fetcher:async(url,init)=>{a.equal(url,b+'/torrents');a.equal(init.credentials,'omit');a.equal(init.redirect,'error');a.deepEqual(JSON.parse(init.body),{action:'list'});return new Response(JSON.stringify(raw))}});a.equal(rows[0].files[0].id,2)});
 test('actual echo schema',async()=>{const d=await t.diagnose(b,{fetcher:async url=>new Response(url.endsWith('/gst/echo')?JSON.stringify({gstreamer:{available:true,works:true,version:'1.28.3'}}):'MatriX.142.2')});a.deepEqual(d,{version:'MatriX.142.2',gst:true,gstVersion:'1.28.3'})});
