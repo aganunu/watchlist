@@ -439,8 +439,20 @@ async function nativeFeed(entry,t,signal,fetcher=globalThis.fetch){
   }
   const observations=new Map();
   const results=findReleases(rows,{openDiscovery:true,observations},target,[],{year:t.year?String(t.year):''});
-  // A generic index cannot grant rights by title. Its peer counts may only
-  // enrich the very same hash already authorized for this exact target.
+  // Signed feeds stay strict. Only a user-configured client can request a
+  // separate manually reviewed list. Never infer rights from the title.
+  if(typeof entry.matchListing==='function'){
+    const seen=new Set(results.map(r=>r.hash));
+    for(const {attrs:a,title,link,enclosure,size} of rows){
+      if(a.mediatype&&a.mediatype!==t.mediaType||a.season&&Number(a.season)!==t.seasonNumber||
+        [a.ep,a.episode].some(n=>n&&Number(n)!==t.episodeNumber))continue;
+      const hit=entry.matchListing({title,hash:a.infohash,magnets:[a.magneturl,a.magnet,link,enclosure],
+        size:a.size||size,seeds:a.seeders,tmdb:a.tmdbid,imdb:a.imdbid,year:a.year},t,entry.imdb);
+      if(!hit||seen.has(hit.hash))continue;
+      seen.add(hit.hash);results.push(hit);
+      if(results.length>=500)break;
+    }
+  }
   Object.defineProperty(results,'observations',{value:observations});
   return results;
 }

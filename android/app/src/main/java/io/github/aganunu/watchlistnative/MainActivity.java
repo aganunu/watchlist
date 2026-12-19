@@ -246,7 +246,11 @@ public final class MainActivity extends Activity {
                     int generation = pageGeneration;
                     ENGINE_REQUESTS.execute(() -> {
                         String data = null;
-                        try { data = vault ? ProviderVault.process(request) : engine.request(request); } catch (Exception unavailable) {}
+                        try {
+                            if (!vault) data=engine.request(request);
+                            else if ("search".equals(request.optString("vault"))) data=ParserSearch.request(request);
+                            else data=ProviderVault.process(request);
+                        } catch (Exception unavailable) {}
                         final String result = data;
                         runOnUiThread(() -> {
                             if (view == web && generation == pageGeneration) {

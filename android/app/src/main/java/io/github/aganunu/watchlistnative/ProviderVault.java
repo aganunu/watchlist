@@ -32,7 +32,10 @@ final class ProviderVault {
         String binding = request.getString("binding");
         String input = request.getString("value");
         boolean seal = "seal".equals(request.getString("vault"));
-        if (!binding.matches("[a-zA-Z0-9-]{1,80}\\|https://[a-zA-Z0-9._/-]{3,320}/api")
+        int split=binding.indexOf('|');
+        if (split<1 || !binding.substring(0,split).matches("[a-zA-Z0-9-]{1,80}")
+                || !(binding.substring(split+1).matches("https://[a-zA-Z0-9._/-]{3,320}/api")
+                    || ParserSearch.accepts(binding.substring(split+1)))
                 || input.isEmpty() || input.length() > 900) throw new IllegalArgumentException();
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         byte[] aad = binding.getBytes(StandardCharsets.UTF_8);
@@ -44,7 +47,9 @@ final class ProviderVault {
                 Base64.encodeToString(cipher.doFinal(input.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
         }
         String[] parts = input.split("\\.", -1);
-        if (!"open".equals(request.getString("vault")) || parts.length != 2) throw new IllegalArgumentException();
+        String op=request.getString("vault");
+        boolean parser=ParserSearch.accepts(binding.substring(split+1));
+        if (!(parser?"search":"open").equals(op) || parts.length != 2) throw new IllegalArgumentException();
         cipher.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
         cipher.updateAAD(aad);
         return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);

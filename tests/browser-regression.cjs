@@ -881,6 +881,44 @@ return json&&image}));
         await panel.getByText('A classic').waitFor();
         await panel.getByText('Отключить').click();
         assert.equal(await page.evaluate(()=>b161Manager.active().length),0);
+        // Opt-in JSON searches and Stremio lists must work without a private gateway.
+        const searchHits=[];
+        await page.route('https://jacred.su/**',r=>{
+          const u=new URL(r.request().url());
+          searchHits.push([u.pathname,u.searchParams.get('Query')]);
+          return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{Results:[
+            {Title:'Night of the Living Dead / 1968 / 1080p',MagnetUri:'magnet:?xt=urn:btih:'+'c'.repeat(40)+'&tr=https://untrusted.invalid',Seeders:12,Tracker:'Test',languages:['rus']},
+            {Title:'Night of the Living Dead / 1990',InfoHash:'e'.repeat(40)},
+            {Title:'Night of the Living Dead / 1968',InfoHash:'f'.repeat(40),Tmdb:123}
+          ]}});
+        });
+        const torrentio='https://torrentio.strem.fun/';
+        await page.route(torrentio+'**',r=>{
+          const path=r.request().url().slice(torrentio.length);
+          const streams=Array.from({length:145},(_,i)=>({
+            name:'Torrentio\n720p',title:'Example 720p H264\n👤 7 💾 1.5 GB ⚙️ tracker\n🇬🇧 / 🇷🇺',
+            infoHash:(i+1).toString(16).padStart(40,'0'),behaviorHints:{filename:'Movie.mp4'},fileIdx:0
+          }));
+          return r.fulfill({headers:{'access-control-allow-origin':'*'},json:path==='manifest.json'?
+            {id:'com.stremio.torrentio.addon',name:'Torrentio',resources:[{name:'stream'}],types:['movie','series']}:
+            path==='stream/movie/tt0063350.json'?{streams:[...streams,streams[0]]}:{streams:[]}});
+        });
+        assert.deepEqual(searchHits,[]);
+        await panel.locator('[data-jacred]').click();
+        await panel.locator('article').filter({hasText:'JacRed'}).waitFor();
+        await panel.locator('[data-torrentio]').click();
+        await panel.locator('article').filter({hasText:'Torrentio'}).waitFor();
+        await page.reload();
+        const parsed=await page.evaluate(async()=>{
+          const target={mediaType:'movie',kind:'movie',tmdbId:10331,title:'Night of the Living Dead',year:1968};
+          const list=b161Manager.active(),rows=await b141TorrentLookup('',list,target,{});
+          const movie=rows.find(r=>r.hash==='c'.repeat(40)),first=rows.find(r=>r.hash.endsWith('01'));
+          return [list.length,rows.length,rows.every(r=>r.manualMatch&&!r.managedGateway&&r.metadataPending&&!r.verifiedFiles),
+            movie?.seedEstimate,movie?.audio,movie&&B25Catalog.magnet(movie),first?.releaseBytes,first?.audio,first?.fileHint,
+            !/jacred|torrentio|untrusted/i.test(JSON.stringify(cloudPayload()))];
+        });
+        assert.deepEqual(parsed,[2,146,true,12,'RUS','magnet:?xt=urn:btih:'+'c'.repeat(40),1610612736,'ENG · RUS','Movie.mp4',true]);
+        assert.deepEqual(searchHits,Array(2).fill(['/api/v2.0/indexers/all/results','Night of the Living Dead']));
         await page.evaluate(async()=>{
           const manager=b161Manager;
           const configs=Array.from({length:7},(_,i)=>({id:'extra-'+i,url:'https://extra'+i+'.example.org/api',enabled:true,types:['movie']}));

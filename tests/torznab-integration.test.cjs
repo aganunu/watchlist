@@ -187,3 +187,42 @@ test('archive prefetch uses only next episode metadata and rejects stale or resu
   a.equal(calls.length,1);a.equal(calls[0][0],next);
   attempt.nextPrefetch.controller.abort();a.equal(calls[0][1].aborted,true);
 });
+
+// Execute the exact scripts composed by the native build, with no external network.
+const parserCode=file=>fs.readFileSync(require('node:path').join(__dirname,'../integrations/torznab/workers',file),'utf8');
+const parserApi=new Function(parserCode('discovery.mjs').replace(/\nexport \{[^}]+\};\s*$/,'')+'\n'+parserCode('parser-search.js')+
+  '\nreturn {parserAddress,parserQueries,parserRows,parserRelease,searchParser}')();
+test('native parser URLs constrain loopback, forbid embedded keys and encode the full title',()=>{
+  const {parserAddress,parserQueries}=parserApi;
+  for(const [kind,port,path] of [['jackett',9117,'/api/v2.0/indexers/all/results'],['prowlarr',9696,'/api/v1/search'],['search',8090,'/search/'],['torsearch',8090,'/torznab/search/']]){
+    const url='http://127.0.0.1:'+port;
+    a.equal(parserAddress(url,kind),url+path);
+    for(const bad of [url+'/settings','http://example.com','https://example.org/?key=x','https://u:p@example.org','http://127.0.0.1:5432','https://example.org/admin'])a.throws(()=>parserAddress(bad,kind));
+    const [query]=parserQueries({parser:kind,url:url+path},{...tv,title:'Tom & Jerry #1'});
+    a.equal(new URL(query).searchParams.get(kind==='jackett'?'Query':'query'),'Tom & Jerry #1');
+    a.deepEqual(parserQueries({parser:kind,url},{...target,title:'https://private.test/?token=value'}),[]);
+  }
+});
+test('Prowlarr and MatriX results match packs, exclude wrong episodes, ignore download URLs',()=>{
+  const {parserRows,parserRelease}=parserApi;
+  const work={...tv,title:'Сериал',originalTitle:'Example',imdbId:'tt0123456'};
+  const [row]=parserRows([{title:'Example.S02E02-E06.1080p.DUB.x265',infoHash:h,seeders:5,imdbId:123456,protocol:'torrent'}],'prowlarr');
+  const hit=parserRelease(row,work);
+  a.deepEqual([hit.hash,hit.manualMatch,hit.seeds,hit.quality,hit.codec],[h,true,5,1080,'HEVC']);
+  for(const patch of [{title:'Example S02E04'},{title:'Example S01E03'},{title:'Example 2x12'},{title:'Example S03-S05'},{title:'Example S02E01-02'},{imdb:99999},{tmdb:99999},{hash:null,magnets:['https://private.test/dl']},{magnets:['magnet:?xt=urn:btih:'+'b'.repeat(40)]}])a.equal(parserRelease({...row,...patch},work),undefined);
+  const [matrix]=parserRows([{Title:'Сериал сезон 2',Magnet:'magnet:?xt=urn:btih:'+h,Size:'1.5 GB',Seed:0,IMDBID:'tt0123456'}],'search');
+  a.equal(parserRelease(matrix,work).releaseBytes,1610612736);
+  a.equal(parserRelease({...matrix,imdb:'tt0123457'},work),undefined);
+});
+test('parser lookup retains best seed report per swarm, falls back to second title and respects cancellation',async()=>{
+  const {searchParser}=parserApi;
+  const work={...target,title:'Фильм',originalTitle:'Film',year:1960};
+  const p={url:'https://example.org/api/v2.0/indexers/all/results',parser:'jackett'};
+  let calls=0;
+  const rows=await searchParser(p,work,null,async()=>{
+    if(!calls++)throw Error('timeout');
+    return {Results:[{Title:'Фильм (1960)',InfoHash:h,Seeders:1},{Title:'Film (1960)',InfoHash:h,Seeders:15},{Title:'Film (2011)',InfoHash:'e'.repeat(40)}]};
+  });
+  a.equal(calls,2);a.equal(rows.length,1);a.equal(rows[0].seeds,15);
+  await a.rejects(searchParser(p,work,AbortSignal.abort(),()=>{calls++}));a.equal(calls,2);
+});
