@@ -68,6 +68,34 @@ test('signed gateways stream results, preserve one valid release and reject wron
   a.equal(rows.length,1);a.equal(rows[0].managedGateway,'one');a.equal(rows.diagnostics[1].status,'failed');
 });
 
+test('another release keeps recent manual episode matches only during an outage of the same connected parser',async()=>{
+  const env=vm.createContext({URL,TextEncoder,TextDecoder,AbortController,DOMException,setTimeout,clearTimeout,Response});
+  vm.runInContext(core+endpoints,env);
+  let broken=false,empty=false,owner='test-user';
+  const provider={adapter:'extension',id:'extension-0',manual:true,name:'Fixture',endpoint:'https://media.example/manifest.json',
+    async lookup(t){if(broken)throw Error('offline');return empty?[]:[{...pending,target:t,manualMatch:true,rights:'Check file'}]}};
+  const profiles=[provider];
+  Object.assign(env,{b109ProviderRevision:1,b25Owner:()=>owner,b141Connections:()=>profiles,b161Manager:{active:()=>profiles}});
+  const lookup=(retryMemory,work=tv)=>env.b141TorrentLookup('',profiles,work,{fresh:true,retryMemory});
+  const rows=await lookup(),memory={rows,owner,signature:env.b141TorrentSignature('',profiles)};
+  a.equal(rows.length,1);
+  broken=true;
+  const retained=await lookup(memory);
+  a.equal(retained.length,1);a.equal(retained[0].hash,h);
+  a.equal(retained[0].previousSearch,true);a.equal(retained[0].manualMatch,true);a.equal(retained[0].seedEstimate,null);
+  a.equal(retained.diagnostics[0].status,'failed');
+  a.equal(C.uniqueReady(C.candidates(tv,retained,[])),null);
+  a.equal((await lookup()).length,0);
+  a.equal((await lookup(memory,{...tv,episodeNumber:4})).length,0);
+  owner='other';a.equal((await lookup(memory)).length,0);owner=memory.owner;
+  env.b109ProviderRevision++;a.equal((await lookup(memory)).length,0);env.b109ProviderRevision--;
+  a.equal((await lookup({...memory,rows:[{...rows[0],foundAt:Date.now()-600001}]})).length,0);
+  broken=false;empty=true;
+  a.equal((await lookup(memory)).length,0);
+  empty=false;const fresh=await lookup(memory);
+  a.equal(fresh.length,1);a.equal(fresh[0].previousSearch,undefined);
+});
+
 test('suggested file requires signed discovery and exactly one unambiguous episode',()=>{
   const helpers=html.slice(html.indexOf('function torrentFileMatchesEpisode'),html.indexOf('function openAdjacentEpisodeSource'));
   const pick=vm.runInNewContext(helpers+'\nb141SuggestedTorrentFile');
