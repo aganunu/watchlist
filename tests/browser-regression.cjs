@@ -2328,6 +2328,33 @@ return json&&image}));
       }finally{await app.close()}
     });
 
+    await run('TV local MKV uses Media3 without waiting for server preload or GStreamer',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
+      try{
+        const hash='f'.repeat(40);
+        const calls=await b25Mock(page,[{hash,file_stats:[{id:4,path:'Series.S01E02.mkv',length:5234000}]}]);
+        await page.evaluate(hash=>{
+          window.tvOffers=[];
+          window.watchlistNativeOffer=payload=>{tvOffers.push(payload);return true};
+          b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
+          const target={...fixtureEpisode,episodeNumber:2};
+          const entries=[{target,hash,metadataPending:true,rights:'Authorized'}];
+          b25CatalogMemory={owner:b25Owner(),rows:B25Catalog.parse({version:1,entries}).map(row=>({...row,manualMatch:true}))};
+          openPlaybackSourceSetup(target,{initialMode:'torrent',permitAuto:false});
+        },hash);
+        const play=page.getByRole('button',{name:'Смотреть · Series.S01E02.mkv'});
+        await play.focus();await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>tvOffers.length===1,null,{timeout:5000});
+        const result=await page.evaluate(()=>{
+          const rows=B25Torr.normalize([{hash:'e'.repeat(40),file_stats:[{id:1,path:'X.mkv'}]}]);
+          const remote=B25Torr.source('https://media.example.org',rows,rows[0].hash,1,{gst:true});
+          return [tvOffers[0].url,tvOffers[0].format,remote.format,B25Torr.nativeLoopback('http://127.0.0.1:9000')];
+        });
+        assert.deepEqual(result,['http://127.0.0.1:8090/stream/Series.S01E02.mkv?link='+hash+'&index=4&play','auto','hls',false]);
+        assert.ok(calls.every(x=>x.path==='/echo'||x.path==='/torrents'));
+      }finally{await app.close()}
+    });
+
     await run('native torrent failure offers another release for the same episode and carries the checkpoint once',async()=>{
       const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
       const packs=['a','b'].map((letter,i)=>({hash:letter.repeat(40),connected_seeders:10-i,
