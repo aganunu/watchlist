@@ -33,6 +33,8 @@ final class ScopedMediaDataSource extends BaseDataSource {
     private final NativePlaybackPolicy.ResourceLength resourceLength;
     private final NativePlaybackPolicy.RetryBudget budget;
     private final java.util.function.LongConsumer waiting;
+    private final TorrentMp4Index movieIndex;
+    private TorrentMp4Index.Capture capture;
     private HttpURLConnection connection;
     private InputStream stream;
     private Uri uri;
@@ -40,12 +42,13 @@ final class ScopedMediaDataSource extends BaseDataSource {
     private long remaining;
 
     ScopedMediaDataSource(EmbeddedTorrServer engine,String source,NativePlaybackPolicy.ResourceLength resourceLength,
-            NativePlaybackPolicy.RetryBudget budget,java.util.function.LongConsumer waiting,java.util.function.Consumer<String> trace) {
+            NativePlaybackPolicy.RetryBudget budget,TorrentMp4Index movieIndex,java.util.function.LongConsumer waiting,java.util.function.Consumer<String> trace) {
         super(true);
         this.source = source;
         this.engine = engine;
         this.trace = trace;
         this.budget=budget;
+        this.movieIndex=movieIndex;
         this.waiting=waiting;
         this.resourceLength=resourceLength;
     }
@@ -57,6 +60,20 @@ final class ScopedMediaDataSource extends BaseDataSource {
         }
         transferInitializing(spec);
         try {
+            boolean sameResource=resourceLength!=null&&source.equals(spec.uri.toString());
+            if(movieIndex!=null&&sameResource&&spec.position>0&&spec.length==C.LENGTH_UNSET){
+                java.io.ByteArrayInputStream hit=movieIndex.lookup(spec.position,resourceLength.knownBytes(),
+                    android.os.SystemClock.elapsedRealtime());
+                if(hit!=null){
+                    stream=hit;
+                    remaining=hit.available();
+                    uri=spec.uri;
+                    started=true;
+                    transferStarted(spec);
+                    trace.accept("mp4-index hit");
+                    return remaining;
+                }
+            }
             // Retry the same immutable DataSpec before handing a failed seek back
             // to the extractor. Its previous read may have ended at the WebM tail.
             int response;
@@ -90,7 +107,6 @@ final class ScopedMediaDataSource extends BaseDataSource {
             }
             String contentRange=connection.getHeaderField("Content-Range");
             long length=connection.getContentLengthLong();
-            boolean sameResource=resourceLength!=null&&source.equals(spec.uri.toString());
             if(response==416&&NativePlaybackPolicy.rangeAtEnd(contentRange,spec.position)&&
                 (!sameResource||resourceLength.matches(spec.position))){
                 // A verified read exactly at EOF is a successful empty read. An
@@ -113,6 +129,8 @@ final class ScopedMediaDataSource extends BaseDataSource {
                 NativePlaybackPolicy.PartialRange range=NativePlaybackPolicy.partialRange(contentRange,spec.position,spec.length,length);
                 if(range==null||sameResource&&!resourceLength.matches(range.total))throw new Failure("range",0);
                 length=range.length;
+                if(movieIndex!=null&&sameResource&&spec.length==C.LENGTH_UNSET)
+                    capture=movieIndex.capture(spec.position,length,range.total);
             }else if(sameResource&&!resourceLength.matches(length))throw new Failure("range",0);
             stream = connection.getInputStream();
             long skip = response == 200 ? spec.position : 0;
@@ -153,6 +171,7 @@ final class ScopedMediaDataSource extends BaseDataSource {
                 if (remaining > 0) throw new Failure("range",0);
                 return C.RESULT_END_OF_INPUT;
             }
+            if(capture!=null)capture.append(buffer,offset,count);
             if (remaining != C.LENGTH_UNSET) remaining -= count;
             bytesTransferred(count);
             return count;
@@ -175,7 +194,7 @@ final class ScopedMediaDataSource extends BaseDataSource {
         } catch (IOException failure) {
             throw new IOException("Could not close media stream");
         } finally {
-            stream=null;uri=null;
+            stream=null;uri=null;capture=null;
             if (connection != null) {connection.disconnect();connection=null;}
             if (started) {started=false;transferEnded();}
         }

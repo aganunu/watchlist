@@ -226,8 +226,10 @@ public final class PlayerActivity extends Activity {
         final int generation=++mediaGeneration;
         final NativePlaybackPolicy.ResourceLength size="hls".equals(format)?null:new NativePlaybackPolicy.ResourceLength();
         final NativePlaybackPolicy.RetryBudget budget=new NativePlaybackPolicy.RetryBudget();
+        final TorrentMp4Index movieIndex=journalTarget==null||size==null?null:
+            TorrentMp4Index.forTorrent(journalTarget.optString("owner")+"|"+journalTarget.optString("target"),stream);
         androidx.media3.datasource.DataSource.Factory data = builtIn ?
-            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(embeddedEngine,stream,size,budget,delay->handler.post(()->{
+            new DefaultDataSource.Factory(this) : () -> new ScopedMediaDataSource(embeddedEngine,stream,size,budget,movieIndex,delay->handler.post(()->{
                 if(generation!=mediaGeneration||player==null||failed||returning)return;
                 rateLimitWaitUntil=android.os.SystemClock.elapsedRealtime()+delay;
                 trace("rate-limit retryMs="+delay);
@@ -262,7 +264,12 @@ public final class PlayerActivity extends Activity {
             +" target="+(journalTarget==null?"none":"verified")+" format="+
             ("hls".equals(format)||"mp4".equals(format)||"webm".equals(format)?format:"auto"));
         player.addListener(new Player.Listener(){
-            @Override public void onRenderedFirstFrame(){trace("first-frame");}
+            @Override public void onRenderedFirstFrame(){
+                if(generation!=mediaGeneration)return;
+                trace("first-frame");
+                if(!failed&&movieIndex!=null&&movieIndex.rendered(android.os.SystemClock.elapsedRealtime()))
+                    trace("mp4-index stored");
+            }
             @Override public void onPlaybackStateChanged(int state){
                 if(failed)return;
                 trace("state="+state);
@@ -280,6 +287,7 @@ public final class PlayerActivity extends Activity {
                 if(reason==Player.DISCONTINUITY_REASON_SEEK){trace("seek");ended=false;deliberate=true;checkpoint(true);writeJournal(true);}
             }
             @Override public void onPlayerError(PlaybackException error){
+                if(movieIndex!=null)movieIndex.invalidate();
                 trace("error="+error.errorCode);
                 ScopedMediaDataSource.Failure failure=transportFailure(error);
                 if(failure!=null&&failure.http==429){

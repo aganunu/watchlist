@@ -56,10 +56,12 @@ def main() -> int:
                 str(SOURCES / "StreamPolicy.java"),
                 str(SOURCES / "PlayerOverlayPolicy.java"),
                 str(SOURCES / "NativePlaybackPolicy.java"),
+                str(SOURCES / "TorrentMp4Index.java"),
                 str(SOURCES / "PosterPolicy.java"),
                 str(TESTS / "StreamPolicyTest.java"),
                 str(TESTS / "PlayerOverlayPolicyTest.java"),
                 str(TESTS / "NativePlaybackPolicyTest.java"),
+                str(TESTS / "TorrentMp4IndexTest.java"),
                 str(TESTS / "PosterPolicyTest.java"),
             ],
             ROOT,
@@ -67,6 +69,7 @@ def main() -> int:
         run([str(java), "-cp", str(classes), "StreamPolicyTest"], ROOT)
         run([str(java), "-cp", str(classes), "PlayerOverlayPolicyTest"], ROOT)
         run([str(java), "-cp", str(classes), "NativePlaybackPolicyTest"], ROOT)
+        run([str(java), "-cp", str(classes), "io.github.aganunu.watchlistnative.TorrentMp4IndexTest"], ROOT)
         run([str(java), "-cp", str(classes), "io.github.aganunu.watchlistnative.PosterPolicyTest"], ROOT)
     run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(TESTS), "-p", "test_native_bundle.py"], ROOT)
     run(["node", str(TESTS / "test_tv_patch.cjs")], ROOT)

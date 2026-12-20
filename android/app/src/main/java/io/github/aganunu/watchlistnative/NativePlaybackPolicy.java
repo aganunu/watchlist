@@ -85,6 +85,7 @@ public final class NativePlaybackPolicy {
     }
     public static final class ResourceLength {
         private long bytes=-1;
+        synchronized long knownBytes(){return bytes;}
         public synchronized boolean matches(long observed){
             if(observed<0)return true;
             if(bytes<0)bytes=observed;
