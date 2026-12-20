@@ -1,4 +1,4 @@
-# Provider Manager · Android STAGING 141029
+# Provider Manager · Android STAGING 141030
 
 In Online catalogues open “Поставщики · Stremio и Torznab”. No setup is
 required for the built-in adapters. The separate Public Domain Movies
@@ -244,6 +244,44 @@ Automation also assisted with locating specific WebView test cards.
 
 Local 141029 checks passed (382 Node, 69 Python, 247 browser).
 The Android checks and offline APK build passed separately.
+
+### TV playback · 141030
+
+In Auto the picker can offer «Смотреть с ТВ» directly for a release
+already present in the configured TV loopback engine. Its file must match
+the requested episode or be unambiguous. The normal embedded option
+remains available. Watchlist rechecks the entry at launch. The Android
+player receives the stream without a second full prebuffer or a requirement
+for GStreamer on local MKV. Browser playback retains the original checks.
+
+After successful native torrent playback, select the same Continue card
+and confirm the position with OK. One read of the existing engine list
+checks the original release, file number, name and size. No repeat search,
+magnet submission or change of profile. Local choice memory uses the
+existing bounded, expiring digest store, scoped to owner, target and
+engine. «Забыть этот источник» removes only this choice. An absent or
+changed entry requires a fresh choice. The shortcut is local to one TV
+and needs a previous successful playback on this version.
+
+On Xiaomi on 2026-12-20 the signed 141029 → 141030 upgrade preserved the
+original installation date. Reading the installed APK over Wi-Fi timed out.
+Its on-device digest matched the local 141029 artifact, both APK signers
+matched and the installed 141030 digest matched the build. The foreground
+check raced cold startup, then passed on a second launch.
+
+The Beverly Hillbillies S01E02 had nine candidates. We selected the exact
+MP4 on the TV's existing MatriX.142 using the local action. The embedded
+.152 engine had previously returned no files for this hash during a 49 s
+observation. Both plays used .142 and Media3, without HTTPS. The first
+frame took 175 s at 115,982 ms. Back recorded 120,123 ms. The same card
+opened with «Продолжить с 2:00» focused. D-pad OK reopened the exact file
+at 120,123 ms without the provider chooser. The second first frame took
+74 s and Back recorded 124,747 ms. Both reached READY and buffered again
+after about four seconds. A sample during the first start showed two
+peers at 49–66 kB/s, below the file's average rate of 168 kB/s. The
+player fetched a 1,305,342-byte MP4 index at the end on both launches.
+These are observations of one swarm, not an estimate for all titles.
+Local checks passed (382 Node, 69 Python, 250 browser) plus Android.
 
 ### Fixed 140-title sample
 
