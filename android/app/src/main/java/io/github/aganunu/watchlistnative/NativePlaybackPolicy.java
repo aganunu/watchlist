@@ -5,17 +5,10 @@ public final class NativePlaybackPolicy {
     private NativePlaybackPolicy() {}
     public static final long STALL_MS=20_000L;
     private static final long ADVANCE_MS=500L;
-    // MatriX AVI on the ARMv7 TV: OMX.MS reports support and then fails on the first
-    // frame after a seek. Initialization fallback alone never runs in that case.
-    public static int aviDecoderIndex(String mime,boolean secure,boolean tunneled,java.util.List<String> names){
-        if(secure||tunneled||!"video/mp4v-es".equals(mime)||names.isEmpty()||
-            !"OMX.MS.M4V.Decoder".equalsIgnoreCase(names.get(0)))return -1;
-        for(int i=1;i<names.size();i++){
-            String name=names.get(i);
-            if("c2.android.mpeg4.decoder".equalsIgnoreCase(name)||
-                "OMX.google.mpeg4.decoder".equalsIgnoreCase(name))return i;
-        }
-        return -1;
+    /** Only the original Watchlist picker can substitute a torrent for this playback target. */
+    public static boolean offerTorrentChoice(boolean nativeOffer,boolean torrServer,boolean ended,
+                                              boolean failed,boolean stalled){
+        return nativeOffer&&torrServer&&!ended&&(failed||stalled);
     }
     public static int seekStepSeconds(int value){
         switch(value){case 5:case 10:case 15:case 30:return value;default:return 5;}

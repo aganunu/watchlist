@@ -2328,6 +2328,43 @@ return json&&image}));
       }finally{await app.close()}
     });
 
+    await run('native torrent failure offers another release for the same episode and carries the checkpoint once',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
+      const packs=['a','b'].map((letter,i)=>({hash:letter.repeat(40),connected_seeders:10-i,
+        file_stats:[{id:1,path:'Series.S01E02.mp4',length:1300000}]}));
+      try{
+        await b25Mock(page,packs);
+        page.on('dialog',d=>d.accept());
+        await page.route('http://127.0.0.1:8090/stream/**',r=>r.fulfill({headers:{'access-control-allow-origin':'*'},body:'ok'}));
+        await page.evaluate(async raw=>{
+          b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
+          window.offers=[];
+          window.watchlistNativeOffer=(value,reply)=>{window.offers.push(value);window.nativeReply=reply;return true};
+          const target={...fixtureEpisode,episodeNumber:2},rows=B25Torr.normalize(raw);
+          const entries=rows.map(row=>({target,hash:row.hash,fileId:1,fileName:row.files[0].name,length:1300000,rights:'Test fixture'}));
+          b25CatalogMemory={owner:b25Owner(),rows:B25Catalog.parse({version:1,entries})};
+          const ref=b25Ref(target,b25Server(),rows,rows[0],rows[0].files[0],false);
+          await startPlayer(target,ref,{mode:'fresh'},null,{skipPreload:true});
+          window.firstReply=window.nativeReply;
+          await firstReply({episodeAction:'otherTorrent',ready:true,positionMs:80207,durationMs:120000});
+        },packs);
+        const cards=page.locator('.b25-match');
+        await cards.first().getByRole('button',{name:'Смотреть',exact:true}).waitFor({timeout:5000});
+        assert.equal(await cards.first().getAttribute('data-release-hash'),packs[1].hash);
+        assert.match(await cards.last().innerText(),/Не удалось запустить/);
+        assert.equal(await page.evaluate(()=>offers.length),1);
+        const play=cards.first().getByRole('button',{name:'Смотреть',exact:true});
+        await play.focus();await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>offers.length===2,null,{timeout:5000});
+        const next=await page.evaluate(async()=>{
+          await firstReply({episodeAction:'otherTorrent',ready:true,positionMs:0,durationMs:120000});
+          return [offers[1].positionMs,offers[1].target.episodeNumber,new URL(offers[1].url).searchParams.get('link'),
+            tvfixModalOpen(),JSON.stringify(cloudPayload()).includes('a'.repeat(40))];
+        });
+        assert.deepEqual(next,[80207,2,packs[1].hash,false,false]);
+      }finally{await app.close()}
+    });
+
     await run('native episode actions lead to the existing exact episode source picker',async()=>{
       const app=await playerApp();
       try{

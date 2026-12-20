@@ -27,8 +27,6 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -43,7 +41,7 @@ public final class PlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
     private TextView status;
-    private Button retry, back, webFallback, previousEpisode, nextEpisode, videoOptions;
+    private Button retry, back, webFallback, otherTorrent, previousEpisode, nextEpisode, videoOptions;
     private boolean hasPrevious,hasNext,autoNext,returning;
     private LinearLayout top;
     private boolean controllerVisible;
@@ -136,6 +134,9 @@ public final class PlayerActivity extends Activity {
             if(getIntent().getBooleanExtra("refreshOnRetry",false)){finishPlayback(false,"refresh");return;}
             release();initialize();
         });top.addView(retry);
+        otherTorrent=new Button(this);otherTorrent.setText("Другая раздача");otherTorrent.setVisibility(View.GONE);
+        otherTorrent.setOnClickListener(v->{if(otherTorrent.isShown())finishPlayback(false,"otherTorrent");});
+        top.addView(otherTorrent);
         webFallback=new Button(this);webFallback.setText("Веб-плеер");webFallback.setVisibility(View.GONE);
         webFallback.setOnClickListener(v->finishPlayback(true));top.addView(webFallback);
         previousEpisode=new Button(this);previousEpisode.setText("← Серия");previousEpisode.setContentDescription("Предыдущая серия");
@@ -193,7 +194,10 @@ public final class PlayerActivity extends Activity {
         if(ready&&!failed&&!ended&&player!=null&&player.getPlaybackState()==Player.STATE_READY){
             if(controllerVisible)updatePlayingSummary();else status.setVisibility(View.INVISIBLE);
         }
-        boolean showEpisode=controllerVisible||ended;
+        boolean switchTorrent=NativePlaybackPolicy.offerTorrentChoice(getIntent().getBooleanExtra("nativeOffer",false),
+            embeddedEngine!=null||StreamPolicy.validate(stream)!=null,ended,failed,retry.getVisibility()==View.VISIBLE);
+        otherTorrent.setVisibility(switchTorrent?View.VISIBLE:View.GONE);
+        boolean showEpisode=(controllerVisible||ended)&&!switchTorrent;
         boolean showOptions=controllerVisible&&ready&&!failed;
         videoOptions.setVisibility(showOptions?View.VISIBLE:View.GONE);
         previousEpisode.setVisibility(showEpisode&&hasPrevious?View.VISIBLE:View.GONE);
@@ -233,19 +237,6 @@ public final class PlayerActivity extends Activity {
         // Only fall back when a decoder cannot initialize. Never loop on a mid-stream failure.
         androidx.media3.exoplayer.DefaultRenderersFactory renderers =
             new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true);
-        if((embeddedEngine!=null||StreamPolicy.validate(stream)!=null)
-                &&android.net.Uri.parse(stream).getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".avi")){
-            renderers.setMediaCodecSelector((mime,secure,tunneled)->{
-                java.util.List<MediaCodecInfo> decoders=MediaCodecSelector.DEFAULT.getDecoderInfos(mime,secure,tunneled);
-                java.util.List<String> names=new java.util.ArrayList<>();
-                for(MediaCodecInfo decoder:decoders)names.add(decoder.name);
-                int preferred=NativePlaybackPolicy.aviDecoderIndex(mime,secure,tunneled,names);
-                if(preferred<0)return decoders;
-                java.util.List<MediaCodecInfo> ordered=new java.util.ArrayList<>(decoders);
-                ordered.add(0,ordered.remove(preferred));
-                return ordered;
-            });
-        }
         player=new ExoPlayer.Builder(this,renderers).setSeekBackIncrementMs(seekStep).setSeekForwardIncrementMs(seekStep)
             .setMediaSourceFactory(mediaFactory)
             .setAudioAttributes(AudioAttributes.DEFAULT,true).setHandleAudioBecomingNoisy(true).build();
@@ -288,7 +279,12 @@ public final class PlayerActivity extends Activity {
                     retryAvailableAt=now+Math.min(Long.MAX_VALUE-now,Math.max(2000,failure.retryAfterMs));
                     updateRetryButton(now);
                 }
-                checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Источник: "+(builtIn?"встроенное видео":embeddedEngine!=null?"встроенный TorrServer":StreamPolicy.validate(stream)!=null?"TorrServer":String.valueOf(android.net.Uri.parse(stream).getHost()))+"\nОшибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")\n"+playbackErrorAdvice(error));retry.setVisibility(View.VISIBLE);if(embeddedEngine==null&&(failure==null||failure.http!=429)&&getIntent().getBooleanExtra("nativeOffer",false))webFallback.setVisibility(View.VISIBLE);updateOverlay();retry.requestFocus();
+                checkpoint(false);writeJournal(true);failed=true;status.setVisibility(View.VISIBLE);status.setText("Источник: "+(builtIn?"встроенное видео":embeddedEngine!=null?"встроенный TorrServer":StreamPolicy.validate(stream)!=null?"TorrServer":String.valueOf(android.net.Uri.parse(stream).getHost()))+"\nОшибка Media3: "+error.getErrorCodeName()+" ("+error.errorCode+")\n"+playbackErrorAdvice(error));retry.setVisibility(View.VISIBLE);if(embeddedEngine==null&&(failure==null||failure.http!=429)&&getIntent().getBooleanExtra("nativeOffer",false)
+                        &&!String.valueOf(android.net.Uri.parse(stream).getLastPathSegment()).toLowerCase(java.util.Locale.ROOT).endsWith(".avi"))
+                    webFallback.setVisibility(View.VISIBLE);
+                updateOverlay();
+                if(otherTorrent.isShown()&&error.getErrorCodeName().startsWith("ERROR_CODE_DECOD"))otherTorrent.requestFocus();
+                else retry.requestFocus();
             }
         });
         MediaItem.Builder media=new MediaItem.Builder().setUri(stream).setMediaMetadata(new MediaMetadata.Builder().setTitle(mediaTitle).setSubtitle(mediaLabel).build());
