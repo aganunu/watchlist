@@ -2387,6 +2387,55 @@ return json&&image}));
       }finally{await app.close()}
     });
 
+    await run('Continue on TV rechecks the exact last torrent after reload with no add, search or preload',async()=>{
+      // Let the isolated app retain its progress instead of reseeding fixture state on reload.
+      const app=await playerApp({viewport:{width:1280,height:720},stateRaw:null,autoSync:false}),{page}=app;
+      try{
+        const hash='a9'.repeat(20),rows=[{hash,file_stats:[{id:1,path:'Pack.S01E01.mkv',length:1100000},
+          {id:3,path:'Pack.S01E02.mkv',length:2100000}]}];
+        const calls=await b25Mock(page,rows);
+        const episodes=[1,2].map(episode_number=>({episode_number,name:'Episode '+episode_number}));
+        await page.route('https://api.themoviedb.org/3/tv/8**',route=>route.fulfill({json:
+          new URL(route.request().url()).pathname.endsWith('/season/1')?{episodes}:
+            {id:8,name:'Fixture series',seasons:[{season_number:1,episode_count:2}]}}));
+        const target=await page.evaluate(async raw=>{
+          const t={...fixtureEpisode,episodeNumber:2},r=B25Torr.normalize(raw);
+          window.watchlistNativeOffer=(payload,cb)=>{window.finishTV=cb;return true};
+          b25SaveProfiles({mode:'local',local:'http://127.0.0.1:8090'});
+          await startPlayer(t,b25Ref(t,b25Server(),r,r[0],r[0].files[1],true));
+          await finishTV({ready:true,positionMs:83100,durationMs:180000});
+          await b39WriteChain;
+          return t;
+        },rows);
+        const memory=await page.evaluate(()=>[b16Load(B39_MEMORY_KEY,[]),cloudPayload(),makeFullBackup(false)]);
+        assert.equal(memory[0].length,1);
+        assert.doesNotMatch(JSON.stringify(memory),/a9a9a9a9a9|Pack\.S01|127\.0\.0\.1:8090|magnet:|b39_source_memory/);
+        await page.reload();await page.waitForFunction(()=>appRouteReady);
+        await page.evaluate(()=>{
+          window.offers=[];
+          window.watchlistNativeOffer=(payload,cb)=>{offers.push(payload);window.closeTV=cb;return true};
+        });
+        const tile=page.locator('.continue-card .continue-open').first();
+        await tile.focus();await page.keyboard.press('Enter');
+        await page.locator('#b163Resume').waitFor({timeout:4500});
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'b163Resume');
+        assert.equal(calls.length,0);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>offers.length===1,null,{timeout:5000});
+        assert.deepEqual(await page.evaluate(()=>[offers[0].positionMs,offers[0].target.episodeNumber,offers[0].url]),
+          [83100,2,'http://127.0.0.1:8090/stream/Pack.S01E02.mkv?link='+hash+'&index=3&play']);
+        assert.equal(calls.length,1);assert.equal(JSON.parse(calls[0].body).action,'list');
+        await page.evaluate(async()=>{await closeTV({ready:true,positionMs:90000,durationMs:180000});await b39WriteChain});
+        rows[0].file_stats[1].length++;
+        await tile.click();await page.locator('#b163Resume').click();
+        await page.getByText(/Файл недоступен или изменился/).waitFor({timeout:3500});
+        assert.equal(await page.evaluate(()=>offers.length),1);
+        await page.locator('#b163Forget').click();await page.locator('#playbackSetupTarget').waitFor();
+        assert.equal(await page.evaluate(async()=>{await b39WriteChain;return b16Load(B39_MEMORY_KEY,[]).length}),0);
+        assert.equal(await page.evaluate(t=>resumablePlaybackProgress(t).currentTime,target),90);
+      }finally{await app.close()}
+    });
+
     await run('native torrent failure offers another release for the same episode and carries the checkpoint once',async()=>{
       const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
       const packs=['a','b'].map((letter,i)=>({hash:letter.repeat(40),connected_seeders:10-i,

@@ -2779,7 +2779,7 @@ function nativeResetAt(owner,key){
 }
 function clearPlayerTargetProgress(key,reason){
   const progress=normalizePlaybackProgress(state);
-  if(reason==='playback-reset')markNativeReset(key);
+  if(reason==='playback-reset'){markNativeReset(key);b163Forget(key)}
   if(!Object.hasOwn(progress,key))return;
   delete progress[key];
   saveState({origin:SYNC_ORIGINS.PLAYBACK,reason});
@@ -4088,7 +4088,9 @@ function b103SourceContext(target){
   }
   line.before(layout);layout.append(context,form);
 }
-function openPlaybackSourceSetup(target,{backFn=closeModal,stack=false,permitAuto=true,initialMode=null}={}){
+function openPlaybackSourceSetup(target,{backFn=closeModal,stack=false,permitAuto=true,initialMode=null,skipLast=false}={}){
+  if(!skipLast&&permitAuto&&!initialMode&&!stack&&b163TryContinue(target,backFn,
+    ()=>openPlaybackSourceSetup(target,{backFn,permitAuto,skipLast:true})))return;
   const targetLine=target.kind==='episode'?`${target.title} · ${playbackTargetLabel(target)}`:target.title;
   const key=playbackProgressKey(target),draft=playbackSourceDrafts.get(key);
   openSubModal('Выберите источник',`<p class="watch-query" id="playbackSetupTarget"><b>${esc(targetLine)}</b></p><div class="playback-source-form"><fieldset><legend>Ссылка</legend><label>Адрес видео<input type="url" id="playbackUrl" inputmode="url" autocomplete="off" placeholder="https://…/video.mp4"></label><label>Формат<select id="playbackFormat"><option value="auto">Определить автоматически</option><option value="hls">HLS (.m3u8)</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><button type="button" class="small-btn gold" id="playbackOpenUrl">Открыть</button></fieldset><fieldset><legend>Локальный файл</legend><label>Выберите видео<input type="file" id="playbackFile" accept="video/*,.mov,.qt"></label><button type="button" class="small-btn" id="playbackOpenFile">Открыть файл</button></fieldset>${playbackProgressForTarget(target)?'<button type="button" class="small-btn" id="playerResetProgress">Сбросить прогресс</button>':''}<div class="warning-box hidden" id="playbackSetupError" role="alert"></div></div>`,backFn,{stack});
@@ -4258,6 +4260,7 @@ async function offerNativePlayback(source,target,attempt,options){
     if(nativeRemoteControl?.request===request)resetNativeRemote();
     if(request!==playerRequestToken||currentView!=='player'||owner!==organizerOwner())return;
     if(reply.ready)b34RememberOnline(target,sourceRef);
+    b163Remember(target,sourceRef,reply);
     if(reply.fallback){const position=reply.ready&&Number.isFinite(reply.positionMs)&&reply.positionMs>=0?reply.positionMs/1000:attempt.recoveryPosition;startPlayer(target,sourceRef,attempt.decision,position,{...options,skipNative:true,prepared:sourceRef.kind==='torrserver'});return}
     const key=playbackProgressKey(target);
     if(!reply.journaled&&reply.ready&&key&&Number.isFinite(reply.positionMs)&&Number.isFinite(reply.durationMs)&&reply.durationMs>0&&reply.positionMs>=0){
@@ -8366,7 +8369,8 @@ function b39RememberChoice(key,variant){
 function b39ForgetChoice(key){
   b39WriteChain=b39WriteChain.catch(()=>{}).then(async()=>{
     const id=await b39Digest(JSON.stringify(['target',key]));if(!id)return;
-    b16Save(B39_MEMORY_KEY,b39Prune(b16Load(B39_MEMORY_KEY,[])).filter(r=>r.key!==id));
+    const rows=b39Prune(b16Load(B39_MEMORY_KEY,[]));
+    if(rows.some(r=>r.key===id))b16Save(B39_MEMORY_KEY,rows.filter(r=>r.key!==id));
   }).catch(()=>{});return b39WriteChain;
 }
 // Beta 40: conservative recovery guidance, no additional network request.
@@ -9163,6 +9167,99 @@ function b25Ref(target,server,rows,torrent,file,gst,audio=null){
   b25Refs.set(ref,{source,server,owner:b25Owner(),key,rows,torrent,file,gst:gst&&!B25Torr.embedded(server)&&!B25Torr.nativeLoopback(server),media3:B25Torr.nativeLoopback(server),audio});return ref;
 }
 function b25Resolve(ref,target){const v=b25Refs.get(ref);if(!v||v.key!==playbackProgressKey(target)||v.server!==b25Server()||v.owner!==b25Owner())throw new PlaybackSourceUnavailable('Подключение TorrServer изменилось. Выберите источник заново.');return playbackSourceResolvers.get('user-url')(v.source)}
+// Same-device quick return. Reuse the local, expiring B39 digest store.
+// No raw release identifier, server address, file name or link is saved.
+function b163Slot(owner,key,server){return JSON.stringify(['tv-torrent-v1',owner,key,server])}
+function b163Variant(torrent,file){return [torrent.hash,file.id,file.name,file.length]}
+function b163LocalServers(){
+  return B25Profiles.candidates(b25Profiles()).filter(s=>B25Torr.embedded(s)||B25Torr.nativeLoopback(s));
+}
+function b163Forget(key,except=null){
+  const owner=nativePlaybackOwner();
+  if(!owner||!key||typeof window.watchlistNativeOffer!=='function')return;
+  for(const server of [B25Torr.ENGINE,'http://127.0.0.1:8090','http://localhost:8090'])
+    if(server!==except)b39ForgetChoice(b163Slot(owner,key,server));
+}
+function b163Remember(target,sourceRef,reply){
+  const owner=nativePlaybackOwner(),key=playbackProgressKey(target);
+  if(!owner||!key)return;
+  if(reply.episodeAction==='otherTorrent'||reply.ended){b163Forget(key);return}
+  if(!reply.ready||reply.fallback||!(reply.durationMs>0))return;
+  const v=b25Refs.get(sourceRef);
+  if(!v||v.key!==key||v.owner!==b25Owner()||v.server!==b25Server()||
+    !b163LocalServers().includes(v.server)||!(v.file.length>0)){b163Forget(key);return}
+  b163Forget(key,v.server);
+  b39RememberChoice(b163Slot(owner,key,v.server),b163Variant(v.torrent,v.file));
+}
+async function b163FindFile(rows,slot,record,signal){
+  // Check only the live engine's verified list, with bounded work on low-RAM TVs.
+  const files=[];
+  for(const torrent of rows)for(const file of torrent.files){
+    if(files.length===2000)return null;
+    if(file.length>0)files.push({torrent,file});
+  }
+  for(let i=0;i<files.length&&!signal.aborted;i+=48){
+    const match=await b39MemoryMatch(slot,files.slice(i,i+48),record,v=>b163Variant(v.torrent,v.file));
+    if(match)return match;
+  }
+  return null;
+}
+function b163TryContinue(target,backFn,manual){
+  if(typeof window.watchlistNativeOffer!=='function'||!['home','detail'].includes(currentView)||
+     document.hidden||!globalThis.crypto?.subtle)return false;
+  const progress=resumablePlaybackProgress(target),owner=nativePlaybackOwner(),key=playbackProgressKey(target);
+  if(!progress||!owner||!key)return false;
+  const servers=b163LocalServers();
+  if(!servers.length)return false;
+  const stamp=b45ProgressStamp(progress),view=currentView,before=modalRevision,origin=activeDetailDescriptor;
+  const valid=()=>currentView===view&&(view!=='detail'||origin===activeDetailDescriptor)&&owner===nativePlaybackOwner()&&
+    !document.hidden&&stamp===b45ProgressStamp(resumablePlaybackProgress(target));
+  const same=()=>before===modalRevision&&view===currentView&&owner===nativePlaybackOwner()&&
+    (view!=='detail'||origin===activeDetailDescriptor);
+  b39WriteChain.then(async()=>{
+    const record=b39Prune(b16Load(B39_MEMORY_KEY,[]));
+    let saved=null;
+    for(const server of servers){
+      const slot=b163Slot(owner,key,server),id=await b39Digest(JSON.stringify(['target',slot]));
+      const item=record.find(row=>row.key===id);
+      if(item&&(!saved||item.at>saved.item.at))saved={server,slot,item};
+    }
+    if(!same())return;
+    if(!saved||!valid()||!b163LocalServers().includes(saved.server)){manual();return}
+    const {server,slot,item}=saved;
+    const label=target.title+(target.kind==='episode'?' · '+playbackTargetLabel(target):'');
+    openSubModal('Продолжить просмотр?',`<p class="watch-query">${esc(label)}</p>
+      <div class="playback-source-actions">
+      <button class="small-btn gold" id="b163Resume" type="button">Продолжить с ${playbackClock(progress.currentTime)}</button>
+      <button class="small-btn" id="b163Other" type="button">Выбрать другой источник</button></div>
+      <p class="b16-muted" id="b163Status" role="status">${B25Torr.embedded(server)?'Встроенный TorrServer':'TorrServer на телевизоре'} · тот же файл. При просмотре ваш IP виден пирам.</p>
+      <button class="small-btn" id="b163Forget" type="button">Забыть этот источник</button>`,backFn);
+    const signal=modalWork.signal,resume=$('#b163Resume'),other=$('#b163Other'),status=$('#b163Status');
+    let cancelled=false;
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelled=true},{signal});
+    const active=()=>!signal.aborted&&resume.isConnected&&!$('#modalBg').classList.contains('hidden');
+    const check=()=>!cancelled&&active()&&valid()&&b163LocalServers().includes(server)&&
+      b39Prune(b16Load(B39_MEMORY_KEY,[])).some(r=>r.key===item.key&&r.variant===item.variant&&r.at===item.at);
+    const stop=()=>{if(active()){status.textContent='Файл недоступен или изменился. Выберите источник заново.';resume.hidden=true;other.focus()}};
+    other.onclick=()=>{if(active()&&owner===nativePlaybackOwner())manual()};
+    $('#b163Forget').onclick=()=>{if(active()&&owner===nativePlaybackOwner()){b163Forget(key);manual()}};
+    resume.onclick=async()=>{
+      if(!check()||resume.disabled){stop();return}
+      resume.disabled=true;status.textContent='Проверяю файл в TorrServer…';other.focus();
+      try{
+        const rows=await B25Torr.list(server,{signal,timeout:4500});
+        const match=await b163FindFile(rows,slot,[item],signal);
+        await b39WriteChain;
+        if(!check()||!match){stop();return}
+        b25ActiveServer=server;
+        const ref=b25Ref(target,server,rows,match.torrent,match.file,true);
+        startPlayer(target,ref,{mode:'resume',position:progress.currentTime,autoplay:true});
+      }catch{stop()}
+    };
+    resume.focus();
+  }).catch(()=>{if(same())manual()});
+  return true;
+}
 function b25Watch(root,alive,stop,{suspend}={}){
   const modal=root.closest('#modalBg');let inactive=false;
   const observer=new MutationObserver(()=>{
