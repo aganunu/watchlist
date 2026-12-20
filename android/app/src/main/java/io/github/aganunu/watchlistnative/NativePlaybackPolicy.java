@@ -86,11 +86,31 @@ public final class NativePlaybackPolicy {
     public static final class ResourceLength {
         private long bytes=-1;
         synchronized long knownBytes(){return bytes;}
+        public synchronized boolean pastEnd(long offset){return bytes>=0&&offset>bytes;}
         public synchronized boolean matches(long observed){
             if(observed<0)return true;
             if(bytes<0)bytes=observed;
             return observed==bytes;
         }
+    }
+    // An extractor retry can resume at the old cursor if a new MP4 seek
+    // fails before the response headers arrive. Retry that open in place.
+    public static final class SeekOpen {
+        private final boolean eligible;
+        private boolean retried;
+        public SeekOpen(boolean localMp4,long position,long size) {
+            eligible=localMp4&&position>0&&position<size;
+        }
+        public int timeout(int normal){return eligible?45_000:normal;}
+        public boolean retry(boolean interrupted) {
+            if(!eligible||interrupted||retried)return false;
+            retried=true;
+            return true;
+        }
+        public String timeoutKind(){return eligible?"torrent-seek":"timeout";}
+    }
+    public static boolean stopTransportRetry(String kind,int http){
+        return http==416||"torrent-seek".equals(kind)||"range".equals(kind);
     }
     public static long unsatisfiedRangeSize(String contentRange){
         if(contentRange==null||!contentRange.matches("bytes \\*/[0-9]{1,19}"))return -1;
@@ -110,6 +130,7 @@ public final class NativePlaybackPolicy {
             case "http":return "Сервер ответил HTTP "+http+". "+(refresh?"Повторите для получения свежей ссылки.":"Проверьте ссылку или выберите другой источник.");
             case "redirect":return "Сервер перенаправляет запрос. Плеер разрешает только утверждённый адрес источника.";
             case "range":return "Сервер не подтвердил нужный диапазон байтов. Попробуйте другой источник.";
+            case "torrent-seek":return "Раздача не отдала нужный фрагмент. Выберите другую раздачу или повторите.";
             case "timeout":return "Сервер не ответил вовремя. Проверьте сеть и повторите.";
             case "scope":return "Запрос за пределами разрешённого источника заблокирован. Выберите совместимый источник.";
             default:return "Запрос видео прерван. Проверьте сеть или выберите другой источник.";

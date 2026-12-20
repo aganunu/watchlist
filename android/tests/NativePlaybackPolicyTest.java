@@ -67,6 +67,19 @@ public final class NativePlaybackPolicyTest {
         check(NativePlaybackPolicy.partialRange("bytes 20-30/200",20,-1,-1).length==11,"range bounds chunked response");
         NativePlaybackPolicy.ResourceLength known=new NativePlaybackPolicy.ResourceLength();
         check(known.matches(-1)&&known.matches(200)&&known.matches(200)&&!known.matches(199),"resource size change detected across reads");
+        NativePlaybackPolicy.ResourceLength file=new NativePlaybackPolicy.ResourceLength();
+        check(!file.pastEnd(4293002134L),"unknown size permits a normal request");
+        check(file.matches(258111777)&&!file.pastEnd(258111777)&&file.pastEnd(4293002134L),"Xiaomi stale offset blocked, EOF allowed");
+        NativePlaybackPolicy.SeekOpen seek=new NativePlaybackPolicy.SeekOpen(true,256806435,258111777);
+        check(2L*seek.timeout(120000)<120000&&seek.retry(false)&&!seek.retry(false),"single bounded retry on same open");
+        check(!new NativePlaybackPolicy.SeekOpen(true,48,258111777).retry(true),"Back interrupts retry");
+        for (NativePlaybackPolicy.SeekOpen ordinary : new NativePlaybackPolicy.SeekOpen[]{
+            new NativePlaybackPolicy.SeekOpen(false,48,258111777),new NativePlaybackPolicy.SeekOpen(true,0,258111777),
+            new NativePlaybackPolicy.SeekOpen(true,48,-1),new NativePlaybackPolicy.SeekOpen(true,48,48)})
+            check(!ordinary.retry(false)&&ordinary.timeout(30000)==30000&&ordinary.timeoutKind().equals("timeout"),"other opens unchanged");
+        check(NativePlaybackPolicy.stopTransportRetry(seek.timeoutKind(),0)&&NativePlaybackPolicy.stopTransportRetry("http",416)
+            &&NativePlaybackPolicy.stopTransportRetry("range",0)
+            &&!NativePlaybackPolicy.stopTransportRetry("network",0),"no stale extractor retry after failed seek");
         check(NativePlaybackPolicy.validRange("bytes 100-199/*",100),"unknown range total");
         check(!NativePlaybackPolicy.validRange("bytes 100-99/200",100),"backwards range rejected");
         check(!NativePlaybackPolicy.validRange("bytes 100-200/200",100),"range must fit total");

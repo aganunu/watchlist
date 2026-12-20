@@ -239,7 +239,8 @@ public final class PlayerActivity extends Activity {
             new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(){
                 @Override public long getRetryDelayMsFor(LoadErrorInfo info){
                     ScopedMediaDataSource.Failure failure=transportFailure(info.exception);
-                    if(failure!=null&&failure.http==429)return C.TIME_UNSET;
+                    if(failure!=null&&(failure.http==429||movieIndex!=null&&
+                        NativePlaybackPolicy.stopTransportRetry(failure.kind,failure.http)))return C.TIME_UNSET;
                     return super.getRetryDelayMsFor(info);
                 }
             });

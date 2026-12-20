@@ -61,6 +61,7 @@ final class ScopedMediaDataSource extends BaseDataSource {
         transferInitializing(spec);
         try {
             boolean sameResource=resourceLength!=null&&source.equals(spec.uri.toString());
+            if(movieIndex!=null&&sameResource&&resourceLength.pastEnd(spec.position))throw new Failure("range",0);
             if(movieIndex!=null&&sameResource&&spec.position>0&&spec.length==C.LENGTH_UNSET){
                 java.io.ByteArrayInputStream hit=movieIndex.lookup(spec.position,resourceLength.knownBytes(),
                     android.os.SystemClock.elapsedRealtime());
@@ -76,19 +77,31 @@ final class ScopedMediaDataSource extends BaseDataSource {
             }
             // Retry the same immutable DataSpec before handing a failed seek back
             // to the extractor. Its previous read may have ended at the WebM tail.
+            NativePlaybackPolicy.SeekOpen seek=new NativePlaybackPolicy.SeekOpen(
+                movieIndex!=null&&sameResource,spec.position,sameResource?resourceLength.knownBytes():-1);
             int response;
             for(;;){
                 connection = engine == null ? (HttpURLConnection) new URL(spec.uri.toString()).openConnection()
                     : engine.mediaConnection(spec.uri.toString());
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(25000);
-                connection.setReadTimeout(engine != null || StreamPolicy.validate(source) != null ? 120000 : 30000);
+                connection.setReadTimeout(seek.timeout(engine != null || StreamPolicy.validate(source) != null ? 120000 : 30000));
                 connection.setRequestProperty("Accept-Encoding","identity");
                 if (spec.position > 0 || spec.length != C.LENGTH_UNSET) {
                     String end = spec.length == C.LENGTH_UNSET ? "" : Long.toString(Math.addExact(spec.position,spec.length-1));
                     connection.setRequestProperty("Range","bytes="+spec.position+"-"+end);
                 }
-                response = connection.getResponseCode();
+                try {
+                    response = connection.getResponseCode();
+                } catch(java.net.SocketTimeoutException timeout) {
+                    if(Thread.currentThread().isInterrupted())throw timeout;
+                    trace.accept("open-timeout");
+                    if(!seek.retry(Thread.currentThread().isInterrupted()))throw new Failure(seek.timeoutKind(),0);
+                    connection.disconnect();
+                    connection=null;
+                    trace.accept("retry-range rangeStart="+spec.position);
+                    continue;
+                }
                 trace.accept("http="+response+" rangeStart="+spec.position+" requestedLength="+spec.length+
                     " contentLength="+connection.getContentLengthLong());
                 if(response!=429)break;
