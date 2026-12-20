@@ -84,8 +84,13 @@ public final class PlayerActivity extends Activity {
             long seconds=bufferMonitor.bufferSeconds(at,buffered);
             boolean stalled=bufferMonitor.observe(android.os.SystemClock.elapsedRealtime(),at,buffered);
             status.setText(stalled?"Буфер не продвигается · "+seconds+" с. Можно повторить.":"Media3 · подготовка видео · буфер плеера: "+seconds+" с");
-            boolean retryFocused=retry.hasFocus();retry.setVisibility(stalled?View.VISIBLE:View.GONE);status.setVisibility(View.VISIBLE);updateOverlay();
-            if(retryFocused&&!stalled)view.requestFocus();
+            boolean takeFocus=PlayerOverlayPolicy.focusStallActions(tv,stalled,retry.isShown(),controllerVisible);
+            boolean actionFocused=retry.hasFocus()||otherTorrent.hasFocus();
+            retry.setVisibility(stalled?View.VISIBLE:View.GONE);
+            status.setVisibility(View.VISIBLE);
+            updateOverlay();
+            if(actionFocused&&!stalled)view.requestFocus();
+            if(takeFocus&&retry.isShown()&&!top.hasFocus())focusStallAction();
         }
         if(failed)updateRetryButton(clock);
         if(controllerVisible&&ready&&!failed&&player.getPlaybackState()==Player.STATE_READY)updatePlayingSummary();
@@ -162,6 +167,9 @@ public final class PlayerActivity extends Activity {
         long wait=Math.max(0,retryAvailableAt-clock);
         retry.setEnabled(wait==0);
         retry.setText(wait==0?"Повторить":wait<=99_000?"Через "+((wait-1)/1000+1)+" с":"Подождите");
+    }
+    private boolean focusStallAction(){
+        return (otherTorrent.isShown()&&otherTorrent.requestFocus())||(retry.isEnabled()&&retry.requestFocus());
     }
     private void updatePlayingSummary(){
         if(player==null||status==null)return;
@@ -297,7 +305,9 @@ public final class PlayerActivity extends Activity {
         int key=event.getKeyCode();
         if(event.getAction()==KeyEvent.ACTION_UP&&consumedTransportKeys.remove(key)!=null)return true;
         if(event.getAction()!=KeyEvent.ACTION_DOWN||player==null||failed||returning)return super.dispatchKeyEvent(event);
-        boolean hiddenDpad=tv&&!controllerVisible;
+        // Media3 can keep focus on its full-screen surface while a torrent is stalled.
+        if(tv&&key==KeyEvent.KEYCODE_DPAD_UP&&retry.isShown()&&!top.hasFocus()&&focusStallAction())return true;
+        boolean hiddenDpad=PlayerOverlayPolicy.useTransportKeys(tv,controllerVisible,top.hasFocus());
         int command=key==KeyEvent.KEYCODE_MEDIA_REWIND||hiddenDpad&&key==KeyEvent.KEYCODE_DPAD_LEFT?
             Player.COMMAND_SEEK_BACK:key==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD||hiddenDpad&&key==KeyEvent.KEYCODE_DPAD_RIGHT?
             Player.COMMAND_SEEK_FORWARD:hiddenDpad&&(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER)?

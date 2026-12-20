@@ -19,6 +19,14 @@ public final class PlayerOverlayPolicyTest {
                 check("non-TV error bar"+s,PlayerOverlayPolicy.showTop(false,controller,true,status),true);
             }
         }
+        check("focus actions on the first stalled TV tick",PlayerOverlayPolicy.focusStallActions(true,true,false,false),true);
+        check("do not steal focus every tick",PlayerOverlayPolicy.focusStallActions(true,true,true,false),false);
+        check("leave visible player controls alone",PlayerOverlayPolicy.focusStallActions(true,true,false,true),false);
+        check("no automatic touch focus",PlayerOverlayPolicy.focusStallActions(false,true,false,false),false);
+        check("no focus on a moving buffer",PlayerOverlayPolicy.focusStallActions(true,false,false,false),false);
+        check("OK and arrows activate the focused action",PlayerOverlayPolicy.useTransportKeys(true,false,true),false);
+        check("keep TV transport shortcuts during playback",PlayerOverlayPolicy.useTransportKeys(true,false,false),true);
+        check("respect visible Media3 controls",PlayerOverlayPolicy.useTransportKeys(true,true,false),false);
         System.out.println("RESULT: "+count+" checks passed");
     }
 }
