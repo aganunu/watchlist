@@ -1,10 +1,50 @@
-# Provider Manager · Android STAGING 141020
+# Provider Manager · Android STAGING 141029
 
 In Online catalogues open “Поставщики · Stremio и Torznab”. No setup is
 required for the built-in adapters. The separate Public Domain Movies
 shortcut contacts the [Stremio public catalogue](https://caching.stremio.net/publicdomainmovies.now.sh/manifest.json)
 only after selection. An enabled source sees requests for the selected work.
 Use only suppliers authorized to distribute the work in your jurisdiction.
+
+## Finding releases with the TV remote
+
+Open a film or episode, select «Смотреть» → «Торренты» → «Парсеры».
+Choose JacRed (Jackett JSON, title and year) or Torrentio (Stremio, IMDb
+and season/episode). Each connection is optional, local to this profile
+and removable. The two presets require neither a PC nor API credentials.
+The check contacts the provider directly. The JacRed probe uses the
+search box or Night of the Living Dead. After connecting, return to the
+same title. Open the quality/audio/size controls to narrow the list.
+An enabled provider sees the requested work and device IP. No background
+activation on other devices and no transfer of these two presets via sync.
+
+Watchlist combines matching hashes, prefers verified entries and exposes
+up to 40 releases per page. A seed count in a search response is an
+estimate. Review the release, approve P2P and confirm the video shown
+from TorrServer's actual file list. A pack can contain multiple seasons.
+Opening a provider or a search result never adds a torrent by itself.
+Other peers can see the client's IP during P2P. Use only works you may
+share. If the built-in engine cannot retrieve metadata, Auto can retry
+the same release on an already configured loopback server after explicit
+confirmation. This is also available after reopening a pending release.
+
+## Optional global title lookup
+
+Open «Парсеры» and enable «Включить резервный поиск Cinemeta». Watchlist
+checks the [manifest](https://v3-cinemeta.strem.io/manifest.json) first.
+When TMDB is unavailable or finds no work, the app checks the local index.
+Without an exact match it can look up an IMDb ID or query both Cinemeta
+catalogues. It merges cards by type and TMDB ID. The optional connection
+sees the query. It can be disabled in this profile. Library searches stay
+local. This switch is separate from importing a catalogue for inspection.
+
+At most three details per type are fetched per query. The eight-second
+budget includes queueing. The 24-card lookup cache is in memory. A usable
+card needs a consistent IMDb identity and a numeric TMDB ID. TV entries
+require an exact IMDb:season:episode video identifier. Existing sources,
+file checks, consent and playback apply. A card may require another
+lookup after restart if TMDB is unavailable. The TV search field now
+takes focus on opening without stealing it back from a poster.
 
 ## Device configuration
 
@@ -21,9 +61,16 @@ two public preset selections and priorities only. The receiver reviews
 and connects each explicitly. Private URLs never travel in this payload.
 Torznab keys are encrypted with Android Keystore AES-GCM with owner and
 endpoint bound as authenticated data. Re-enter the key if device keys are
-lost. Use HTTPS with CORS and X-Api-Key support. For Jackett installations
-requiring apikey in a URL use the optional bridge.py or Prowlarr.
-Do not expose administration UIs.
+lost. XML and Stremio require HTTPS with CORS. For the native JSON
+search clients select the protocol and enter the base HTTPS URL or import
+`{"parser":"jackett","url":"https://example.org"}`. Jackett appends the
+credential only in the native GET. Prowlarr uses X-Api-Key. Keep access
+logs private. The bridge refuses redirects, caps the response at 1.5 MiB
+and accepts only fixed search paths. For existing services on the same
+device, HTTP is limited to 127.0.0.1 with ports 9117 for Jackett, 9696
+for Prowlarr and 8090 for the two TorrServer searches. These require
+the corresponding feature to be active on that server. Watchlist never
+switches it on. Do not expose administration UIs.
 
 ## Compatibility limits
 
@@ -35,14 +82,22 @@ Do not expose administration UIs.
   indexed show names and exact [TVmaze](https://www.tvmaze.com/api)
   cross-IDs (CC BY-SA, series-imdb.json). No title-only matches. Series require the standard
   IMDb:season:episode identifier. If advertised, meta must agree.
-  Outside the public preset each stream requires an explicit recognized
-  open license. Trust the distributor, a license label is not legal proof.
+  Outside Public Domain Movies the default requires a recognized license.
+  User-selected manual results allow additional torrent hashes without
+  trusting a provider's URLs. A license label is not legal proof.
   Same-origin MP4, WebM and HLS URLs only. TorrServer confirms files
   independently of untrusted Stremio fileIdx. No automatic fileIdx conversion.
-* Torznab caps, movie and tvsearch, IMDb-capable feeds, up to three pages. Generic title matches only enrich
-  peer counts for an independently authorized hash. New releases require
-  matching TMDB, media type, episode coordinates and license attributes.
-  Priority cannot bypass compatibility or recovery safeguards.
+* Torznab caps, movie and tvsearch, IMDb-capable feeds, up to three pages.
+  Signed feeds and default XML use generic results only as peer hints.
+  New verified releases require matching TMDB, type, episode and rights.
+* JSON search follows the [Jackett protocol used by Lampa](https://github.com/jacred-fdb/jacred/blob/main/docs/api-reference/jackett.mdx),
+  Prowlarr, and the two MatriX search routes. User-enabled manual results
+  can match by title. Validate identifiers, year and explicit season or
+  episode markers when supplied. Manual rows never gain managed provider
+  status, automatic file verification, automatic playback, or a trusted
+  mirror. No arbitrary tracker, download URL or executable provider code
+  is imported. Stremio results use the existing 1 MiB response limit,
+  inspect at most 1,000 streams and retain up to 500 per provider.
 
 ## Reproducing live checks
 
@@ -52,7 +107,7 @@ on loopback 9117 with the Internet Archive definition and
 19796 with indexer 1 pointing only at that Jackett feed. Run
 `node tools/provider_live_check.cjs` with process-only WATCHLIST_TEST_JACKETT_KEY,
 WATCHLIST_TEST_PROWLARR_KEY and WATCHLIST_TEST_BROWSER (Chromium executable).
-This tests real XML through the APK parser in an isolated browser. It
+This tests real XML and JSON through the APK parsers in an isolated browser. It
 does not establish Android connectivity to those local services.
 
 2026-12-15 · Both returned 20 matching hashes for Night of the Living Dead,
@@ -111,3 +166,138 @@ The isolated browser profile passed the manifest, paging, identity and
 rights checks. No clean physical reinstall or live multi-account sync was
 performed. Local test totals were 376 Node, 69 Python and 245 browser
 checks plus the separate 18 Worker checks.
+
+## Android TV and parser coverage · 2026-12-19 to 20
+
+On Xiaomi, STAGING upgrades through 141026 preserved the signing certificate
+and installation time. The profile retained JacRed, Torrentio and Cinemeta.
+The Cinemeta card for The Wizard of Oz (1939) returned 218 Torrentio and
+18 JacRed candidates. Naruto returned five seasons with 220 episodes.
+Selecting S02E03 returned 75 and 8 candidates respectively. These are
+provider counts before deduplication. Neither title was played.
+
+On 141024, Search → Night of the Living Dead (1968) → Continue →
+Torrents showed 140 Torrentio and 12 JacRed results. The selected 720p
+torrent stalled before receiving metadata on embedded MatriX.152.
+Explicit local retry used the same hash in the already configured
+MatriX.142 on this TV. Its MP4 was selected with the remote. Media3
+logged source=torrserver, HTTP 206 at offset 62800318 and first frame
+at 399713 ms after 29 s. Back updated Continue to 6:50. This was a
+previously exercised torrent. No HTTPS movie mirror was involved.
+
+The Beverly Hillbillies S01E02 returned eight results. A 276-file pack
+offered the correct MP4, but the stream timed out before first frame.
+A second pack had 287 files. The earlier app incorrectly hid all AVI
+files and reported that metadata was still pending. Android now passes
+AVI from the real file list to [Media3](https://developer.android.com/reference/androidx/media3/extractor/avi/AviExtractor)
+for format detection. Codec and seek support depend on the device and
+file. Web playback still excludes AVI. Watchlist recognizes both 1x02
+and S01E02, excluding ranges, previews and ambiguous matches. Automatic
+continuation requires the same prefix and numbering style in the approved pack.
+
+### Switching after a failed episode
+
+On 141026, the TV selected the correct file (index 2, 1x02) and opened
+it at 80,207 ms. MatriX.142 returned HTTP 206 and both tracks. The
+MPEG-4 Part 2 video (560×416) failed before first frame with Media3
+error 4003. Both the MStar hardware decoder and a separate software
+decoder experiment failed. The latter also failed at zero.
+
+141028 restores normal Media3 decoder selection. On a failed or stalled
+torrent, «Другая раздача» opens the chooser for the same work. It puts
+the last failed hash at the end and excludes it from quick play. The
+selection stays manual. The failure indicator lives only in the current
+playback attempt. Tests cover S01E02 with an 80,207 ms checkpoint and
+a late callback from the old source.
+
+On Xiaomi 141028 the AVI stalled. Its position survived the return to
+the chooser. All live providers except one empty catalogue initially
+failed. Refresh restored nine choices including the last failed pack at
+the end. The third pack contained s01e02 - Getting Settled.mp4. After
+embedded metadata retrieval stalled, the user-visible retry on MatriX.142
+on the same TV found the file. Media3 reported source=torrserver, HTTP
+206 at 15,675,330 bytes, first frame at 80,207 ms after 29 seconds, then
+STATE_READY. Back persisted 110,225 ms after another 30 seconds of play.
+No HTTPS fallback. This run used the second engine, not embedded .152.
+
+On 141029 a stalled TV stream moves focus to the recovery actions once
+when controls are hidden. Up can return there. While a button has focus,
+OK and arrows belong to the buttons. On an explicit switch of release,
+the chooser can reuse manual hash suggestions from the previous ten
+minutes while that provider is pending or unavailable. They are marked
+«Из предыдущего поиска» without an old seed estimate. This is in-memory
+only, scoped to the same account, provider configuration and exact work.
+A fresh empty reply removes them. No automatic download or file selection.
+
+On Xiaomi 141029 the update preserved the original installation time.
+The first foreground check raced app startup. A second launch passed
+and the installed APK digest matched the local build. Continue displayed
+1:50 for S01E02. During the AVI stall the TV selected «Другая раздача»
+without a simulated tap. D-pad OK returned to nine choices for S01E02,
+with the failed release last. Selecting the MP4 from the other pack via
+the local engine opened Media3 at 110,286 ms.
+HTTP 206 at 19,014,292 bytes and both tracks were followed by a first
+frame after 50 seconds, then STATE_READY. Back returned to Watchlist and
+wrote 115,929 ms. The test used a previously opened swarm. This is not
+a measurement of cold-start time. The remote activated the focused action.
+Automation also assisted with locating specific WebView test cards.
+
+Local 141029 checks passed (382 Node, 69 Python, 247 browser).
+The Android checks and offline APK build passed separately.
+
+### Fixed 140-title sample
+
+The sample is the original `integrations/torznab/coverage-panel.txt`.
+It contains 90 films and 50 series. The only episode queried per series
+was S01E01. Each work counts once if the app parsers returned at least
+one candidate hash. Both passes used the same sample.
+
+| Pass | Films | Series | Total |
+| --- | ---: | ---: | ---: |
+| Reviewed identifiers and bundled mappings | 85/90 | 39/50 | 124/140 |
+| Above plus Cinemeta on the 16 misses | 88/90 | 47/50 | 135/140 |
+
+This is a browser measurement of provider responses using the app
+adapters. It does not measure playback, peers or a clean install.
+Torrentio accounted for all 135 positive results. JacRed supplied
+candidates for 27 of them. Many JacRed requests failed on the PC with
+connection errors or timeouts. The TV uses a different native transport.
+The unresolved sample entries were Jurassic Park, Snow White (1937),
+Doctor Who, Naruto and Death Note. The panel lacks a unique ID or
+unambiguous adaptation year for some titles. For example, the Naruto
+reference is dated 1999 while the TV version starts in 2002. The separate
+successful TV lookup above does not change this benchmark.
+
+To reproduce with public metadata only, set `WATCHLIST_TEST_BROWSER` to a
+Chromium executable and use the ordered metadata format produced by
+`integrations/torznab/coverage_metadata.py`. Review the identity fields
+(`ids` for TMDB, optional `imdb` array and `ambiguous` boolean). Keep
+input and reports outside Git. Each command resumes its own output file.
+
+```sh
+node tools/provider_coverage.cjs ../review-meta.json ../pass1.json
+node tools/provider_coverage.cjs ../review-meta.json ../pass2.json ../pass1.json
+```
+
+The live probe permits only the named read endpoints, pauses between
+works and stops on HTTP 429. It does not connect to a swarm or collect
+release links. Use new output paths for a fresh comparison.
+
+### Separate on-device checks
+
+On Xiaomi 141026, Russian title queries went through global search and
+both connected parsers. The TMDB ID checked the selected card and was
+not part of the search text. Counts are distinct release candidates for
+each work. These checks complement the fixed panel without changing its score.
+
+| Query | TMDB | Target | Candidates |
+| --- | ---: | --- | ---: |
+| Парк Юрского периода | 329 | Film | 488 |
+| Белоснежка и семь гномов | 408 | Film | 193 |
+| Доктор Кто | 121 | S01E01 | 80 |
+| Наруто | 46260 | S01E01 | 151 |
+| Тетрадь смерти | 13916 | S01E01 | 163 |
+
+The TV metadata returned 1938 for Snow White. The fixed reference says
+1937. The TV check used the same TMDB work (408), keeping the strict
+year comparison for the original sample.
