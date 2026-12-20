@@ -2328,6 +2328,38 @@ return json&&image}));
       }finally{await app.close()}
     });
 
+    await run('TV Auto offers a known exact episode on the configured TV without resubmitting it',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
+      try{
+        const hash='d'.repeat(40),files=[{id:2,path:'Show.S01E01.mp4',length:1024},{id:3,path:'Show.S01E02.mkv',length:2400000}];
+        const calls=await b25Mock(page,[{hash,file_stats:files}]);
+        await page.evaluate(hash=>{
+          document.documentElement.dataset.watchlistNativeTv='true';
+          window.offers=[];window.engineAdds=0;
+          window.watchlistNativeOffer=value=>{offers.push(value);return true};
+          window.watchlistEmbeddedTorrRequest=async(path,body)=>{
+            if(body?.action==='add')engineAdds++;
+            return path==='/echo'?'MatriX.152':'[]';
+          };
+          b25SaveProfiles({mode:'auto',local:'http://127.0.0.1:8090'});
+          const target={...fixtureEpisode,episodeNumber:2};
+          const entries=[{target,hash,metadataPending:true,rights:'Authorized'}];
+          b25CatalogMemory={owner:b25Owner(),rows:B25Catalog.parse({version:1,entries}).map(row=>({...row,manualMatch:true}))};
+          openPlaybackSourceSetup(target,{initialMode:'torrent',permitAuto:false});
+        },hash);
+        const local=page.getByRole('button',{name:'Смотреть с ТВ · Show.S01E02.mkv'});
+        await local.waitFor({timeout:4500});
+        assert.equal(await page.locator('.b163-local-play').count(),1);
+        assert.equal(await page.evaluate(()=>B25Torr.embedded(b25Server())),true);
+        await local.focus();await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>offers.length===1,null,{timeout:5000});
+        assert.deepEqual(await page.evaluate(()=>[engineAdds,b25Profiles().mode,offers[0].positionMs,offers[0].url]),
+          [0,'auto',0,'http://127.0.0.1:8090/stream/Show.S01E02.mkv?link='+hash+'&index=3&play']);
+        assert.ok(calls.filter(c=>c.path==='/torrents').length>=2);
+        assert.ok(calls.every(c=>c.path==='/echo'||c.path==='/torrents'&&JSON.parse(c.body).action==='list'));
+      }finally{await app.close()}
+    });
+
     await run('TV local MKV uses Media3 without waiting for server preload or GStreamer',async()=>{
       const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
       try{
