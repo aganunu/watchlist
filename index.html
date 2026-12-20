@@ -9838,9 +9838,14 @@ function b25MountCatalog(target,pane,{manage,hasLocalRetry,onDevice,selectLocal,
       root.append(nav);
     }
     if(pageOffset)pageButton('Предыдущие варианты',pageOffset-pageSize);
+    const localChoices=rows.filter(c=>c.onDevice&&c.hash!==failedHash);
     for(const c of rows.slice(pageOffset,pageOffset+pageSize)){const card=document.createElement('section');card.className='b25-match';card.dataset.b65TorrentKey=b65TorrentKey(c);card.dataset.releaseHash=c.hash;const title=document.createElement('b'),info=document.createElement('small');title.textContent=c.title;info.textContent=[c.fileName,c.quality?c.quality+'p (каталог)':'',c.audio,c.codec,c.hdr,c.length?(c.length/1048576).toFixed(0)+' МиБ':c.releaseBytes?(c.releaseBytes/1048576).toFixed(0)+' МиБ (раздача)':'',c.providerName?[c.providerName,...(c.providers||[])].join(' / '):'',c.seeds===null?(c.seedEstimate===null?'':'Сиды (каталог): '+c.seedEstimate):'Сиды: '+c.seeds,c.rights,c.previousSearch?'Из предыдущего поиска':'',c.hash===failedHash?'Не удалось запустить':c.onDevice?'Уже в TorrServer на телевизоре':c.chooseFile?'Выберите видеофайл':c.conflict?'Файл не совпадает':c.ready?'Готов к запуску':c.torrent?.unsupported?'Нет поддерживаемого видео':!c.compatible?'Нужен GStreamer':c.torrent?'Ожидаются метаданные':'Не добавлен'].filter(Boolean).join(' · ');card.append(title,info);
       if(c.onDevice){
         const play=button('Смотреть с ТВ · '+c.onDevice.file.name,()=>selectLocal(c.onDevice),!!snap.busy);
+        if(localChoices.length===1&&localChoices[0]===c){
+          play.dataset.tvLocalQuick=c.onDevice.file.name;
+          b160Choices.set(play,JSON.stringify(b163Variant(c.onDevice.torrent,c.onDevice.file)));
+        }
         play.dataset.tvSourceChoice='';play.classList.add('b163-local-play');card.append(play);
       }
       if(c.ready){const play=button('Смотреть',()=>select(c),!!snap.busy);if(c!==one)play.dataset.tvSourceChoice='';if(c!==one||document.documentElement.dataset.watchlistNativeTv!=='true')card.append(play);if(!resumablePlaybackProgress(target))card.append(button('Подготовить начало',()=>{if(alive()&&confirm('Начать предварительную буферизацию? Сервер может обмениваться данными с другими участниками.'))preload(c)},!!snap.busy))}else if(c.chooseFile){const file=b141SuggestedTorrentFile(c,target,b25SupportsMkv(snap.diag));if(file){const suggested=button('Смотреть · '+file.name,()=>chooseFile({...c,suggested:true}),!!snap.busy);suggested.dataset.tvSourceChoice='';card.append(suggested)}const pick=button('Выбрать файл',()=>chooseFile(c),!!snap.busy);pick.dataset.tvSourceChoice='';card.append(pick)}else if(!c.torrent&&snap.diag&&c.compatible){const addRelease=button(c.onDevice?'Добавить во встроенный TorrServer':'Добавить раздачу',()=>{if(alive()&&confirm('Добавить указанную раздачу? Проверьте права на контент. TorrServer может обмениваться данными с другими участниками.'+(c.publicSwarm?' IP и хеш раздачи будут видны публичному трекеру OpenTrackr.':'')))add(c)},!!snap.busy);addRelease.dataset.tvSourceChoice='';card.append(addRelease)}
@@ -9978,12 +9983,13 @@ function b160Recommend(form,target,anchor){
   const owner=b25Owner(),key=playbackProgressKey(target);
   const pick=document.createElement('button');
   pick.type='button';pick.hidden=true;pick.className='small-btn gold b160-play';
+  pick.style.overflowWrap='anywhere';
   pick.dataset.tvSourceChoice='';anchor.after(pick);
   let shown=null,pinned=null;
   function candidate(){
     if(!form.isConnected||b25Owner()!==owner)return null;
     const failed=b160Failure;
-    for(const selector of ['.b25-quick','[data-archive-mirror]','.b121-suggested']){
+    for(const selector of ['.b25-quick','[data-tv-local-quick]','[data-archive-mirror]','.b121-suggested']){
       for(const button of form.querySelectorAll(selector)){
         if(button.disabled||button.closest('[hidden]'))continue;
         const url=b160Choices.get(button);
@@ -10002,7 +10008,8 @@ function b160Recommend(form,target,anchor){
       form.querySelector('.b18-source-tabs [aria-pressed=true]')?.focus();
       shown=candidate();
     }
-    const title=shown?.matches('.b25-quick')?'TorrServer':shown?.matches('[data-archive-mirror]')?
+    const title=shown?.matches('[data-tv-local-quick]')?'На ТВ · '+shown.dataset.tvLocalQuick:
+      shown?.matches('.b25-quick')?'TorrServer':shown?.matches('[data-archive-mirror]')?
       (shown.closest('.b25-match')?.querySelector('a')?'Blender Studio':'Internet Archive'):shown?.textContent;
     const text=shown?.matches('.b121-suggested')?title:'Смотреть сейчас · '+(title||'');
     if(pick.textContent!==text)pick.textContent=text;

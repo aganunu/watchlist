@@ -2335,6 +2335,7 @@ return json&&image}));
         const calls=await b25Mock(page,[{hash,file_stats:files}]);
         await page.evaluate(hash=>{
           document.documentElement.dataset.watchlistNativeTv='true';
+          b160Index={aliases:{},labels:{},series:{}};
           window.offers=[];window.engineAdds=0;
           window.watchlistNativeOffer=value=>{offers.push(value);return true};
           window.watchlistEmbeddedTorrRequest=async(path,body)=>{
@@ -2351,7 +2352,10 @@ return json&&image}));
         await local.waitFor({timeout:4500});
         assert.equal(await page.locator('.b163-local-play').count(),1);
         assert.equal(await page.evaluate(()=>B25Torr.embedded(b25Server())),true);
-        await local.focus();await page.keyboard.press('Enter');
+        const shortcut=page.locator('.b160-play');
+        await shortcut.waitFor({timeout:3500});
+        assert.equal(await shortcut.textContent(),'Смотреть сейчас · На ТВ · Show.S01E02.mkv');
+        await shortcut.focus();await page.keyboard.press('Enter');
         await page.waitForFunction(()=>offers.length===1,null,{timeout:5000});
         assert.deepEqual(await page.evaluate(()=>[engineAdds,b25Profiles().mode,offers[0].positionMs,offers[0].url]),
           [0,'auto',0,'http://127.0.0.1:8090/stream/Show.S01E02.mkv?link='+hash+'&index=3&play']);
