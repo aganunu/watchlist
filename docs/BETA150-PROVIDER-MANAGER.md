@@ -1,4 +1,4 @@
-# Provider Manager · Android STAGING 141032
+# Provider Manager · Android STAGING 141033
 
 In Online catalogues open “Поставщики · Stremio и Torznab”. No setup is
 required for the built-in adapters. The separate Public Domain Movies
@@ -341,6 +341,40 @@ the same time does not imply the exact same scene. Focus on the test
 card and relevant source controls was assisted through the WebView.
 Activation, seek and exit used the TV remote keys. Local 141032 checks
 passed (382 Node, 69 Python, 250 browser) plus Android and all three CI jobs.
+
+### Xiaomi · 141033
+
+The TV continue prompt now also works for an exact, previously played
+HTTPS file from a bundled direct provider. After successful native playback
+the existing profile-scoped device memory records only two digests and a
+timestamp. It stores neither a playable URL nor a torrent hash. No source
+is added to cloud state or backup. A manual link, unverified parser
+candidate or third-party endpoint cannot enter this shortcut.
+
+Within two minutes the app can reuse the last successful selection in RAM.
+After restart or expiry the OK action asks only the original adapter for
+the same work. A unique matching file and hash are required. No result
+offers «Повторить поиск» on the remote. A different file requires selection
+again. «Выбрать другой источник» and «Забыть этот источник» stay available.
+The torrent route still checks the exact file against the live local engine.
+
+On 2026-12-21 the same-signer in-place update from 141032 preserved the
+first-install time and the 173,012 ms position of The Beverly Hillbillies
+S01E02. The installed APK matched SHA-256
+`54b1656aff899ff6181aa3a1ec9286be3f1e1984d89ebcc75aea97c5d0ff5f7f`.
+The TV source chooser offered the verified Internet Archive MP4. First
+frame took 6.37 s. After Back, the focused Continue action opened the
+same episode at 186,280 ms and rendered in 5.08 s. After normal exit
+and relaunch, Android reused the process but rebuilt the WebView. The
+in-memory selection was absent. The revalidated file returned HTTP 206
+at byte 14,875,488, rendered at 195,307 ms in 5.42 s and reached READY.
+Back preserved 220,132 ms. Times start at Media3 handoff, excluding
+provider search and remote input. These three launches used HTTPS,
+not P2P. The test used assisted focus for the card and first source,
+then remote key events for confirmation and Back. The local suite passed
+382 Node, 69 Python and 251 browser checks, plus Android policy checks.
+The isolated browser test covers provider outage, Retry, changed media,
+forgetting the source and omission from cloud and backup.
 
 ### Fixed 140-title sample
 

@@ -2440,6 +2440,72 @@ return json&&image}));
       }finally{await app.close()}
     });
 
+    await run('TV HTTPS continuation verifies the exact episode on cold start and keeps the address out of storage',async()=>{
+      const app=await playerApp({viewport:{width:1280,height:720},stateRaw:null,autoSync:false}),{page}=app;
+      try{
+        const episodes=[1,2].map(episode_number=>({episode_number,name:'Episode '+episode_number}));
+        await page.route('https://api.themoviedb.org/3/tv/8**',route=>route.fulfill({json:
+          new URL(route.request().url()).pathname.endsWith('/season/1')?{episodes}:
+            {id:8,name:'Fixture series',seasons:[{season_number:1,episode_count:2}]}}));
+        const url='https://dn800000.us.archive.org/1/items/Example/Approved.mp4';
+        const setup=address=>{
+          window.mirrorOffers=[];window.checkedProviders=[];window.mirrorFile=address;
+          window.watchlistNativeOffer=(payload,cb)=>{mirrorOffers.push(payload);window.mirrorFinish=cb;return true};
+          for(const id of ['classic-direct','unrelated-direct']){
+            b150DirectProviders.push({id,adapter:'direct',endpoint:'direct:'+id,name:'Classic TV',episodes:true,
+              async lookup(target){
+                checkedProviders.push(id);
+                if(window.mirrorOffline)throw Error('Temporary outage');
+                return [{target,hash:'d1'.repeat(20),metadataPending:true,rights:'Public Domain',
+                  title:'Episode',verifiedFiles:['Approved.mp4'],archiveMirror:mirrorFile}];
+              }});
+          }
+        };
+        const finish=ms=>page.evaluate(async positionMs=>{
+          await mirrorFinish({ready:true,positionMs,durationMs:180000});await b39WriteChain;
+        },ms);
+        await page.evaluate(setup,url);
+        await page.evaluate(async()=>{
+          const target={...fixtureEpisode,episodeNumber:2};
+          const rows=await b141TorrentLookup('',[b150DirectProviders[0]],target,{fresh:true});
+          if(!rows[0]?.archiveMirror)throw Error('Missing verified mirror');
+          await startPlayer(target,b152MirrorRef(rows[0]));
+        });
+        await finish(83100);
+        const memory=await page.evaluate(()=>[b16Load(B39_MEMORY_KEY,[]),cloudPayload(),makeFullBackup(false)]);
+        assert.equal(memory[0].length,1);
+        assert.doesNotMatch(JSON.stringify(memory),/dn800000|Approved\.mp4|classic-direct|d1d1d1d1d1|b39_source_memory/);
+        const resume=async()=>{
+          await page.locator('.continue-card .continue-open').first().focus();await page.keyboard.press('Enter');
+          await page.locator('#b163Resume').waitFor({timeout:4500});
+          assert.equal(await page.evaluate(()=>document.activeElement.id),'b163Resume');
+          assert.match(await page.locator('#b163Status').textContent(),/Classic TV · HTTPS/);
+          await page.keyboard.press('Enter');
+        };
+        await resume();
+        await page.waitForFunction(()=>mirrorOffers.length===2,null,{timeout:4500});
+        assert.deepEqual(await page.evaluate(()=>[mirrorOffers[1].positionMs,checkedProviders]),[83100,['classic-direct']]);
+        await finish(90000);
+        await page.reload();await page.waitForFunction(()=>appRouteReady);await page.evaluate(setup,url);
+        await page.evaluate(()=>{window.mirrorOffline=true});
+        await resume();
+        await page.getByText(/Повторить поиск · 1:30/).waitFor({timeout:4500});
+        assert.deepEqual(await page.evaluate(()=>[mirrorOffers.length,document.activeElement.id]),[0,'b163Resume']);
+        await page.evaluate(()=>{window.mirrorOffline=false});
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>mirrorOffers.length===1,null,{timeout:4500});
+        assert.deepEqual(await page.evaluate(()=>[mirrorOffers[0].positionMs,mirrorOffers[0].target.episodeNumber,
+          mirrorOffers[0].url,checkedProviders]),[90000,2,url,['classic-direct','classic-direct']]);
+        await finish(95000);
+        await page.evaluate(()=>{b164Clear();window.mirrorFile=mirrorFile.replace('Approved','Changed')});
+        await resume();
+        await page.getByText(/Файл недоступен или изменился/).waitFor({timeout:4500});
+        assert.deepEqual(await page.evaluate(()=>[mirrorOffers.length,checkedProviders.length]),[1,3]);
+        await page.locator('#b163Forget').click();
+        assert.equal(await page.evaluate(async()=>{await b39WriteChain;return b16Load(B39_MEMORY_KEY,[]).length}),0);
+      }finally{await app.close()}
+    });
+
     await run('native torrent failure offers another release for the same episode and carries the checkpoint once',async()=>{
       const app=await playerApp({viewport:{width:1280,height:720},autoSync:false}),{page}=app;
       const packs=['a','b'].map((letter,i)=>({hash:letter.repeat(40),connected_seeders:10-i,

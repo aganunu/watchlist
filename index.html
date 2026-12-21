@@ -9174,17 +9174,58 @@ function b163Variant(torrent,file){return [torrent.hash,file.id,file.name,file.l
 function b163LocalServers(){
   return B25Profiles.candidates(b25Profiles()).filter(s=>B25Torr.embedded(s)||B25Torr.nativeLoopback(s));
 }
+// A normal URL, a parser suggestion or a signed third-party endpoint cannot enter
+// this shortcut. Only the installed direct adapters can resolve their own choice.
+let b164RecentMirror=null,b164Expiry;
+function b164Clear(){clearTimeout(b164Expiry);b164RecentMirror=null}
+function b164Providers(target){
+  if(!B25Catalog.identity(target))return [];
+  return b150DirectProviders.filter(p=>p.adapter==='direct'&&p.endpoint==='direct:'+p.id&&
+    !!p.episodes===(target.kind==='episode'));
+}
+function b164Eligible(row,provider,target){
+  return row?.managedGateway===provider.id&&row.key===B25Catalog.identity(target)&&
+    !row.manualMatch&&/^[0-9a-f]{40}$/i.test(row.hash)&&/^https:\/\//.test(row.archiveMirror);
+}
+function b164Variant(row){return [row.hash,row.archiveMirror]}
+async function b164ResolveMirror(target,provider,slot,item,signal){
+  const last=b164RecentMirror;
+  // A briefly retained successful play avoids a second provider search on Back.
+  // Never persist the row. Cold return requires fresh, exact provider verification.
+  const warm=last?.slot===slot&&last.revision===b109ProviderRevision&&
+    last.at<=Date.now()&&Date.now()-last.at<120000;
+  const rows=warm?[last.row]:await b141TorrentLookup('',[provider],target,{signal,fresh:true});
+  if(signal.aborted)return null;
+  if(!rows.length)return {retry:true};
+  const match=await b39MemoryMatch(slot,rows.filter(r=>b164Eligible(r,provider,target)),[item],b164Variant);
+  return match?{ref:b152MirrorRef(match)}:null;
+}
 function b163Forget(key,except=null){
   const owner=nativePlaybackOwner();
   if(!owner||!key||typeof window.watchlistNativeOffer!=='function')return;
-  for(const server of [B25Torr.ENGINE,'http://127.0.0.1:8090','http://localhost:8090'])
+  if(b164RecentMirror?.key===key)b164Clear();
+  for(const server of [B25Torr.ENGINE,'http://127.0.0.1:8090','http://localhost:8090',...b150DirectProviders.map(p=>p.endpoint)])
     if(server!==except)b39ForgetChoice(b163Slot(owner,key,server));
 }
 function b163Remember(target,sourceRef,reply){
   const owner=nativePlaybackOwner(),key=playbackProgressKey(target);
   if(!owner||!key)return;
   if(reply.episodeAction==='otherTorrent'||reply.ended){b163Forget(key);return}
-  if(!reply.ready||reply.fallback||!(reply.durationMs>0))return;
+  const row=b164MirrorChoices.get(sourceRef);
+  if(!reply.ready||reply.fallback||!(reply.durationMs>0)){
+    if(row&&b164RecentMirror?.key===key)b164Clear();
+    return;
+  }
+  const provider=row&&b164Providers(target).find(p=>b164Eligible(row,p,target));
+  if(provider){
+    const slot=b163Slot(owner,key,provider.endpoint);
+    b163Forget(key,provider.endpoint);
+    b39RememberChoice(slot,b164Variant(row));
+    b164Clear();
+    b164RecentMirror={slot,key,row,revision:b109ProviderRevision,at:Date.now()};
+    b164Expiry=setTimeout(b164Clear,120000);
+    return;
+  }
   const v=b25Refs.get(sourceRef);
   if(!v||v.key!==key||v.owner!==b25Owner()||v.server!==b25Server()||
     !b163LocalServers().includes(v.server)||!(v.file.length>0)){b163Forget(key);return}
@@ -9209,7 +9250,8 @@ function b163TryContinue(target,backFn,manual){
      document.hidden||!globalThis.crypto?.subtle)return false;
   const progress=resumablePlaybackProgress(target),owner=nativePlaybackOwner(),key=playbackProgressKey(target);
   if(!progress||!owner||!key)return false;
-  const servers=b163LocalServers();
+  const providers=b164Providers(target),revision=b109ProviderRevision;
+  const servers=[...b163LocalServers(),...providers.map(p=>p.endpoint)];
   if(!servers.length)return false;
   const stamp=b45ProgressStamp(progress),view=currentView,before=modalRevision,origin=activeDetailDescriptor;
   const valid=()=>currentView===view&&(view!=='detail'||origin===activeDetailDescriptor)&&owner===nativePlaybackOwner()&&
@@ -9219,40 +9261,61 @@ function b163TryContinue(target,backFn,manual){
   b39WriteChain.then(async()=>{
     const record=b39Prune(b16Load(B39_MEMORY_KEY,[]));
     let saved=null;
-    for(const server of servers){
+    for(const server of record.length?servers:[]){
       const slot=b163Slot(owner,key,server),id=await b39Digest(JSON.stringify(['target',slot]));
       const item=record.find(row=>row.key===id);
       if(item&&(!saved||item.at>saved.item.at))saved={server,slot,item};
     }
-    if(!same())return;
-    if(!saved||!valid()||!b163LocalServers().includes(saved.server)){manual();return}
-    const {server,slot,item}=saved;
+    if(!same()||document.hidden)return;
+    if(!saved||!valid()){manual();return}
+    const {server,slot,item}=saved,provider=providers.find(p=>p.endpoint===server);
+    const available=()=>provider?revision===b109ProviderRevision&&b164Providers(target).includes(provider):b163LocalServers().includes(server);
+    if(!available()){manual();return}
+    const note=provider?provider.name+' · HTTPS · тот же файл':
+      (B25Torr.embedded(server)?'Встроенный TorrServer':'TorrServer на телевизоре')+' · тот же файл. При просмотре ваш IP виден пирам.';
     const label=target.title+(target.kind==='episode'?' · '+playbackTargetLabel(target):'');
     openSubModal('Продолжить просмотр?',`<p class="watch-query">${esc(label)}</p>
       <div class="playback-source-actions">
       <button class="small-btn gold" id="b163Resume" type="button">Продолжить с ${playbackClock(progress.currentTime)}</button>
       <button class="small-btn" id="b163Other" type="button">Выбрать другой источник</button></div>
-      <p class="b16-muted" id="b163Status" role="status">${B25Torr.embedded(server)?'Встроенный TorrServer':'TorrServer на телевизоре'} · тот же файл. При просмотре ваш IP виден пирам.</p>
+      <p class="b16-muted" id="b163Status" role="status">${esc(note)}</p>
       <button class="small-btn" id="b163Forget" type="button">Забыть этот источник</button>`,backFn);
     const signal=modalWork.signal,resume=$('#b163Resume'),other=$('#b163Other'),status=$('#b163Status');
     let cancelled=false;
     document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelled=true},{signal});
     const active=()=>!signal.aborted&&resume.isConnected&&!$('#modalBg').classList.contains('hidden');
-    const check=()=>!cancelled&&active()&&valid()&&b163LocalServers().includes(server)&&
+    const check=()=>!cancelled&&active()&&valid()&&available()&&
       b39Prune(b16Load(B39_MEMORY_KEY,[])).some(r=>r.key===item.key&&r.variant===item.variant&&r.at===item.at);
     const stop=()=>{if(active()){status.textContent='Файл недоступен или изменился. Выберите источник заново.';resume.hidden=true;other.focus()}};
     other.onclick=()=>{if(active()&&owner===nativePlaybackOwner())manual()};
     $('#b163Forget').onclick=()=>{if(active()&&owner===nativePlaybackOwner()){b163Forget(key);manual()}};
     resume.onclick=async()=>{
       if(!check()||resume.disabled){stop();return}
-      resume.disabled=true;status.textContent='Проверяю файл в TorrServer…';other.focus();
+      resume.disabled=true;
+      status.textContent=provider?'Проверяю файл по HTTPS…':'Проверяю файл в TorrServer…';
+      other.focus();
       try{
-        const rows=await B25Torr.list(server,{signal,timeout:4500});
-        const match=await b163FindFile(rows,slot,[item],signal);
-        await b39WriteChain;
-        if(!check()||!match){stop();return}
-        b25ActiveServer=server;
-        const ref=b25Ref(target,server,rows,match.torrent,match.file,true);
+        let ref;
+        if(provider){
+          const mirror=await b164ResolveMirror(target,provider,slot,item,signal);
+          await b39WriteChain;
+          if(!check()||!mirror){stop();return}
+          if(mirror.retry){
+            status.textContent='Поставщик пока не подтвердил файл. Повторите поиск или выберите другой источник.';
+            resume.disabled=false;
+            resume.textContent='Повторить поиск · '+playbackClock(progress.currentTime);
+            if(document.activeElement===other)resume.focus();
+            return;
+          }
+          ref=mirror.ref;
+        }else{
+          const rows=await B25Torr.list(server,{signal,timeout:4500});
+          const match=await b163FindFile(rows,slot,[item],signal);
+          await b39WriteChain;
+          if(!check()||!match){stop();return}
+          b25ActiveServer=server;
+          ref=b25Ref(target,server,rows,match.torrent,match.file,true);
+        }
         startPlayer(target,ref,{mode:'resume',position:progress.currentTime,autoplay:true});
       }catch{stop()}
     };
@@ -9418,10 +9481,12 @@ function b141SuggestedTorrentFile(candidate,target,gst){
   return eligible.length===1?eligible[0]:null;
 }
 // Continue within an already accepted pack only. A different hash needs P2P consent.
-const b152EpisodeMirrors=new WeakSet();
+const b152EpisodeMirrors=new WeakSet(),b164MirrorChoices=new WeakMap();
 function b152MirrorRef(row){
   const ref={kind:'user-url',url:playbackSafeUrl(row.archiveMirror),format:'mp4'};
   if(row.managedGateway==='classic-direct')b152EpisodeMirrors.add(ref);
+  const {managedGateway,key,hash,archiveMirror,manualMatch}=row;
+  b164MirrorChoices.set(ref,{managedGateway,key,hash,archiveMirror,manualMatch});
   return ref;
 }
 function b151PackFile(current,next){
