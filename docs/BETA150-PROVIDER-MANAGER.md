@@ -1,4 +1,4 @@
-# Provider Manager · Android STAGING 141030
+# Provider Manager · Android STAGING 141032
 
 In Online catalogues open “Поставщики · Stremio и Torznab”. No setup is
 required for the built-in adapters. The separate Public Domain Movies
@@ -282,6 +282,65 @@ peers at 49–66 kB/s, below the file's average rate of 168 kB/s. The
 player fetched a 1,305,342-byte MP4 index at the end on both launches.
 These are observations of one swarm, not an estimate for all titles.
 Local checks passed (382 Node, 69 Python, 250 browser) plus Android.
+
+### Xiaomi · 141031
+
+On Android a verified torrent MP4 can reuse a complete trailing `moov`
+box of at most 2 MiB after a HTTP 206 response and a rendered frame.
+The player checks the total size using a fresh response. The engine,
+owner, target, file URL digest (including hash and file number) and exact
+offset must match. A soft reference permits early eviction. Lookups
+expire after five minutes. Errors invalidate the entry. This memory
+does not store a video body on disk or change HTTPS or HLS playback.
+
+If only one suitable file is already on the TV, the top action displays
+its name and uses the same checked selection as the release list.
+A failed hash is excluded from that shortcut. Playback requires OK.
+
+On the TV the first attempt to reopen The Beverly Hillbillies S01E02
+stalled at 124,747 ms. After a timeout the extractor requested offset
+4,293,002,134 in a file of 258,111,777 bytes, then two other impossible
+offsets. The failed attempt did not overwrite the checkpoint. Separately
+the top action showed the matching Night of the Living Dead (1968) file
+on MatriX.142. D-pad OK and resume opened the MP4 at 422,589 ms. Media3
+confirmed HTTP 206 at offset 64,702,925, both tracks, first frame at
+54 s and READY. Back saved 7:09. This file required no trailing index.
+
+### Xiaomi · 141032
+
+For an identified torrent MP4 seek within a previously measured file,
+one timeout waiting for the HTTP response retries the same byte offset.
+Read timeouts for these requests are 45 seconds. A second header timeout,
+invalid range or HTTP 416 stops extractor retries. Offsets beyond the
+verified end are rejected before making a request. Verified EOF handling
+and HTTP 429 backoff remain in place.
+
+An isolated Java transport exercise used ScopedMediaDataSource with a
+simulated connection. After a timeout the same offset 256,806,435
+returned HTTP 206. Two timeouts stopped the seek. A past-end request
+made no connection. On the second open of a simulated complete MP4
+index the bytes matched without another request. The Android suite also
+covers the policy and index independently.
+
+On Xiaomi on 2026-12-21 the installed digest matched the signed APK and
+the first-install timestamp was unchanged. For The Beverly Hillbillies
+S01E02 the first play resumed at 124,747 ms on local MatriX.142. Media3
+read the index at byte 256,806,435, decoded in 77.3 s and reached READY.
+The next launch started at 132,176 ms. The log confirmed an index hit,
+no second index transfer, HTTP 206 at byte 21,039,796 and first frame
+after 2.68 s. Playback buffered again about 4.6 s later. Both tests used
+a known swarm. Peer speed and server cache can affect these timings.
+The previous timeout did not recur on the TV. Only the controlled
+transport test forced it.
+
+After a provider refresh the same episode was also available via a verified
+Internet Archive HTTPS file. At 136,815 ms it rendered in 7.9 s, ran for
+26 s without a buffering event, sought forward by five seconds and saved
+173,012 ms. Its duration was 1,494 s versus 1,540 s for the torrent, so
+the same time does not imply the exact same scene. Focus on the test
+card and relevant source controls was assisted through the WebView.
+Activation, seek and exit used the TV remote keys. Local 141032 checks
+passed (382 Node, 69 Python, 250 browser) plus Android and all three CI jobs.
 
 ### Fixed 140-title sample
 
